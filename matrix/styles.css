@@ -2078,10 +2078,12 @@ body.exam-open {
 .docs-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: calc(100vh - 220px);
-  overflow-y: auto;
-  padding-right: 4px;
+  gap: 8px;
+}
+
+#docs-article-host {
+  position: sticky;
+  top: 76px;
 }
 
 .doc-item {
@@ -2240,7 +2242,12 @@ body.exam-open {
     grid-template-columns: 1fr;
   }
   .docs-list {
-    max-height: 260px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  #docs-article-host {
+    position: static;
   }
 }
 
