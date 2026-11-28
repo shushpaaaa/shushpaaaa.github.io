@@ -1183,6 +1183,32 @@
         expectedL: L,
       };
     }
+    if (kind === "palu3") {
+      const { A, P, L, U } = buildVerifiedPALU(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: "Factor A into PA = LU (at least one row exchange is required; any valid permutation P with PA = LU is accepted)",
+        A,
+        expectedMatrices: [
+          { label: "P", data: P },
+          { label: "L", data: L },
+          { label: "U", data: U },
+        ],
+      };
+    }
+    if (kind === "ldl3") {
+      const { S, L, D } = buildVerifiedSymmetricLDL(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: "Factor the symmetric matrix S into S = L D Lᵀ with diagonal pivot matrix D",
+        A: S,
+        expectedMatrices: [
+          { label: "L", data: L },
+          { label: "D", data: D },
+          { label: "Lᵀ", data: transpose(L) },
+        ],
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1217,7 +1243,8 @@
       subtypes: [
         { id: "lu_u", label: "Find upper triangular U (A = LU)" },
         { id: "lu_l", label: "Find lower triangular L (A = LU)" },
-        { id: "lu_ldl", label: "Symmetric S = LDLᵀ pivots" },
+        { id: "lu_palu", label: "Full PA = LU (with row swap)" },
+        { id: "lu_ldl", label: "Full symmetric S = LDLᵀ" },
         { id: "tri_solve", label: "Backward substitution Ux = c" },
       ],
     },
@@ -1247,6 +1274,108 @@
       ],
     },
   ];
+
+  function isPermutationMatrix(M) {
+    const n = M.length;
+    if (!n || M[0].length !== n) return false;
+    const colSeen = Array(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      let ones = 0;
+      for (let j = 0; j < n; j++) {
+        if (M[i][j].eq(Frac.ONE)) {
+          ones++;
+          if (colSeen[j]) return false;
+          colSeen[j] = true;
+        } else if (!M[i][j].isZero()) {
+          return false;
+        }
+      }
+      if (ones !== 1) return false;
+    }
+    return true;
+  }
+
+  function isUnitLowerTriangular(M) {
+    const n = M.length;
+    if (!n || M[0].length !== n) return false;
+    for (let i = 0; i < n; i++) {
+      if (!M[i][i].eq(Frac.ONE)) return false;
+      for (let j = i + 1; j < n; j++) if (!M[i][j].isZero()) return false;
+    }
+    return true;
+  }
+
+  function isUpperTriangular(M) {
+    const n = M.length;
+    if (!n || M[0].length !== n) return false;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < i; j++) if (!M[i][j].isZero()) return false;
+    }
+    return true;
+  }
+
+  function buildVerifiedPALU(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    for (let attempt = 0; attempt < 80; attempt++) {
+      if (diff === "hard" && Math.random() < 0.55) {
+        // Column-2 zero pivot trap (requires row swap AFTER Column 1, so L multipliers swap too!)
+        const p1 = pick([1, 2]);
+        const m21 = randNonZero(-2, 2);
+        const m31 = randNonZero(-2, 2);
+        const u12 = randNonZero(-2, 2);
+        const u13 = randInt(-2, 2);
+        const u23 = randNonZero(-2, 2);
+        const u32 = randNonZero(-2, 2);
+        const u33 = randInt(-2, 2);
+        // Row 1 = [p1, u12, u13], Row 2 = m21*Row1 + [0, 0, u23], Row 3 = m31*Row1 + [0, u32, u33]
+        const A = fromRaw([
+          [p1, u12, u13],
+          [m21 * p1, m21 * u12, m21 * u13 + u23],
+          [m31 * p1, m31 * u12 + u32, m31 * u13 + u33],
+        ]);
+        const f = factorizePALU(A);
+        if (!f.singular && f.swaps >= 1 && matEq(mul(f.P, A), mul(f.L, f.U)) && maxAbsNumDen(A).maxP <= 12 && maxAbsNumDen(f.L).maxQ <= 3) {
+          return { A, P: f.P, L: f.L, U: f.U, swaps: f.swaps };
+        }
+        continue;
+      }
+
+      const lim = diff === "easy" ? 2 : 3;
+      const L = [
+        [Frac.ONE, Frac.ZERO, Frac.ZERO],
+        [Frac.of(diff === "easy" ? 0 : randInt(-lim, lim)), Frac.ONE, Frac.ZERO],
+        [Frac.of(randNonZero(-lim, lim)), Frac.of(randNonZero(-lim, lim)), Frac.ONE],
+      ];
+      const U = [
+        [Frac.of(diff === "easy" ? 1 : pick([1, 2])), Frac.of(randInt(-2, 2)), Frac.of(randNonZero(-2, 2))],
+        [Frac.ZERO, Frac.of(diff === "easy" ? pick([-1, 1]) : randNonZero(-2, 2)), Frac.of(randInt(-2, 2))],
+        [Frac.ZERO, Frac.ZERO, Frac.of(randNonZero(-3, 3))],
+      ];
+      const B = mul(L, U);
+      // Force row swap at Column 1 by placing a row with leading 0 in Row 1
+      let A;
+      if (B[1][0].isZero()) {
+        A = [B[1], B[0], B[2]];
+      } else {
+        continue;
+      }
+      if (diff === "hard" && Math.random() < 0.5) {
+        // Scale Row 1 of B (now Row 2 of A) by 2 to introduce clean halves in L
+        A = [B[1], [B[0][0].mul(2), B[0][1].mul(2), B[0][2].mul(2)], B[2]];
+      }
+      const f = factorizePALU(A);
+      if (f.singular || f.swaps < 1) continue;
+      if (!matEq(mul(f.P, A), mul(f.L, f.U))) continue;
+      if (diff !== "hard" && (hasFractionalEntry(f.L) || hasFractionalEntry(f.U))) continue;
+      if (maxAbsNumDen(A).maxP > 12 || maxAbsNumDen(f.U).maxP > 14 || maxAbsNumDen(f.L).maxQ > 3) continue;
+      return { A, P: f.P, L: f.L, U: f.U, swaps: f.swaps };
+    }
+    const A = diff === "hard"
+      ? fromRaw([[1, 1, 0], [2, 2, 1], [1, 3, 1]])
+      : fromRaw([[0, 1, 1], [1, 0, 1], [2, 3, 4]]);
+    const f = factorizePALU(A);
+    return { A, P: f.P, L: f.L, U: f.U, swaps: f.swaps };
+  }
 
   function buildVerifiedSymmetricLDL(difficulty = "normal") {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
@@ -1496,18 +1625,41 @@
       };
     }
 
-    if (genId === "lu_ldl") {
-      const { S, pivots } = buildVerifiedSymmetricLDL(diff);
+    if (genId === "lu_palu") {
+      const { A, P, L, U, swaps } = buildVerifiedPALU(diff);
       return {
         genId, topic: "elimination", section: "§2.7", difficulty: diff,
-        title: "Symmetric S = L D Lᵀ pivots",
-        prompt: "This symmetric matrix S factors as S = L D Lᵀ without row swaps. Find the 3 diagonal pivot entries d = (d₁, d₂, d₃) of D",
+        title: "Factorization PA = LU",
+        prompt: "Find the factorization PA = LU (enter permutation matrix P, unit lower triangular L, and upper triangular U)",
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "P", data: P },
+          { label: "L", data: L },
+          { label: "U", data: U },
+        ],
+        hint: "Spot the zero pivot, swap rows to get a non-zero pivot (record the swap in P), then eliminate to U and place multipliers into L",
+        explanation: `Requires ${swaps} row exchange${swaps > 1 ? "s" : ""}; verified PA = LU identically (any valid permutation P with unit lower L, upper U, and PA = LU is accepted)`,
+        solverPayload: { mode: "elimination", A },
+      };
+    }
+
+    if (genId === "lu_ldl") {
+      const { S, L, D, pivots } = buildVerifiedSymmetricLDL(diff);
+      const LT = transpose(L);
+      return {
+        genId, topic: "elimination", section: "§2.7", difficulty: diff,
+        title: "Symmetric S = L D Lᵀ",
+        prompt: "Factor the symmetric matrix S into S = L D Lᵀ with diagonal pivot matrix D (enter L, D, and Lᵀ)",
         given: [{ type: "matrix", label: "S", data: S }],
-        answerType: "vector",
-        answerLabel: "d",
-        expected: pivots,
-        hint: "Eliminate S to upper triangular U without swaps; the diagonal entries of U are the exact pivots of D",
-        explanation: `Symmetric elimination yields pivots d₁ = ${pivots[0].toStr()}, d₂ = ${pivots[1].toStr()}, d₃ = ${pivots[2].toStr()} with S = L D Lᵀ verified`,
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "L", data: L },
+          { label: "D", data: D },
+          { label: "Lᵀ", data: LT },
+        ],
+        hint: "Eliminate S → U without swaps, record multipliers in L, put the pivots of U into diagonal D, and transpose L for Lᵀ",
+        explanation: `Pivots are d₁ = ${pivots[0].toStr()}, d₂ = ${pivots[1].toStr()}, d₃ = ${pivots[2].toStr()} with exact symmetric factorization S = L D Lᵀ verified`,
         solverPayload: { mode: "elimination", A: S },
       };
     }
@@ -1840,7 +1992,81 @@
       }
       return { correct: right === n, rightCount: right, totalCount: n, cellStates: [states], note };
     }
-    // Matrix
+    if (q.answerType === "multi_matrix") {
+      const specs = q.expectedMatrices || [];
+      const rawMats = Array.isArray(rawInput) ? rawInput : [];
+      const parsedMats = [];
+      let allParsed = true;
+      let totalCells = 0;
+
+      for (let k = 0; k < specs.length; k++) {
+        const exp = specs[k].data;
+        const m = exp.length, n = exp[0].length;
+        const grid = Array.isArray(rawMats[k]) ? rawMats[k] : [];
+        const pMat = [];
+        for (let i = 0; i < m; i++) {
+          const pRow = [];
+          for (let j = 0; j < n; j++) {
+            totalCells++;
+            const p = tryParseFrac(grid[i] && grid[i][j]);
+            if (p === null) allParsed = false;
+            pRow.push(p);
+          }
+          pMat.push(pRow);
+        }
+        parsedMats.push(pMat);
+      }
+
+      // Algebraic verification for PA = LU (accepts ANY valid permutation P, unit lower L, upper U with PA = LU!)
+      let algebraicNote = "";
+      if ((q.genId === "lu_palu" || q.kind === "palu3") && allParsed && parsedMats.length === 3) {
+        const A = q.given ? q.given[0].data : q.A;
+        const [uP, uL, uU] = parsedMats;
+        const okP = isPermutationMatrix(uP);
+        const okL = isUnitLowerTriangular(uL);
+        const okU = isUpperTriangular(uU);
+        const okEq = okP && okL && okU && matEq(mul(uP, A), mul(uL, uU));
+        if (okEq) {
+          const allTrueStates = specs.map(sp => sp.data.map(r => r.map(() => true)));
+          return { correct: true, rightCount: totalCells, totalCount: totalCells, cellStates: allTrueStates, note: "" };
+        }
+        if (!okP) algebraicNote = "P must be a valid permutation matrix (one 1 per row and column, rest 0).";
+        else if (!okL) algebraicNote = "L must be unit lower triangular (1s on diagonal, 0s above diagonal).";
+        else if (!okU) algebraicNote = "U must be upper triangular (0s below diagonal).";
+        else algebraicNote = "Your P, L, and U do not satisfy PA = LU.";
+      }
+
+      // Standard cell-by-cell comparison against expectedMatrices
+      const cellStates = [];
+      let right = 0;
+      const matAllRight = [];
+      for (let k = 0; k < specs.length; k++) {
+        const exp = specs[k].data;
+        const pMat = parsedMats[k];
+        const mStates = [];
+        let mOk = true;
+        for (let i = 0; i < exp.length; i++) {
+          const rStates = [];
+          for (let j = 0; j < exp[0].length; j++) {
+            const p = pMat[i][j];
+            const ok = p !== null && p.eq(exp[i][j]);
+            if (ok) right++;
+            else mOk = false;
+            rStates.push(ok);
+          }
+          mStates.push(rStates);
+        }
+        cellStates.push(mStates);
+        matAllRight.push(mOk);
+      }
+
+      if (!algebraicNote && (q.genId === "lu_ldl" || q.kind === "ldl3") && matAllRight[0] && matAllRight[1] && !matAllRight[2]) {
+        algebraicNote = "L and D are exact — check your transpose Lᵀ (rows of L become columns of Lᵀ).";
+      }
+
+      return { correct: right === totalCells, rightCount: right, totalCount: totalCells, cellStates, note: algebraicNote };
+    }
+    // Single Matrix
     const m = q.expected.length, n = q.expected[0].length;
     const grid = Array.isArray(rawInput) ? rawInput : [];
     const cellStates = [];

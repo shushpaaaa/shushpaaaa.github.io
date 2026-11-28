@@ -1291,7 +1291,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       state.drill = E.generateDrill(state.drillKind, state.drillDiff);
       state.drillChecked = false;
       state.drillReveal = false;
-      if (state.drill.expected) {
+      if (state.drill.expectedMatrices) {
+        state.drillInputs = state.drill.expectedMatrices.map(sp =>
+          Array.from({ length: sp.data.length }, () => Array(sp.data[0].length).fill(""))
+        );
+      } else if (state.drill.expected) {
         const m = state.drill.expected.length, n = state.drill.expected[0].length;
         state.drillInputs = Array.from({ length: m }, () => Array(n).fill(""));
       } else if (state.drill.expectedVec) {
@@ -1307,10 +1311,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const d = state.drill;
 
     const kinds = [
-      { id: "inv2", label: "2×2 inverse" },
-      { id: "inv3", label: "3×3 inverse" },
-      { id: "det3", label: "Determinant" },
-      { id: "lu3", label: "A = LU (find U)" },
+      { id: "inv2", label: "2×2 inv" },
+      { id: "inv3", label: "3×3 inv" },
+      { id: "det3", label: "Det" },
+      { id: "lu3", label: "A = LU" },
+      { id: "palu3", label: "PA = LU" },
+      { id: "ldl3", label: "S = LDLᵀ" },
       { id: "null2x3", label: "Nullspace" },
     ];
 
@@ -1323,8 +1329,32 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     let inputArea = "";
     let allCorrect = false;
     let totalCells = 0, rightCells = 0;
+    let drillNote = "";
 
-    if (d.expected) {
+    if (d.expectedMatrices) {
+      const grade = state.drillChecked
+        ? E.gradeExamAnswer({ kind: d.kind, A: d.A, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
+        : null;
+      if (grade) {
+        totalCells = grade.totalCount;
+        rightCells = grade.rightCount;
+        allCorrect = grade.correct;
+        drillNote = grade.note || "";
+      }
+      const blocks = d.expectedMatrices.map((sp, k) => {
+        const m = sp.data.length, n = sp.data[0].length;
+        const cells = [];
+        for (let i = 0; i < m; i++) {
+          for (let j = 0; j < n; j++) {
+            const raw = (state.drillInputs[k] && state.drillInputs[k][i] && state.drillInputs[k][i][j]) || "";
+            const cls = grade ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            cells.push(`<input type="text" class="${cls}" style="width:48px;" data-drill-m="${k}:${i}:${j}" value="${escapeHtml(raw)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}">`);
+          }
+        }
+        return `<div class="mat-wrap"><span class="mat-label">${escapeHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
+      });
+      inputArea = `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    } else if (d.expected) {
       const m = d.expected.length, n = d.expected[0].length;
       const cells = [];
       for (let i = 0; i < m; i++) {
@@ -1339,6 +1369,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         }
       }
       inputArea = `<div class="mat-wrap"><span class="mat-label">Your answer =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div></div>`;
+      allCorrect = state.drillChecked && rightCells === totalCells;
     } else if (d.expectedVec) {
       const n = d.expectedVec.length;
       const cells = [];
@@ -1352,6 +1383,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         cells.push(`<input type="text" class="${cls}" data-drill="0:${i}" value="${escapeHtml(raw)}">`);
       }
       inputArea = `<div class="mat-wrap"><span class="mat-label">s =</span><div class="mat-frame" style="grid-template-columns: 60px;">${cells.join("")}</div></div>`;
+      allCorrect = state.drillChecked && rightCells === totalCells;
     } else {
       totalCells = 1;
       const raw = state.drillInputs[0][0];
@@ -1360,12 +1392,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (ok) rightCells = 1;
       const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
       inputArea = `<div class="mat-wrap"><span class="mat-label">det(A) =</span><input type="text" class="${cls}" style="width:96px;" data-drill="0:0" value="${escapeHtml(raw)}"></div>`;
+      allCorrect = state.drillChecked && rightCells === totalCells;
     }
-    allCorrect = state.drillChecked && rightCells === totalCells;
 
     let revealHtml = "";
     if (state.drillReveal) {
-      if (d.expected) {
+      if (d.expectedMatrices) {
+        revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`;
+      } else if (d.expected) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.kind === "lu3" ? "U" : "A⁻¹" })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`;
       } else if (d.expectedVec) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderVector(d.expectedVec, "s")}</div>`;
@@ -1373,6 +1407,17 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         revealHtml = `<div class="mono-block" style="margin-top:16px;">det(A) = ${fmt(d.expectedScalar)}</div>`;
       }
     }
+
+    const matLabel = d.kind === "ldl3" ? "S" : "A";
+    const problemLayout = d.expectedMatrices
+      ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
+           <div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>
+           ${inputArea}
+         </div>`
+      : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
+           ${renderMatrix(d.A, { label: matLabel })}
+           ${inputArea}
+         </div>`;
 
     return `
       <section class="exam-launch-card">
@@ -1402,10 +1447,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           </div>
         </div>
 
-        <div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
-          ${renderMatrix(d.A, { label: "A" })}
-          ${inputArea}
-        </div>
+        ${problemLayout}
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" data-action="drill-check">Verify answer</button>
@@ -1413,6 +1455,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           <button class="btn" data-action="drill-new">New problem</button>
           <button class="btn" data-action="drill-open-solver">Open in workspace</button>
           ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? "Exact match" : `${rightCells} of ${totalCells} cells correct`}</span>` : ""}
+          ${drillNote ? `<span class="config-hint">${escapeHtml(drillNote)}</span>` : ""}
         </div>
         ${revealHtml}
       </section>
@@ -1481,12 +1524,17 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (q.answerType === "scalar") return [[""]];
     if (q.answerType === "pair") return [["", ""]];
     if (q.answerType === "vector") return [Array(q.expected.length).fill("")];
+    if (q.answerType === "multi_matrix") {
+      return q.expectedMatrices.map(sp =>
+        Array.from({ length: sp.data.length }, () => Array(sp.data[0].length).fill(""))
+      );
+    }
     return Array.from({ length: q.expected.length }, () => Array(q.expected[0].length).fill(""));
   }
 
   function hasAnyInput(raw) {
     if (!Array.isArray(raw)) return String(raw || "").trim() !== "";
-    return raw.some(row => Array.isArray(row) ? row.some(v => String(v || "").trim() !== "") : String(row || "").trim() !== "");
+    return raw.some(item => hasAnyInput(item));
   }
 
   function openExamOverlay(phase = "setup") {
@@ -2032,11 +2080,29 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (q.answerType === "vector") {
       return renderVector(q.expected, q.answerLabel || "x");
     }
+    if (q.answerType === "multi_matrix") {
+      return q.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("");
+    }
     return renderMatrix(q.expected, { label: q.answerLabel || "Answer" });
   }
 
   function renderExamAnswerInputs(q, raw, checked, grade) {
     const ro = checked ? "readonly" : "";
+    if (q.answerType === "multi_matrix") {
+      const blocks = q.expectedMatrices.map((sp, k) => {
+        const m = sp.data.length, n = sp.data[0].length;
+        const cells = [];
+        for (let i = 0; i < m; i++) {
+          for (let j = 0; j < n; j++) {
+            const val = (raw && raw[k] && raw[k][i] && raw[k][i][j]) || "";
+            const cls = checked && grade ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            cells.push(`<input type="text" class="${cls}" style="width:48px;" data-exam-mcell="${k}:${i}:${j}" value="${escapeHtml(val)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}" ${ro}>`);
+          }
+        }
+        return `<div class="mat-wrap"><span class="mat-label">${escapeHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
+      });
+      return `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    }
     if (q.answerType === "scalar") {
       const val = (raw && raw[0] && raw[0][0]) || "";
       const cls = checked && grade ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
@@ -2237,7 +2303,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         if (q.answerType === "scalar") userText = raw[0][0];
         else if (q.answerType === "pair") userText = `${q.answerLabels[0]} = ${raw[0][0] || "—"}, ${q.answerLabels[1]} = ${raw[0][1] || "—"}`;
         else if (q.answerType === "vector") userText = `[ ${raw[0].map(v => v || "—").join(", ")} ]ᵀ`;
-        else userText = raw.map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
+        else if (q.answerType === "multi_matrix") {
+          userText = q.expectedMatrices.map((sp, k) =>
+            `${sp.label} =\n` + (raw[k] || []).map(r => `  [ ${r.map(v => v || "—").join("  ")} ]`).join("\n")
+          ).join("\n");
+        } else userText = raw.map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
       }
 
       return `
@@ -2350,7 +2420,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (stage) stage.classList.add("panel-enter");
     }
     if (state.exam.phase === "active" && !state.exam.checked[state.exam.current]) {
-      const firstInput = host.querySelector("input[data-exam-cell]");
+      const firstInput = host.querySelector("input[data-exam-cell], input[data-exam-mcell]");
       if (firstInput && animateStage) firstInput.focus();
     }
   }
@@ -2795,7 +2865,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     // Smart zero-clearing on workspace matrix/vector/scalar inputs (never produces "06"; restores "0" if left empty)
     function isWorkspaceNumericCell(el) {
       return el && el.classList && el.classList.contains("mat-cell-input")
-        && !el.readOnly && !el.dataset.drill && !el.dataset.examCell;
+        && !el.readOnly && !el.dataset.drill && !el.dataset.drillM && !el.dataset.examCell && !el.dataset.examMcell;
     }
 
     ws.addEventListener("focusin", e => {
@@ -2862,6 +2932,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value.trim();
         state.drillChecked = false;
+      } else if (el.dataset.drillM) {
+        const [k, i, j] = el.dataset.drillM.split(":").map(Number);
+        if (state.drillInputs[k] && state.drillInputs[k][i]) state.drillInputs[k][i][j] = el.value.trim();
+        state.drillChecked = false;
       } else if (el.dataset.subDim) {
         if (el.dataset.subDim === "m") state.subM = Number(el.value);
         if (el.dataset.subDim === "n") state.subN = Number(el.value);
@@ -2884,6 +2958,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (el.dataset.drill) {
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value;
+      } else if (el.dataset.drillM) {
+        const [k, i, j] = el.dataset.drillM.split(":").map(Number);
+        if (state.drillInputs[k] && state.drillInputs[k][i]) state.drillInputs[k][i][j] = el.value;
       }
     });
 
@@ -3039,7 +3116,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           state.n = d.A.length;
           state.A = d.A.map(r => r.map(v => v.toStr()));
           state.gjStep = 0; state.elimStep = 0;
-          state.mode = d.kind === "det3" ? "determinant" : (d.kind === "lu3" ? "elimination" : "inverse");
+          state.mode = d.kind === "det3" ? "determinant" : ((d.kind === "lu3" || d.kind === "palu3" || d.kind === "ldl3") ? "elimination" : "inverse");
         }
         render();
       }
@@ -3095,6 +3172,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const [r, c] = el.dataset.examCell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+      } else if (el.dataset.examMcell) {
+        const [k, r, c] = el.dataset.examMcell.split(":").map(Number);
+        const cur = state.exam.answers[state.exam.current];
+        if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
       } else if (el.dataset.examNum === "count" || el.dataset.examNum === "timer") {
         // Strip decimals and non-digits live so floats like 5.1 can never be entered
         const digits = el.value.replace(/\D/g, "");
@@ -3126,7 +3207,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         }
         return;
       }
-      if (!el.dataset || !el.dataset.examCell) return;
+      if (!el.dataset || (!el.dataset.examCell && !el.dataset.examMcell)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         const ex = state.exam;
@@ -3142,6 +3223,22 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         } else if (ex.current < ex.questions.length - 1) {
           ex.current++;
           renderExamOverlay({ animateStage: true });
+        }
+        return;
+      }
+      if (el.dataset.examMcell) {
+        const [k, r, c] = el.dataset.examMcell.split(":").map(Number);
+        let nr = r, nc = c;
+        if (e.key === "ArrowUp") nr--;
+        else if (e.key === "ArrowDown") nr++;
+        else if (e.key === "ArrowLeft" && el.selectionStart === 0) nc--;
+        else if (e.key === "ArrowRight" && el.selectionEnd === el.value.length) nc++;
+        else return;
+        const next = exHost.querySelector(`input[data-exam-mcell="${k}:${nr}:${nc}"]`);
+        if (next) {
+          e.preventDefault();
+          next.focus();
+          next.select();
         }
         return;
       }
@@ -3346,10 +3443,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.exam.timerMin = 45;
       } else if (subPart === "lu-menu") {
         state.exam.openTopicMenu = "elimination";
-        state.exam.subtypes.elimination = ["lu_u", "lu_ldl"];
+        state.exam.subtypes.elimination = ["lu_palu", "lu_ldl"];
+      } else if (subPart === "palu") {
+        state.exam.topics = ["elimination"];
+        state.exam.subtypes.elimination = ["lu_palu"];
+      } else if (subPart === "ldl") {
+        state.exam.topics = ["elimination"];
+        state.exam.subtypes.elimination = ["lu_ldl"];
       }
       openExamOverlay("setup");
-      if (subPart === "active") startExamSession();
+      if (subPart === "active" || subPart === "palu" || subPart === "ldl") startExamSession();
       else if (subPart === "summary") { startExamSession(); finishExam(); }
     }
   }
