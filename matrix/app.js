@@ -105,7 +105,7 @@
 
   const MODE_META = {
     inverse: { title: "Inverse finder", subtitle: "Compare Gauss-Jordan, LU, substitution and cofactor routes" },
-    elimination: { title: "Elimination and LU", subtitle: "Step through PA = LU, elementary matrices and symmetric LDL^T" },
+    elimination: { title: "Elimination and LU", subtitle: "Step through PA = LU, elementary matrices and symmetric LDLᵀ" },
     determinant: { title: "Determinants and Cramer", subtitle: "Pivot formula, optimal cofactor expansion, Sarrus and Cramer's rule" },
     subspaces: { title: "Column and nullspace", subtitle: "Rectangular reduction A to U to R, rank, pivot columns and special solutions" },
     operations: { title: "Matrix algebra", subtitle: "Products, non-commutativity, transposes and interactive four-views inspector" },
@@ -116,7 +116,7 @@
   const PRESETS = [
     {
       name: "Tridiagonal 2, -1, 0",
-      meta: "HW3 §2.7(4) · Symmetric LDL^T",
+      meta: "HW3 §2.7(4) · Symmetric LDLᵀ",
       apply() {
         state.n = 3;
         state.A = [["2", "-1", "0"], ["-1", "2", "-1"], ["0", "-1", "2"]];
@@ -171,7 +171,7 @@
     },
     {
       name: "Pascal matrix P3",
-      meta: "L14 · All pivots 1, P = L L^T",
+      meta: "L14 · All pivots 1, P = L Lᵀ",
       apply() {
         state.n = 3;
         state.A = [["1", "1", "1"], ["1", "2", "3"], ["1", "3", "6"]];
@@ -211,6 +211,22 @@
 
   function escapeHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // Convert any math subscript/superscript notation (C_{2,3}, (-1)^(2+3), A^k, x_1, d_i, ℝ^3)
+  // into crisp semantic HTML <sub>/<sup> so raw TeX syntax never leaks into the UI.
+  function formatMathHtml(s) {
+    let out = escapeHtml(s);
+    out = out.replace(/_\{([^{}]+)\}/g, "<sub>$1</sub>");
+    out = out.replace(/\^\{([^{}]+)\}/g, "<sup>$1</sup>");
+    out = out.replace(/\^\(([^()]+)\)/g, "<sup>$1</sup>");
+    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
+    out = out.replace(/(?<![A-Za-z0-9_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnrsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
+    return out;
+  }
+
+  function plainMathLabel(s) {
+    return String(s).replace(/_\{([^{}]+)\}/g, " $1").replace(/\^\{([^{}]+)\}/g, "^$1");
   }
 
   // Render static bracketed matrix HTML
@@ -253,7 +269,7 @@
         cells.push(`<span class="${cls.join(" ")}" ${attrs.join(" ")}>${escapeHtml(fmt(val))}</span>`);
       }
     }
-    const lblHtml = label ? `<span class="mat-label">${label} =</span>` : "";
+    const lblHtml = label ? `<span class="mat-label">${formatMathHtml(label)} =</span>` : "";
     return `<div class="mat-wrap">${lblHtml}<div class="mat-frame" style="grid-template-columns: repeat(${n}, auto);">${cells.join("")}</div></div>`;
   }
 
@@ -393,7 +409,7 @@
         tabContent = `
           <div class="scrubber-bar">
             <div>
-              <div class="scrubber-op">Step ${state.gjStep} of ${res.gjSteps.length - 1}: ${escapeHtml(cur.op)}</div>
+              <div class="scrubber-op">Step ${state.gjStep} of ${res.gjSteps.length - 1}: ${formatMathHtml(cur.op)}</div>
               <div class="scrubber-detail">Phase: ${cur.phase}</div>
             </div>
             <div style="display:flex;gap:6px;">
@@ -466,14 +482,14 @@
               <span class="op-symbol">→</span>
               ${renderMatrix(cofInfo.minor, { label: `M_${cj + 1}${ci + 1}` })}
             </div>
-            <div class="mono-block">${[
+            <div class="mono-block">${formatMathHtml([
               `Target entry: (A⁻¹)_{${ci + 1},${cj + 1}}`,
               `Transposed cofactor: C_{${cj + 1},${ci + 1}}`,
               `Sign (-1)^(${cj + 1}+${ci + 1}) = ${signCh}1`,
               `det(M_${cj + 1}${ci + 1}) = ${fmt(cofInfo.minorDet)}`,
               `C_{${cj + 1},${ci + 1}} = ${fmt(cofInfo.value)}`,
               `(A⁻¹)_{${ci + 1},${cj + 1}} = (${fmt(cofInfo.value)}) / (${fmt(cr.det)}) = ${fmt(invEntry)}`,
-            ].join("\n")}</div>
+            ].join("\n"))}</div>
           </div>
           <div class="eq-flow">
             ${renderMatrix(cr.C, { label: "C" })}
@@ -545,11 +561,11 @@
           <div class="grid-2" style="margin-bottom: 16px;">
             <div>
               <div class="stat-label" style="margin-bottom: 6px;">1. Forward substitution (top to bottom)</div>
-              <pre class="mono-block">${escapeHtml(fwd.trace.map(t => t.expr).join("\n"))}</pre>
+              <pre class="mono-block">${formatMathHtml(fwd.trace.map(t => t.expr).join("\n"))}</pre>
             </div>
             <div>
               <div class="stat-label" style="margin-bottom: 6px;">2. Backward substitution (bottom to top)</div>
-              <pre class="mono-block">${escapeHtml(bwd.trace.map(t => t.expr).join("\n"))}</pre>
+              <pre class="mono-block">${formatMathHtml(bwd.trace.map(t => t.expr).join("\n"))}</pre>
             </div>
           </div>
           <div class="eq-flow">
@@ -605,7 +621,7 @@
         <div class="stat-card">
           <span class="stat-label">Determinant</span>
           <span class="stat-value ${f.det.isZero() ? "neg" : ""}">${escapeHtml(fmt(f.det))}</span>
-          <span class="stat-note">(-1)^${f.swaps} · product of pivots</span>
+          <span class="stat-note">(-1)<sup>${f.swaps}</sup> · product of pivots</span>
         </div>
         <div class="stat-card">
           <span class="stat-label">Status</span>
@@ -628,8 +644,8 @@
         </div>
         <div class="scrubber-bar">
           <div>
-            <div class="scrubber-op">Step ${state.elimStep} of ${f.steps.length - 1}: ${escapeHtml(cur.op)}</div>
-            <div class="scrubber-detail">${escapeHtml(cur.detail)}</div>
+            <div class="scrubber-op">Step ${state.elimStep} of ${f.steps.length - 1}: ${formatMathHtml(cur.op)}</div>
+            <div class="scrubber-detail">${formatMathHtml(cur.detail)}</div>
           </div>
         </div>
         <div class="grid-asymmetric">
@@ -642,7 +658,7 @@
             ${f.steps.map((s, idx) => `
               <div class="step-row ${idx === state.elimStep ? "active" : ""}" data-elim-step="${idx}">
                 <span class="step-idx">${idx}</span>
-                <span class="scrubber-op" style="font-size:13px;flex:1;">${escapeHtml(s.op)}</span>
+                <span class="scrubber-op" style="font-size:13px;flex:1;">${formatMathHtml(s.op)}</span>
               </div>
             `).join("")}
           </div>
@@ -716,7 +732,7 @@
       const f = ds.palu;
       tabHtml = `
         <div class="info-banner" style="margin-bottom:16px;">
-          <strong>Pivot formula:</strong> det(A) = (-1)^s · d₁ · d₂ · ... · dₙ, where s = ${f.swaps} is the number of row exchanges performed during elimination.
+          <strong>Pivot formula:</strong> det(A) = (-1)<sup>s</sup> · d₁ · d₂ · ... · dₙ, where s = ${f.swaps} is the number of row exchanges performed during elimination.
         </div>
         <div class="eq-flow" style="margin-bottom:16px;">
           ${renderMatrix(f.U, { label: "U" })}
@@ -732,10 +748,10 @@
         </div>
         <div class="grid-2">
           <div class="mono-block">Downward (+)
-${s.down.map(d => `  ${d.label} = ${fmt(d.val)}`).join("\n")}
+${s.down.map(d => `  ${formatMathHtml(d.label)} = ${fmt(d.val)}`).join("\n")}
 Sum (+) = ${fmt(s.downSum)}</div>
           <div class="mono-block">Upward (-)
-${s.up.map(u => `  ${u.label} = ${fmt(u.val)}`).join("\n")}
+${s.up.map(u => `  ${formatMathHtml(u.label)} = ${fmt(u.val)}`).join("\n")}
 Sum (-) = ${fmt(s.upSum)}</div>
         </div>
         <div class="mono-block" style="margin-top:12px;">det(A) = (${fmt(s.downSum)}) - (${fmt(s.upSum)}) = ${fmt(ds.det)}</div>
@@ -752,13 +768,13 @@ Sum (-) = ${fmt(s.upSum)}</div>
           ${cr.results.map(r => `
             <div class="stat-card" style="gap:10px;">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="card-title" style="font-size:14px;">x_${r.col + 1} = det(B_${r.col + 1}) / det(A)</span>
-                <span class="status-pill pos">x_${r.col + 1} = ${escapeHtml(fmt(r.x))}</span>
+                <span class="card-title" style="font-size:14px;">x<sub>${r.col + 1}</sub> = det(B<sub>${r.col + 1}</sub>) / det(A)</span>
+                <span class="status-pill pos">x<sub>${r.col + 1}</sub> = ${escapeHtml(fmt(r.x))}</span>
               </div>
               <div class="eq-flow">
                 ${renderMatrix(r.B, { label: `B_${r.col + 1}`, highlightCol: r.col })}
               </div>
-              <div class="stat-note" style="font-family:var(--font-mono);">det(B_${r.col + 1}) = ${fmt(r.detB)} → ${fmt(r.detB)} / ${fmt(cr.detA)} = ${fmt(r.x)}</div>
+              <div class="stat-note" style="font-family:var(--font-mono);">det(B<sub>${r.col + 1}</sub>) = ${fmt(r.detB)} → ${fmt(r.detB)} / ${fmt(cr.detA)} = ${fmt(r.x)}</div>
             </div>
           `).join("")}
         </div>
@@ -787,12 +803,12 @@ Sum (-) = ${fmt(s.upSum)}</div>
         <div class="stat-card">
           <span class="stat-label">det(2A)</span>
           <span class="stat-value">${escapeHtml(fmt(p.det2A))}</span>
-          <span class="stat-note">2^${n} · det(A)</span>
+          <span class="stat-note">2<sup>${n}</sup> · det(A)</span>
         </div>
         <div class="stat-card">
           <span class="stat-label">det(-A)</span>
           <span class="stat-value">${escapeHtml(fmt(p.detNeg))}</span>
-          <span class="stat-note">(-1)^${n} · det(A)</span>
+          <span class="stat-note">(-1)<sup>${n}</sup> · det(A)</span>
         </div>
         <div class="stat-card">
           <span class="stat-label">Integer inverse</span>
@@ -887,28 +903,28 @@ Sum (-) = ${fmt(s.upSum)}</div>
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Column space C(A) ⊆ ℝ^${s.m}</h2>
+              <h2 class="card-title">Column space C(A) ⊆ ℝ<sup>${s.m}</sup></h2>
               <p class="card-caption">Span of the ORIGINAL pivot columns of A (never U)</p>
             </div>
             <span class="status-pill neutral">dim = ${s.rank}</span>
           </div>
           <div class="eq-flow">${colSpaceHtml}</div>
           <div class="info-banner" style="margin-top:14px;">
-            <strong>Solvability:</strong> Ax = b has a solution if and only if b lies in this ${s.rank}-dimensional subspace of ℝ^${s.m}.${s.rank === s.m ? " Because r = m, C(A) fills all of ℝ^" + s.m + " and Ax = b is solvable for every b." : ""}
+            <strong>Solvability:</strong> Ax = b has a solution if and only if b lies in this ${s.rank}-dimensional subspace of ℝ<sup>${s.m}</sup>.${s.rank === s.m ? " Because r = m, C(A) fills all of ℝ<sup>" + s.m + "</sup> and Ax = b is solvable for every b." : ""}
           </div>
         </section>
 
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Nullspace N(A) ⊆ ℝ^${s.n}</h2>
-              <p class="card-caption">All combinations c₁s₁ + ... + c_k s_k of special solutions</p>
+              <h2 class="card-title">Nullspace N(A) ⊆ ℝ<sup>${s.n}</sup></h2>
+              <p class="card-caption">All combinations c<sub>1</sub>s<sub>1</sub> + ... + c<sub>k</sub>s<sub>k</sub> of special solutions</p>
             </div>
             <span class="status-pill pos"><span class="dot"></span>dim = ${s.nullity}</span>
           </div>
           <div class="eq-flow">${nullSpaceHtml}</div>
           <div class="info-banner" style="margin-top:14px;">
-            <strong>Instant RREF read-off:</strong> Set each free variable x_f = 1 (other free variables = 0). Each pivot entry equals the negated entry in the free column of R.
+            <strong>Instant RREF read-off:</strong> Set each free variable x<sub>f</sub> = 1 (other free variables = 0). Each pivot entry equals the negated entry in the free column of R.
           </div>
         </section>
       </div>
@@ -959,7 +975,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           <span class="op-symbol">=</span>
           ${renderMatrix(AB, { label: "AB", clickableId: "op-ab", selectedCell: [hi, hj] })}
         </div>
-        <div class="mono-block">${escapeHtml(dotBreakdown)}</div>
+        <div class="mono-block">${formatMathHtml(dotBreakdown)}</div>
       ` : `<div class="info-banner">Inner dimensions do not match for AB.</div>`;
     } else if (state.opTab === "BA") {
       tabBody = BA ? `
@@ -992,10 +1008,10 @@ Sum (-) = ${fmt(s.upSum)}</div>
       tabBody = Ap ? `
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
           <span class="stat-label">Power k:</span>
-          <div class="segmented">${[2, 3, 4].map(e => `<button class="seg-btn ${state.opPowExp === e ? "active" : ""}" data-op-pow="${e}">A^${e}</button>`).join("")}</div>
+          <div class="segmented">${[2, 3, 4].map(e => `<button class="seg-btn ${state.opPowExp === e ? "active" : ""}" data-op-pow="${e}">A<sup>${e}</sup></button>`).join("")}</div>
         </div>
         <div class="eq-flow">${renderMatrix(Ap, { label: `A^${state.opPowExp}` })}</div>
-      ` : `<div class="info-banner">Matrix powers A^k require a square matrix A (set m = k).</div>`;
+      ` : `<div class="info-banner">Matrix powers A<sup>k</sup> require a square matrix A (set m = k).</div>`;
     }
 
     return `
@@ -1024,7 +1040,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           <button class="tab-btn ${state.opTab === "BA" ? "active" : ""}" data-op-tab="BA">Reverse BA &amp; commutator</button>
           <button class="tab-btn ${state.opTab === "sym" ? "active" : ""}" data-op-tab="sym">Aᵀ, AᵀA &amp; AAᵀ</button>
           <button class="tab-btn ${state.opTab === "sum" ? "active" : ""}" data-op-tab="sum">A + B &amp; A - B</button>
-          <button class="tab-btn ${state.opTab === "pow" ? "active" : ""}" data-op-tab="pow">Powers A^k</button>
+          <button class="tab-btn ${state.opTab === "pow" ? "active" : ""}" data-op-tab="pow">Powers A<sup>k</sup></button>
         </div>
         <div class="tab-panel">${tabBody}</div>
       </section>
@@ -1351,7 +1367,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             cells.push(`<input type="text" class="${cls}" style="width:48px;" data-drill-m="${k}:${i}:${j}" value="${escapeHtml(raw)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}">`);
           }
         }
-        return `<div class="mat-wrap"><span class="mat-label">${escapeHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
+        return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
       });
       inputArea = `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
     } else if (d.expected) {
@@ -1435,7 +1451,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         <div class="card-header">
           <div>
             <h2 class="card-title">No-calculator quick trainer</h2>
-            <p class="card-caption">${escapeHtml(d.prompt)}</p>
+            <p class="card-caption">${formatMathHtml(d.prompt)}</p>
           </div>
           <div class="drill-controls">
             <div class="segmented" role="group" aria-label="Drill difficulty">
@@ -1455,7 +1471,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           <button class="btn" data-action="drill-new">New problem</button>
           <button class="btn" data-action="drill-open-solver">Open in workspace</button>
           ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? "Exact match" : `${rightCells} of ${totalCells} cells correct`}</span>` : ""}
-          ${drillNote ? `<span class="config-hint">${escapeHtml(drillNote)}</span>` : ""}
+          ${drillNote ? `<span class="config-hint">${formatMathHtml(drillNote)}</span>` : ""}
         </div>
         ${revealHtml}
       </section>
@@ -2072,10 +2088,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function renderExpectedSolution(q) {
     if (q.answerType === "scalar") {
-      return `<div class="mono-block">${escapeHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected))}</div>`;
+      return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected))}</div>`;
     }
     if (q.answerType === "pair") {
-      return `<div class="mono-block">${escapeHtml(q.answerLabels[0])} = ${escapeHtml(fmt(q.expected[0]))}  ·  ${escapeHtml(q.answerLabels[1])} = ${escapeHtml(fmt(q.expected[1]))}</div>`;
+      return `<div class="mono-block">${formatMathHtml(q.answerLabels[0])} = ${escapeHtml(fmt(q.expected[0]))}  ·  ${formatMathHtml(q.answerLabels[1])} = ${escapeHtml(fmt(q.expected[1]))}</div>`;
     }
     if (q.answerType === "vector") {
       return renderVector(q.expected, q.answerLabel || "x");
@@ -2099,7 +2115,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             cells.push(`<input type="text" class="${cls}" style="width:48px;" data-exam-mcell="${k}:${i}:${j}" value="${escapeHtml(val)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}" ${ro}>`);
           }
         }
-        return `<div class="mat-wrap"><span class="mat-label">${escapeHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
+        return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
       });
       return `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
     }
@@ -2108,7 +2124,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const cls = checked && grade ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
       return `
         <div class="mat-wrap">
-          <span class="mat-label">${escapeHtml(q.answerLabel || "Answer")} =</span>
+          <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
           <input type="text" class="${cls}" style="width:112px;" data-exam-cell="0:0" value="${escapeHtml(val)}" placeholder="e.g. 3/2" ${ro}>
         </div>
       `;
@@ -2121,7 +2137,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             const cls = checked && grade ? (grade.cellStates[0][idx] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
             return `
               <div class="mat-wrap">
-                <span class="mat-label">${escapeHtml(q.answerLabels[idx])} =</span>
+                <span class="mat-label">${formatMathHtml(q.answerLabels[idx])} =</span>
                 <input type="text" class="${cls}" style="width:72px;" data-exam-cell="0:${idx}" value="${escapeHtml(arr[idx] || "")}" ${ro}>
               </div>
             `;
@@ -2139,7 +2155,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }
       return `
         <div class="mat-wrap">
-          <span class="mat-label">${escapeHtml(q.answerLabel || "x")} =</span>
+          <span class="mat-label">${formatMathHtml(q.answerLabel || "x")} =</span>
           <div class="mat-frame" style="grid-template-columns: 60px;">${cells.join("")}</div>
         </div>
       `;
@@ -2156,7 +2172,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     return `
       <div class="mat-wrap">
-        <span class="mat-label">${escapeHtml(q.answerLabel || "Answer")} =</span>
+        <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
         <div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div>
       </div>
     `;
@@ -2192,7 +2208,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ` : "";
 
     const hintHtml = ex.hintsOpen[idx] ? `
-      <div class="info-banner"><strong>Hint:</strong> ${escapeHtml(q.hint)}</div>
+      <div class="info-banner"><strong>Hint:</strong> ${formatMathHtml(q.hint)}</div>
     ` : "";
 
     let feedbackHtml = "";
@@ -2201,10 +2217,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         <div style="display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <span class="status-pill ${grade.correct ? "pos" : "neg"}"><span class="dot"></span>${grade.correct ? "Exact match" : `${grade.rightCount} of ${grade.totalCount} entries correct`}</span>
-            ${grade.note ? `<span class="config-hint">${escapeHtml(grade.note)}</span>` : ""}
+            ${grade.note ? `<span class="config-hint">${formatMathHtml(grade.note)}</span>` : ""}
           </div>
           ${!grade.correct ? `<div class="eq-flow"><span class="stat-label">Exact answer:</span>${renderExpectedSolution(q)}</div>` : ""}
-          <div class="info-banner"><strong>Derivation:</strong> ${escapeHtml(q.explanation)}</div>
+          <div class="info-banner"><strong>Derivation:</strong> ${formatMathHtml(q.explanation)}</div>
         </div>
       `;
     }
@@ -2246,7 +2262,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             </div>
           </div>
 
-          <h2 class="exam-q-prompt">${idx + 1}. ${escapeHtml(q.prompt)}</h2>
+          <h2 class="exam-q-prompt">${idx + 1}. ${formatMathHtml(q.prompt)}</h2>
           ${givenHtml}
 
           <div class="exam-answer-box">
@@ -2319,19 +2335,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             </div>
             ${q.solverPayload ? `<button class="btn" data-exam-open-solver="${i}">Open in workspace</button>` : ""}
           </div>
-          <p class="exam-q-prompt" style="font-size:14px;">${escapeHtml(q.prompt)}</p>
+          <p class="exam-q-prompt" style="font-size:14px;">${formatMathHtml(q.prompt)}</p>
           ${q.given && q.given.length ? `<div class="eq-flow">${q.given.map(item => item.type === "vector" ? renderVector(item.data, item.label) : renderMatrix(item.data, { label: item.label })).join("")}</div>` : ""}
           <div class="grid-2">
             <div>
               <div class="stat-label" style="margin-bottom:6px;">Your answer</div>
-              <div class="mono-block">${escapeHtml(userText)}</div>
+              <div class="mono-block">${formatMathHtml(userText)}</div>
             </div>
             <div>
               <div class="stat-label" style="margin-bottom:6px;">Exact solution</div>
               <div class="eq-flow">${renderExpectedSolution(q)}</div>
             </div>
           </div>
-          <div class="info-banner"><strong>Derivation:</strong> ${escapeHtml(q.explanation)}</div>
+          <div class="info-banner"><strong>Derivation:</strong> ${formatMathHtml(q.explanation)}</div>
         </div>
       `;
     }).join("");
@@ -2661,7 +2677,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const { animate = false, animateTab = false } = opts;
     const meta = MODE_META[state.mode];
     document.getElementById("page-title").textContent = meta.title;
-    document.getElementById("page-subtitle").textContent = meta.subtitle;
+    document.getElementById("page-subtitle").innerHTML = formatMathHtml(meta.subtitle);
 
     document.querySelectorAll(".nav-item").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.mode === state.mode);

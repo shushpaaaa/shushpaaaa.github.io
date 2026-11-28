@@ -96,6 +96,17 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+sub, sup {
+  font-size: 0.72em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+  font-weight: inherit;
+}
+
+sup { top: -0.42em; }
+sub { bottom: -0.22em; }
+
 /* App Shell: Fixed 256px sidebar + fluid workspace */
 .app-shell {
   display: flex;
