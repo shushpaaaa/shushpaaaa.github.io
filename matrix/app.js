@@ -776,7 +776,7 @@
 
       const termCards = ds.expansion.terms.map(t => `
         <div class="stat-card" style="gap:8px;">
-          <div class="stat-label">a_${t.r + 1}${t.c + 1} · C_${t.r + 1}${t.c + 1}</div>
+          <div class="stat-label">a<sub>${t.r + 1}${t.c + 1}</sub> · C<sub>${t.r + 1}${t.c + 1}</sub></div>
           <div style="font-family:var(--font-mono);font-size:13px;color:var(--text-secondary);">
             (${fmt(t.entry)}) · (${t.sign.isNeg() ? "-" : "+"}${fmt(t.minorDet)}) = <strong style="color:var(--text-primary);">${fmt(t.product)}</strong>
           </div>
@@ -960,8 +960,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
         </div>
         <div class="stat-card">
           <span class="stat-label">Ambient spaces</span>
-          <span class="stat-value" style="font-size:18px;">C(A)⊆ℝ^${s.m}, N(A)⊆ℝ^${s.n}</span>
-          <span class="stat-note">${s.verifiedNull ? "All A·s_k = 0 verified" : "Check"}</span>
+          <span class="stat-value" style="font-size:18px;">C(A) ⊆ ℝ<sup>${s.m}</sup>, N(A) ⊆ ℝ<sup>${s.n}</sup></span>
+          <span class="stat-note">${s.verifiedNull ? "All A·s<sub>k</sub> = 0 verified" : "Check"}</span>
         </div>
       </div>
 
@@ -2626,9 +2626,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
         ${doc.steps.map(st => `
           <div class="doc-step">
-            <h3 class="doc-step-heading">${escapeHtml(st.heading)}</h3>
+            <h3 class="doc-step-heading">${formatMathHtml(st.heading)}</h3>
             <p class="doc-step-text">${renderDocRichText(st.text)}</p>
-            ${st.math ? renderDocMathLines(st.math) : (st.code ? `<div class="mono-block">${escapeHtml(st.code)}</div>` : "")}
+            ${st.math ? renderDocMathLines(st.math) : (st.code ? `<div class="mono-block">${formatMathHtml(st.code)}</div>` : "")}
           </div>
         `).join("")}
 
@@ -2704,7 +2704,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       <section class="card" style="display:flex;flex-direction:column;gap:14px;">
         <div class="docs-search-bar">
           <svg class="docs-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <input type="text" id="docs-search-input" class="docs-search-input" value="${escapeHtml(state.docQuery)}" placeholder="Search Sarrus, 4x4, cross-out, Cramer, PA=LU, LDL^T, rotation, cofactor, nullspace..." aria-label="Search documentation">
+          <input type="text" id="docs-search-input" class="docs-search-input" value="${escapeHtml(state.docQuery)}" placeholder="Search Sarrus, 4×4, cross-out, Cramer, PA=LU, LDLᵀ, rotation, cofactor, nullspace..." aria-label="Search documentation">
           <button type="button" id="docs-clear-btn" class="docs-clear-btn" data-doc-clear="1" aria-label="Clear search" ${state.docQuery ? "" : "hidden"}>×</button>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
