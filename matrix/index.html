@@ -4,20 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MatrixLab — Exact Rational Linear Algebra Workbench | olzhas.app</title>
-  <meta name="description" content="Exact BigInt rational linear algebra workbench by Olzhas Huseynzade: 5-method inverse finder, PA=LU &amp; LDLᵀ elimination, determinants, subspaces, vector geometry, Exam Mode, and personal saved matrices." />
+  <meta name="description" content="Exact BigInt rational linear algebra workbench by Olzhas Huseynzade: 5-method inverse finder, PA=LU &amp; LDLᵀ elimination, determinants, subspaces, vector geometry, 24 KaTeX guides, and closed-book Exam Mode." />
   <meta name="theme-color" content="#141415" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://olzhas.app/matrix/">
   <meta property="og:title" content="MatrixLab — Exact Rational Linear Algebra Workbench">
-  <meta property="og:description" content="Zero floating-point drift BigInt p/q workbench with 7 linear algebra instruments, full-screen Exam Mode, and local personal memory.">
+  <meta property="og:description" content="Zero floating-point drift BigInt p/q workbench with 8 instruments, 24 KaTeX documentation guides, Saved Matrices, and full-screen Exam Mode.">
   <meta property="og:image" content="https://olzhas.app/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://olzhas.app/og-image.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
   <script>
     (function () {
       try {
@@ -76,25 +78,20 @@
           <span>Practice drills</span>
           <span class="nav-section-meta">Exam</span>
         </button>
+        <button class="nav-item" data-mode="docs">
+          <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>Documentation</span>
+          <span class="nav-section-meta">Guide</span>
+        </button>
       </nav>
 
-      <div class="nav-section-label">Personal memory</div>
+      <div class="nav-section-label">Saved matrices</div>
       <div class="saved-section">
-        <div class="saved-compose">
-          <input type="text" class="saved-name-input" id="save-matrix-name" placeholder="Name matrix (optional)" maxlength="32" aria-label="Name for saved matrix">
-          <button type="button" class="btn saved-add-btn" id="save-matrix-btn" title="Save active matrix to personal browser memory">
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Save</span>
-          </button>
-        </div>
+        <button type="button" class="btn saved-add-btn" id="save-matrix-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Save current A</span>
+        </button>
         <div class="saved-list" id="saved-list"></div>
-        <div class="saved-tools">
-          <button type="button" class="saved-tool-btn" id="memory-export-btn" title="Download saved matrices &amp; exam history as JSON">Export</button>
-          <button type="button" class="saved-tool-btn" id="memory-import-btn" title="Import JSON backup">Import</button>
-          <button type="button" class="saved-tool-btn" id="memory-reset-btn" title="Reset current workspace matrices to defaults">Reset</button>
-          <input type="file" id="memory-import-file" accept="application/json,.json" hidden>
-        </div>
-        <div class="saved-hint" id="memory-status">Auto-saved locally in this browser</div>
       </div>
 
       <div class="sidebar-footer">
@@ -146,6 +143,7 @@
   <div class="exam-overlay" id="exam-overlay" hidden role="dialog" aria-modal="true" aria-label="Exam mode"></div>
 
   <script defer src="engine.js"></script>
+  <script defer src="docs.js"></script>
   <script defer src="app.js"></script>
 </body>
 </html>

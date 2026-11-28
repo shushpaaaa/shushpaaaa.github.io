@@ -4,6 +4,7 @@
   "use strict";
 
   const E = window.MatrixEngine;
+  const D = window.MatrixDocs;
   const { Frac } = E;
 
   // Global Application State
@@ -80,6 +81,7 @@
     // Full-Screen Dedicated Exam Mode
     exam: {
       open: false,
+      paused: false,
       phase: "setup", // "setup" | "active" | "summary"
       topics: E.EXAM_TOPICS.map(t => t.id),
       subtypes: Object.fromEntries(E.EXAM_TOPICS.map(t => [t.id, t.subtypes.map(s => s.id)])),
@@ -90,6 +92,7 @@
       gradingMode: "instant", // "instant" | "end"
       timerMin: 0, // 0 = off, 15, 30, or custom integer 1..120
       customTimerOpen: false,
+      allowDocHints: true,
       questions: [],
       answers: [],
       checked: [],
@@ -101,6 +104,12 @@
       elapsedSec: 0,
       confirmExit: false,
     },
+
+    // Documentation & Smart Search
+    docQuery: "",
+    docCategory: "all",
+    docActiveId: "det-3x3-cofactor",
+    docReturnMode: null,
   };
 
   const MODE_META = {
@@ -110,7 +119,8 @@
     subspaces: { title: "Column and nullspace", subtitle: "Rectangular reduction A to U to R, rank, pivot columns and special solutions" },
     operations: { title: "Matrix algebra", subtitle: "Products, non-commutativity, transposes and interactive four-views inspector" },
     vectors: { title: "Vectors and geometry", subtitle: "Linear combinations, dot products, 2D areas and 3D box volumes" },
-    drills: { title: "Practice drills", subtitle: "Clean integer no-calculator problems with cell-by-cell verification" },
+    drills: { title: "Practice drills", subtitle: "Clean no-calculator problems with cell-by-cell verification" },
+    docs: { title: "Documentation", subtitle: "Search every method, cross-out rule, formula and worked example" },
   };
 
   const PRESETS = [
@@ -211,6 +221,55 @@
 
   function escapeHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function renderMethodPills(docs, label = "Ways to solve:") {
+    if (!docs || !docs.length) return "";
+    const links = docs.map(doc => `
+      <button type="button" class="method-pill" data-open-doc="${escapeHtml(doc.id)}" title="Open guide: ${escapeHtml(doc.title)}">${escapeHtml(doc.shortLabel)}</button>
+    `).join(`<span class="method-sep" aria-hidden="true">·</span>`);
+    return `
+      <div class="method-strip">
+        <span class="method-strip-label">${escapeHtml(label)}</span>
+        ${links}
+      </div>
+    `;
+  }
+
+  function openDocGuide(docId, fromExam = false) {
+    const target = D.getDocById(docId) || D.DOCS[0];
+    if (!target) return;
+    if (fromExam && state.exam.open) {
+      if (state.exam.phase === "active") {
+        // Pause exam cleanly without losing a single typed answer!
+        stopExamTimer();
+        state.exam.paused = true;
+        state.exam.open = false;
+        document.body.classList.remove("exam-open");
+        const el = document.getElementById("exam-overlay");
+        el.hidden = true;
+      } else {
+        closeExamOverlay();
+      }
+      state.docReturnMode = null;
+    } else if (state.mode !== "docs") {
+      state.docReturnMode = state.mode;
+    }
+    state.docQuery = "";
+    state.docCategory = "all";
+    state.docActiveId = target.id;
+    state.mode = "docs";
+    history.replaceState(null, "", `#docs:${target.id}`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    render({ animate: true });
+  }
+
+  function resumePausedExam() {
+    if (!state.exam.paused) return;
+    state.exam.paused = false;
+    state.exam.startTime = Date.now() - state.exam.elapsedSec * 1000;
+    openExamOverlay("active");
+    startExamTimer();
   }
 
   // Convert any math subscript/superscript notation (C_{2,3}, (-1)^(2+3), A^k, x_1, d_i, ℝ^3)
@@ -335,7 +394,6 @@
             <button class="btn" data-action="eye">Identity</button>
             <button class="btn" data-action="transpose">Transpose</button>
             <button class="btn" data-action="rand-unimod">Random det=1</button>
-            <button class="btn" data-action="save-matrix">Save</button>
             <button class="btn" data-action="zero">Clear</button>
           </div>
         </div>
@@ -523,6 +581,14 @@
           <div class="eq-flow" style="margin-bottom: 16px;">
             ${renderMatrix(res.inverse, { label: "A⁻¹" })}
           </div>
+          <div style="margin-bottom: 16px;">
+            ${renderMethodPills(
+              n === 2
+                ? [D.getDocById("inv-formulas"), D.getDocById("inv-gauss-jordan")]
+                : [D.getDocById("inv-gauss-jordan"), D.getDocById("inv-cofactor"), D.getDocById("inv-formulas")],
+              "Method guides:"
+            )}
+          </div>
           <div class="tabs">
             ${tabs.map(t => `<button class="tab-btn ${state.invTab === t.id ? "active" : ""}" data-inv-tab="${t.id}">${t.label}</button>`).join("")}
           </div>
@@ -662,6 +728,12 @@
               </div>
             `).join("")}
           </div>
+        </div>
+        <div style="margin-top:16px;">
+          ${renderMethodPills(
+            [D.getDocById("elim-lu"), D.getDocById("elim-palu"), D.getDocById("elim-ldl"), D.getDocById("elim-triangular")],
+            "Method guides:"
+          )}
         </div>
         ${elemHtml}
       </section>
@@ -818,6 +890,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
       </div>
 
       <section class="card">
+        <div style="margin-bottom: 14px;">
+          ${renderMethodPills(
+            n >= 4
+              ? [D.getDocById("det-4x4-combo"), D.getDocById("det-pivots"), D.getDocById("det-3x3-cofactor"), D.getDocById("det-properties-ortho"), D.getDocById("det-cramer-geo")]
+              : [D.getDocById("det-3x3-cofactor"), D.getDocById("det-sarrus"), D.getDocById("det-pivots"), D.getDocById("det-properties-ortho"), D.getDocById("det-cramer-geo")],
+            "Method guides:"
+          )}
+        </div>
         <div class="tabs">
           ${tabs.map(t => `<button class="tab-btn ${state.detTab === t.id ? "active" : ""}" data-det-tab="${t.id}">${t.label}</button>`).join("")}
         </div>
@@ -896,6 +976,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
           ${renderMatrix(s.U, { label: "U", pivotCols: s.pivotCols, freeCols: s.freeCols })}
           <span class="op-symbol">→</span>
           ${renderMatrix(s.R, { label: "R", pivotCols: s.pivotCols, freeCols: s.freeCols })}
+        </div>
+        <div style="margin-top: 16px;">
+          ${renderMethodPills([D.getDocById("subspaces-col-null")], "Method guide:")}
         </div>
       </section>
 
@@ -1035,6 +1118,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
       </section>
 
       <section class="card">
+        <div style="margin-bottom: 14px;">
+          ${renderMethodPills([D.getDocById("mat-mul-views"), D.getDocById("mat-transpose-sym")], "Method guides:")}
+        </div>
         <div class="tabs">
           <button class="tab-btn ${state.opTab === "AB" ? "active" : ""}" data-op-tab="AB">Product AB</button>
           <button class="tab-btn ${state.opTab === "BA" ? "active" : ""}" data-op-tab="BA">Reverse BA &amp; commutator</button>
@@ -1120,6 +1206,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
             `cos(θ) = (u · v) / (||u||·||v||) = ${cosTheta !== null ? cosTheta.toFixed(4) : "undefined"}`,
             `Linear combination w = (${va.comb.map(fmt).join(", ")})`,
           ].join("\n")}</div>
+          <div style="margin-top: 12px;">
+            ${renderMethodPills([D.getDocById("vec-combinations"), D.getDocById("vec-dot-angle"), D.getDocById("det-cramer-geo")], "Method guides:")}
+          </div>
         </section>
 
         <section class="card">
@@ -1465,6 +1554,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
         ${problemLayout}
 
+        <div style="margin-bottom: 16px;">
+          ${renderMethodPills(D.getDocsForProblem(d.kind, d.A.length), "Ways to solve this:")}
+        </div>
+
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" data-action="drill-check">Verify answer</button>
           <button class="btn" data-action="drill-reveal">${state.drillReveal ? "Hide solution" : "Reveal solution"}</button>
@@ -1570,6 +1663,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   function closeExamOverlay() {
     stopExamTimer();
     state.exam.open = false;
+    state.exam.paused = false;
     state.exam.confirmExit = false;
     document.body.classList.remove("exam-open");
     const el = document.getElementById("exam-overlay");
@@ -1706,19 +1800,30 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       `;
     }
 
-    const exitControl = ex.confirmExit
-      ? `<div style="display:flex;align-items:center;gap:8px;">
-           <button class="btn" data-exam-action="cancel-exit">Keep going</button>
-           <button class="btn btn-primary" data-exam-action="force-exit">Confirm exit</button>
+    const isLocked = ex.phase === "active" && !ex.allowDocHints;
+
+    const exitControl = isLocked
+      ? ""
+      : (ex.confirmExit
+          ? `<div style="display:flex;align-items:center;gap:8px;">
+               <button class="btn" data-exam-action="cancel-exit">Keep going</button>
+               <button class="btn btn-primary" data-exam-action="force-exit">Confirm exit</button>
+             </div>`
+          : `<button class="btn" data-exam-action="exit">Exit exam</button>`);
+
+    const brandHtml = isLocked
+      ? `<div class="exam-brand">
+           <div class="brand-mark">[A]</div>
+           <span class="page-title">MatrixLab · Exam</span>
          </div>`
-      : `<button class="btn" data-exam-action="exit">Exit exam</button>`;
+      : `<button type="button" class="exam-brand" data-exam-action="exit" aria-label="Return to MatrixLab home">
+           <div class="brand-mark">[A]</div>
+           <span class="page-title">MatrixLab · Exam</span>
+         </button>`;
 
     return `
       <header class="exam-topbar">
-        <button type="button" class="exam-brand" data-exam-action="exit" aria-label="Return to MatrixLab home">
-          <div class="brand-mark">[A]</div>
-          <span class="page-title">MatrixLab · Exam</span>
-        </button>
+        ${brandHtml}
         ${centerHtml}
         <div class="topbar-actions">
           <div class="segmented" role="group" aria-label="Number display format">
@@ -2075,6 +2180,17 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             </div>
           </div>
 
+          <div class="exam-config-row">
+            <div class="config-group">
+              <span class="config-label">Documentation hints</span>
+              <div class="segmented" role="group" aria-label="Documentation hints during exam">
+                <button type="button" class="seg-btn ${ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="on">On</button>
+                <button type="button" class="seg-btn ${!ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="off">Off</button>
+              </div>
+              <span class="config-hint">${ex.allowDocHints ? "Show clickable method guides and Hint button during the exam" : "Closed-book mode — hides Hint, documentation links, and exit controls until you finish the exam"}</span>
+            </div>
+          </div>
+
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);flex-wrap:wrap;">
             <span class="config-hint">Tip: enter exact fractions like <code style="font-family:var(--font-mono);">1/3</code> or <code style="font-family:var(--font-mono);">-2/5</code>; use <code style="font-family:var(--font-mono);">Tab</code> and arrow keys across matrix cells</span>
             <button class="btn btn-primary btn-lg" data-exam-action="start">Start exam</button>
@@ -2207,7 +2323,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       </div>
     ` : "";
 
-    const hintHtml = ex.hintsOpen[idx] ? `
+    const hintHtml = ex.allowDocHints && ex.hintsOpen[idx] ? `
       <div class="info-banner"><strong>Hint:</strong> ${formatMathHtml(q.hint)}</div>
     ` : "";
 
@@ -2221,6 +2337,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           </div>
           ${!grade.correct ? `<div class="eq-flow"><span class="stat-label">Exact answer:</span>${renderExpectedSolution(q)}</div>` : ""}
           <div class="info-banner"><strong>Derivation:</strong> ${formatMathHtml(q.explanation)}</div>
+          ${ex.allowDocHints ? renderMethodPills(D.getDocsForProblem(q.genId, (q.given && q.given[0] && q.given[0].type === "matrix") ? q.given[0].data.length : 3), "Read full guide:") : ""}
         </div>
       `;
     }
@@ -2240,6 +2357,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         : `<button class="btn btn-primary" data-exam-action="finish">Finish &amp; grade exam</button>`;
     }
 
+    const qMatSize = (q.given && q.given[0] && q.given[0].type === "matrix") ? q.given[0].data.length : 3;
+    const qMethodDocs = D.getDocsForProblem(q.genId, qMatSize);
+
     return `
       <div class="exam-stage">
         <div style="display:flex;flex-direction:column;gap:12px;">
@@ -2257,13 +2377,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
               <span class="status-pill neutral" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
-              <button class="btn" data-exam-action="toggle-hint">${ex.hintsOpen[idx] ? "Hide hint" : "Hint"}</button>
+              ${ex.allowDocHints ? `<button class="btn" data-exam-action="toggle-hint">${ex.hintsOpen[idx] ? "Hide hint" : "Hint"}</button>` : ""}
               <button class="btn" data-exam-action="toggle-flag">${ex.flagged[idx] ? "Flagged" : "Flag"}</button>
             </div>
           </div>
 
           <h2 class="exam-q-prompt">${idx + 1}. ${formatMathHtml(q.prompt)}</h2>
           ${givenHtml}
+          ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
             <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
@@ -2348,6 +2469,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             </div>
           </div>
           <div class="info-banner"><strong>Derivation:</strong> ${formatMathHtml(q.explanation)}</div>
+          ${renderMethodPills(D.getDocsForProblem(q.genId, (q.given && q.given[0] && q.given[0].type === "matrix") ? q.given[0].data.length : 3), "Read full guide:")}
         </div>
       `;
     }).join("");
@@ -2442,86 +2564,170 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   // =========================================================================
-  // PERSONAL BROWSER MEMORY (Auto-saved workspace + Saved matrices + Backup)
+  // MODE 8: DOCUMENTATION & SMART SEARCH (KaTeX LaTeX)
   // =========================================================================
-  const WORKSPACE_STORAGE_KEY = "matrixlab-workspace-v1";
-  const SAVED_MATRICES_KEY = "matrixlab-saved-matrices";
-  const EXAM_HISTORY_KEY = "matrixlab-exam-history";
-  const PERSISTED_KEYS = [
-    "mode", "decimal",
-    "n", "A", "b", "invTab", "detTab", "detExpMode", "detExpIdx",
-    "subM", "subN", "subA",
-    "opM", "opK", "opP", "opA", "opB", "opTab", "opPowExp",
-    "vecDim", "vecU", "vecV", "vecC1", "vecC2", "triP", "boxO", "boxE",
-    "drillKind", "drillDiff",
-  ];
-
-  function extractWorkspaceSnapshot() {
-    const snap = {};
-    for (const k of PERSISTED_KEYS) {
-      snap[k] = JSON.parse(JSON.stringify(state[k]));
-    }
-    return snap;
-  }
-
-  const DEFAULT_WORKSPACE = extractWorkspaceSnapshot();
-  let saveStateTimer = null;
-
-  function setMemoryStatus(msg) {
-    const el = document.getElementById("memory-status");
-    if (!el) return;
-    el.textContent = msg;
-    clearTimeout(el._t);
-    el._t = setTimeout(() => {
-      el.textContent = "Auto-saved locally in this browser";
-    }, 2400);
-  }
-
-  function schedulePersistWorkspace() {
-    clearTimeout(saveStateTimer);
-    saveStateTimer = setTimeout(() => {
+  function renderKatexTex(tex, displayMode = false) {
+    if (window.katex && typeof window.katex.renderToString === "function") {
       try {
-        localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(extractWorkspaceSnapshot()));
+        return window.katex.renderToString(tex, { displayMode, throwOnError: false, strict: false });
       } catch (_) {}
-    }, 120);
-  }
-
-  function applyWorkspaceSnapshot(snap) {
-    if (!snap || typeof snap !== "object") return;
-    for (const k of PERSISTED_KEYS) {
-      if (snap[k] !== undefined) {
-        if (k === "mode" && !MODE_META[snap[k]]) continue;
-        state[k] = JSON.parse(JSON.stringify(snap[k]));
-      }
     }
-    // Defensive sanity bounds
-    if (!Number.isInteger(state.n) || state.n < 2 || state.n > 5) state.n = 3;
-    state.A = resizeRawGrid(Array.isArray(state.A) ? state.A : [], state.n, state.n, true);
-    state.b = resizeVec(Array.isArray(state.b) ? state.b : [], state.n);
-    if (!Number.isInteger(state.subM) || state.subM < 2 || state.subM > 5) state.subM = 3;
-    if (!Number.isInteger(state.subN) || state.subN < 2 || state.subN > 6) state.subN = 5;
-    state.subA = resizeRawGrid(Array.isArray(state.subA) ? state.subA : [], state.subM, state.subN, false);
-    if (!Number.isInteger(state.opM) || state.opM < 2 || state.opM > 5) state.opM = 3;
-    if (!Number.isInteger(state.opK) || state.opK < 2 || state.opK > 5) state.opK = 3;
-    if (!Number.isInteger(state.opP) || state.opP < 2 || state.opP > 5) state.opP = 2;
-    state.opA = resizeRawGrid(Array.isArray(state.opA) ? state.opA : [], state.opM, state.opK, true);
-    state.opB = resizeRawGrid(Array.isArray(state.opB) ? state.opB : [], state.opK, state.opP, true);
-    state.gjStep = 0;
-    state.elimStep = 0;
-    state.cofCell = [0, 0];
+    return `<code>${escapeHtml(tex)}</code>`;
   }
 
-  function restoreWorkspaceFromMemory() {
-    try {
-      const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-      if (!raw) return;
-      applyWorkspaceSnapshot(JSON.parse(raw));
-    } catch (_) {}
+  function renderDocRichText(text) {
+    // Renders inline $...$ LaTeX segments via KaTeX while escaping prose safely
+    const parts = String(text || "").split(/\$([^$]+)\$/g);
+    let out = "";
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) out += renderKatexTex(parts[i], false);
+      else out += escapeHtml(parts[i]);
+    }
+    return out;
   }
 
+  function renderDocMathLines(lines) {
+    if (!lines || !lines.length) return "";
+    return `<div class="doc-math-block">${lines.map(tex => renderKatexTex(tex, true)).join("")}</div>`;
+  }
+
+  function renderDocArticleHtml(doc) {
+    if (!doc) {
+      return `
+        <article class="doc-article">
+          <h2 class="doc-article-title">No matching guides</h2>
+          <p class="doc-step-text">Try searching by method name (Sarrus, 4×4, 3 zeros, Cramer, PA = LU, LDLᵀ, rotation, cofactor, nullspace) or section number (§2.7, §3.2, §4.2).</p>
+        </article>
+      `;
+    }
+    const catMeta = D.DOC_CATEGORIES.find(c => c.id === doc.category);
+    const related = D.DOCS.filter(d => d.category === doc.category && d.id !== doc.id);
+
+    return `
+      <article class="doc-article">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="status-pill neutral">${escapeHtml(doc.section)}</span>
+              ${catMeta ? `<span class="status-pill neutral">${escapeHtml(catMeta.label)}</span>` : ""}
+            </div>
+            <h2 class="doc-article-title">${escapeHtml(doc.title)}</h2>
+            <p class="doc-step-text">${renderDocRichText(doc.summary)}</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${doc.tryMode ? `<button type="button" class="btn btn-primary" data-doc-try="${escapeHtml(doc.id)}">Try in solver</button>` : ""}
+            ${doc.drillKind ? `<button type="button" class="btn" data-doc-drill="${escapeHtml(doc.id)}">Practice drill</button>` : ""}
+          </div>
+        </div>
+
+        <div class="info-banner">
+          <strong>Intuition:</strong> ${renderDocRichText(doc.intuition)}
+        </div>
+
+        ${doc.steps.map(st => `
+          <div class="doc-step">
+            <h3 class="doc-step-heading">${escapeHtml(st.heading)}</h3>
+            <p class="doc-step-text">${renderDocRichText(st.text)}</p>
+            ${st.math ? renderDocMathLines(st.math) : (st.code ? `<div class="mono-block">${escapeHtml(st.code)}</div>` : "")}
+          </div>
+        `).join("")}
+
+        ${doc.rules && doc.rules.length ? `
+          <div class="doc-step">
+            <h3 class="doc-step-heading">Exam rules &amp; traps to remember</h3>
+            <ul class="doc-rules-list">
+              ${doc.rules.map(r => `<li>${renderDocRichText(r)}</li>`).join("")}
+            </ul>
+          </div>
+        ` : ""}
+
+        ${related.length ? `
+          <div class="doc-step">
+            ${renderMethodPills(related, "Related methods:")}
+          </div>
+        ` : ""}
+      </article>
+    `;
+  }
+
+  function renderDocsListItems(matches, activeId) {
+    if (!matches.length) {
+      return `<div class="info-banner">No guides match "${escapeHtml(state.docQuery)}".</div>`;
+    }
+    return matches.map(doc => `
+      <button type="button" class="doc-item ${doc.id === activeId ? "active" : ""}" data-doc-select="${escapeHtml(doc.id)}">
+        <div class="doc-item-top">
+          <span class="doc-item-title">${escapeHtml(doc.title)}</span>
+          <span class="doc-item-sec">${escapeHtml(doc.section)}</span>
+        </div>
+        <span class="doc-item-sum">${escapeHtml(doc.summary)}</span>
+      </button>
+    `).join("");
+  }
+
+  function updateDocsDOM() {
+    const matches = D.searchDocs(state.docQuery, state.docCategory);
+    if (matches.length && !matches.some(d => d.id === state.docActiveId)) {
+      state.docActiveId = matches[0].id;
+    }
+    const activeDoc = matches.length ? (D.getDocById(state.docActiveId) || matches[0]) : null;
+    const listEl = document.getElementById("docs-list");
+    const artHost = document.getElementById("docs-article-host");
+    const countEl = document.getElementById("docs-count-meta");
+    const clearBtn = document.getElementById("docs-clear-btn");
+    if (listEl) listEl.innerHTML = renderDocsListItems(matches, activeDoc ? activeDoc.id : null);
+    if (artHost) artHost.innerHTML = renderDocArticleHtml(activeDoc);
+    if (countEl) countEl.textContent = `${matches.length} of ${D.DOCS.length} guides`;
+    if (clearBtn) clearBtn.hidden = !state.docQuery;
+  }
+
+  function renderDocsMode() {
+    const matches = D.searchDocs(state.docQuery, state.docCategory);
+    if (matches.length && !matches.some(d => d.id === state.docActiveId)) {
+      state.docActiveId = matches[0].id;
+    }
+    const activeDoc = matches.length ? (D.getDocById(state.docActiveId) || matches[0]) : null;
+
+    const resumeBanner = state.exam.paused ? `
+      <div class="resume-exam-banner">
+        <span style="font-size:13px;color:var(--text-primary);font-weight:500;">Exam paused on Question ${state.exam.current + 1} of ${state.exam.questions.length} — your typed answers are preserved</span>
+        <button type="button" class="btn btn-primary" data-doc-resume-exam="1">Resume exam</button>
+      </div>
+    ` : (state.docReturnMode ? `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <button type="button" class="btn" data-doc-back="1">← Back to ${escapeHtml((MODE_META[state.docReturnMode] || {}).title || "workspace")}</button>
+      </div>
+    ` : "");
+
+    return `
+      ${resumeBanner}
+      <section class="card" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="docs-search-bar">
+          <svg class="docs-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="text" id="docs-search-input" class="docs-search-input" value="${escapeHtml(state.docQuery)}" placeholder="Search Sarrus, 4x4, cross-out, Cramer, PA=LU, LDL^T, rotation, cofactor, nullspace..." aria-label="Search documentation">
+          <button type="button" id="docs-clear-btn" class="docs-clear-btn" data-doc-clear="1" aria-label="Clear search" ${state.docQuery ? "" : "hidden"}>×</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div class="segmented" style="flex-wrap:wrap;" role="group" aria-label="Filter documentation category">
+            ${D.DOC_CATEGORIES.map(c => `<button type="button" class="seg-btn ${state.docCategory === c.id ? "active" : ""}" data-doc-cat="${c.id}">${escapeHtml(c.label)}</button>`).join("")}
+          </div>
+          <span class="stat-label" id="docs-count-meta" style="font-family:var(--font-mono);">${matches.length} of ${D.DOCS.length} guides</span>
+        </div>
+      </section>
+
+      <div class="docs-layout">
+        <div class="docs-list" id="docs-list">${renderDocsListItems(matches, activeDoc ? activeDoc.id : null)}</div>
+        <div id="docs-article-host">${renderDocArticleHtml(activeDoc)}</div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // SAVED MATRICES SCRATCHPAD (Sidebar — clean by default, 1-click reload)
+  // =========================================================================
   function loadSavedMatrices() {
     try {
-      const raw = localStorage.getItem(SAVED_MATRICES_KEY);
+      const raw = localStorage.getItem("matrixlab-saved-matrices");
       const list = raw ? JSON.parse(raw) : [];
       return Array.isArray(list) ? list : [];
     } catch (_) {
@@ -2531,146 +2737,41 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function persistSavedMatrices(list) {
     try {
-      localStorage.setItem(SAVED_MATRICES_KEY, JSON.stringify(list.slice(0, 24)));
+      localStorage.setItem("matrixlab-saved-matrices", JSON.stringify(list.slice(0, 6)));
     } catch (_) {}
   }
 
-  function saveCurrentMatrixA(customName = "") {
+  function saveCurrentMatrixA() {
+    const A = parseGrid(state.A);
+    const d = E.det(A);
     const list = loadSavedMatrices();
     const nextNum = list.length ? Math.max(...list.map(x => x.num || 0)) + 1 : 1;
-    const trimmed = String(customName || "").trim();
-
-    if (state.mode === "subspaces") {
-      const M = parseGrid(state.subA);
-      const sub = E.analyzeSubspaces(M);
-      list.unshift({
-        id: `m_${Date.now()}`,
-        num: nextNum,
-        kind: "subspaces",
-        name: trimmed || `Subspace #${nextNum}`,
-        m: state.subM,
-        n: state.subN,
-        meta: `${state.subM}×${state.subN} · rank ${sub.rank}`,
-        subA: state.subA.map(r => [...r]),
-      });
-    } else if (state.mode === "operations") {
-      list.unshift({
-        id: `m_${Date.now()}`,
-        num: nextNum,
-        kind: "operations",
-        name: trimmed || `Algebra #${nextNum}`,
-        m: state.opM,
-        k: state.opK,
-        p: state.opP,
-        meta: `${state.opM}×${state.opK} · ${state.opK}×${state.opP}`,
-        opA: state.opA.map(r => [...r]),
-        opB: state.opB.map(r => [...r]),
-      });
-    } else {
-      const A = parseGrid(state.A);
-      const d = E.det(A);
-      list.unshift({
-        id: `m_${Date.now()}`,
-        num: nextNum,
-        kind: "square",
-        name: trimmed || `Matrix #${nextNum}`,
-        n: state.n,
-        det: d.toStr(),
-        meta: `${state.n}×${state.n} · det ${d.toStr()}`,
-        A: state.A.map(r => [...r]),
-        b: [...state.b],
-      });
-    }
-
+    list.unshift({
+      id: `m_${Date.now()}`,
+      num: nextNum,
+      name: `Matrix #${nextNum}`,
+      n: state.n,
+      det: d.toStr(),
+      A: state.A.map(r => [...r]),
+      b: [...state.b],
+    });
     persistSavedMatrices(list);
     renderSavedMatrices();
-    setMemoryStatus(`Saved "${list[0].name}"`);
   }
 
   function renderSavedMatrices() {
     const host = document.getElementById("saved-list");
     if (!host) return;
     const list = loadSavedMatrices();
-    if (!list.length) {
-      host.innerHTML = `<div class="saved-empty">No saved matrices yet. Save your active matrix to keep it in this browser.</div>`;
-      return;
-    }
-    host.innerHTML = list.map((item, idx) => {
-      const metaText = item.meta || `${item.n}×${item.n} · det ${item.det}`;
-      return `
-        <div class="saved-row">
-          <button type="button" class="saved-load-btn" data-saved-load="${idx}" title="Load ${escapeHtml(item.name)}">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.name)}</span>
-            <span class="saved-meta">${escapeHtml(metaText)}</span>
-          </button>
-          <button type="button" class="saved-del-btn" data-saved-del="${idx}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
-        </div>
-      `;
-    }).join("");
-  }
-
-  function exportPersonalMemory() {
-    let examHistory = [];
-    try {
-      const raw = localStorage.getItem(EXAM_HISTORY_KEY);
-      if (raw) examHistory = JSON.parse(raw);
-    } catch (_) {}
-    const bundle = {
-      app: "MatrixLab",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      theme: state.theme,
-      workspace: extractWorkspaceSnapshot(),
-      savedMatrices: loadSavedMatrices(),
-      examHistory,
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "matrixlab-memory.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    setMemoryStatus("Exported matrixlab-memory.json");
-  }
-
-  function importPersonalMemory(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(String(reader.result || "{}"));
-        if (Array.isArray(data.savedMatrices)) {
-          persistSavedMatrices(data.savedMatrices);
-        }
-        if (Array.isArray(data.examHistory)) {
-          localStorage.setItem(EXAM_HISTORY_KEY, JSON.stringify(data.examHistory.slice(0, 30)));
-        }
-        if (data.workspace && typeof data.workspace === "object") {
-          applyWorkspaceSnapshot(data.workspace);
-          schedulePersistWorkspace();
-        }
-        if (data.theme === "dark" || data.theme === "light") {
-          applyTheme(data.theme);
-        }
-        renderSavedMatrices();
-        syncFormatButtons();
-        render({ animate: true });
-        setMemoryStatus(`Imported ${(data.savedMatrices || []).length} saved matrices`);
-      } catch (_) {
-        setMemoryStatus("Invalid backup JSON file");
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  function syncFormatButtons() {
-    const fBtn = document.getElementById("fmt-frac");
-    const dBtn = document.getElementById("fmt-dec");
-    if (fBtn) fBtn.classList.toggle("active", !state.decimal);
-    if (dBtn) dBtn.classList.toggle("active", state.decimal);
+    host.innerHTML = list.map((item, idx) => `
+      <div class="saved-row">
+        <button type="button" class="saved-load-btn" data-saved-load="${idx}" title="Load ${escapeHtml(item.name)}">
+          <span>${escapeHtml(item.name)}</span>
+          <span class="saved-meta">${item.n}×${item.n} · det ${escapeHtml(item.det)}</span>
+        </button>
+        <button type="button" class="saved-del-btn" data-saved-del="${idx}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
+      </div>
+    `).join("");
   }
 
   function render(opts = {}) {
@@ -2693,8 +2794,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       ws.innerHTML = renderVectorsMode();
       drawVectorCanvas();
     } else if (state.mode === "drills") ws.innerHTML = renderDrillsMode();
-
-    schedulePersistWorkspace();
+    else if (state.mode === "docs") ws.innerHTML = renderDocsMode();
 
     if (animate) {
       ws.classList.remove("panel-enter");
@@ -2770,43 +2870,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     });
 
     const saveBtn = document.getElementById("save-matrix-btn");
-    const saveNameInput = document.getElementById("save-matrix-name");
-    const triggerSidebarSave = () => {
-      saveCurrentMatrixA(saveNameInput ? saveNameInput.value : "");
-      if (saveNameInput) saveNameInput.value = "";
-    };
-    if (saveBtn) saveBtn.addEventListener("click", triggerSidebarSave);
-    if (saveNameInput) {
-      saveNameInput.addEventListener("keydown", e => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          triggerSidebarSave();
-        }
-      });
-    }
-
-    const exportBtn = document.getElementById("memory-export-btn");
-    const importBtn = document.getElementById("memory-import-btn");
-    const importFile = document.getElementById("memory-import-file");
-    const resetBtn = document.getElementById("memory-reset-btn");
-    if (exportBtn) exportBtn.addEventListener("click", exportPersonalMemory);
-    if (importBtn && importFile) {
-      importBtn.addEventListener("click", () => importFile.click());
-      importFile.addEventListener("change", () => {
-        if (importFile.files && importFile.files[0]) {
-          importPersonalMemory(importFile.files[0]);
-          importFile.value = "";
-        }
-      });
-    }
-    if (resetBtn) {
-      resetBtn.addEventListener("click", () => {
-        applyWorkspaceSnapshot(DEFAULT_WORKSPACE);
-        schedulePersistWorkspace();
-        syncFormatButtons();
-        render({ animate: true });
-        setMemoryStatus("Workspace reset (saved list kept)");
-      });
+    if (saveBtn) {
+      saveBtn.addEventListener("click", () => saveCurrentMatrixA());
     }
 
     const savedList = document.getElementById("saved-list");
@@ -2818,35 +2883,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           list.splice(Number(del.dataset.savedDel), 1);
           persistSavedMatrices(list);
           renderSavedMatrices();
-          setMemoryStatus("Removed from saved list");
           return;
         }
         const load = e.target.closest("[data-saved-load]");
         if (load) {
           const item = loadSavedMatrices()[Number(load.dataset.savedLoad)];
           if (!item) return;
-          if (item.kind === "subspaces" && Array.isArray(item.subA)) {
-            state.subM = item.m;
-            state.subN = item.n;
-            state.subA = item.subA.map(r => [...r]);
-            state.mode = "subspaces";
-          } else if (item.kind === "operations" && Array.isArray(item.opA) && Array.isArray(item.opB)) {
-            state.opM = item.m;
-            state.opK = item.k;
-            state.opP = item.p;
-            state.opA = item.opA.map(r => [...r]);
-            state.opB = item.opB.map(r => [...r]);
-            state.mode = "operations";
-          } else {
-            state.n = item.n;
-            state.A = item.A.map(r => [...r]);
-            state.b = item.b ? [...item.b] : resizeVec(state.b, state.n);
-            state.gjStep = 0; state.elimStep = 0; state.cofCell = [0, 0]; state.detExpIdx = 0;
-            if (!["inverse", "elimination", "determinant"].includes(state.mode)) state.mode = "inverse";
-          }
+          state.n = item.n;
+          state.A = item.A.map(r => [...r]);
+          state.b = item.b ? [...item.b] : resizeVec(state.b, state.n);
+          state.gjStep = 0; state.elimStep = 0; state.cofCell = [0, 0]; state.detExpIdx = 0;
+          if (!["inverse", "elimination", "determinant"].includes(state.mode)) state.mode = "inverse";
           document.getElementById("sidebar").classList.remove("open");
           render({ animate: true });
-          setMemoryStatus(`Loaded "${item.name}"`);
         }
       });
     }
@@ -2971,7 +3020,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     ws.addEventListener("input", e => {
       const el = e.target;
-      if (el.dataset.drill) {
+      if (el.id === "docs-search-input") {
+        state.docQuery = el.value;
+        updateDocsDOM();
+      } else if (el.dataset.drill) {
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value;
       } else if (el.dataset.drillM) {
@@ -3037,10 +3089,6 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.action === "eye") {
         state.A = Array.from({ length: state.n }, (_, i) => Array.from({ length: state.n }, (_, j) => (i === j ? "1" : "0")));
         state.gjStep = 0; state.elimStep = 0; render();
-      } else if (t.dataset.action === "save-matrix") {
-        const nameEl = document.getElementById("save-matrix-name");
-        saveCurrentMatrixA(nameEl ? nameEl.value : "");
-        if (nameEl) nameEl.value = "";
       } else if (t.dataset.action === "zero") {
         state.A = Array.from({ length: state.n }, () => Array(state.n).fill("0"));
         state.gjStep = 0; state.elimStep = 0; render();
@@ -3122,6 +3170,55 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.drillReveal = !state.drillReveal; render();
       } else if (t.dataset.action === "drill-new") {
         ensureDrill(true); render();
+      } else if (t.dataset.openDoc) {
+        openDocGuide(t.dataset.openDoc, false);
+      } else if (t.dataset.docSelect) {
+        state.docActiveId = t.dataset.docSelect;
+        history.replaceState(null, "", `#docs:${state.docActiveId}`);
+        updateDocsDOM();
+      } else if (t.dataset.docCat) {
+        state.docCategory = t.dataset.docCat;
+        render();
+      } else if (t.dataset.docClear) {
+        state.docQuery = "";
+        const inp = document.getElementById("docs-search-input");
+        if (inp) { inp.value = ""; inp.focus(); }
+        updateDocsDOM();
+      } else if (t.dataset.docBack) {
+        const backMode = state.docReturnMode || "inverse";
+        state.docReturnMode = null;
+        state.mode = backMode;
+        history.replaceState(null, "", `#${state.mode}`);
+        render({ animate: true });
+      } else if (t.dataset.docResumeExam) {
+        resumePausedExam();
+      } else if (t.dataset.docTry) {
+        const doc = D.getDocById(t.dataset.docTry);
+        if (doc && doc.tryMode) {
+          state.mode = doc.tryMode;
+          if (doc.tryTab) {
+            if (doc.tryMode === "inverse") state.invTab = doc.tryTab;
+            if (doc.tryMode === "determinant") state.detTab = doc.tryTab;
+            if (doc.tryMode === "operations") state.opTab = doc.tryTab;
+          }
+          if (doc.id === "det-4x4-combo" && state.n < 4) {
+            state.n = 4;
+            state.A = [["1", "2", "3", "0"], ["2", "6", "6", "1"], ["-1", "0", "0", "3"], ["0", "2", "0", "7"]];
+            state.b = resizeVec(state.b, 4);
+          }
+          history.replaceState(null, "", `#${state.mode}`);
+          render({ animate: true });
+        }
+      } else if (t.dataset.docDrill) {
+        const doc = D.getDocById(t.dataset.docDrill);
+        if (doc && doc.drillKind) {
+          state.drillKind = doc.drillKind;
+          if (doc.id === "det-4x4-combo") state.drillDiff = "hard";
+          ensureDrill(true);
+          state.mode = "drills";
+          history.replaceState(null, "", "#drills");
+          render({ animate: true });
+        }
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (d.kind === "null2x3") {
@@ -3285,6 +3382,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }
       if (!t) return;
 
+      if (t.dataset.openDoc) {
+        if (ex.phase === "active" && !ex.allowDocHints) return;
+        openDocGuide(t.dataset.openDoc, true);
+        return;
+      }
+
       if (t.dataset.rulerStep) {
         const [kind, deltaStr] = t.dataset.rulerStep.split(":");
         const cur = kind === "count" ? ex.count : ex.timerMin;
@@ -3353,6 +3456,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examGrading) {
         ex.gradingMode = t.dataset.examGrading;
         renderExamOverlay();
+      } else if (t.dataset.examDocHints) {
+        ex.allowDocHints = t.dataset.examDocHints === "on";
+        renderExamOverlay();
       } else if (t.dataset.examTimer !== undefined) {
         ex.customTimerOpen = false;
         ex.timerMin = Number(t.dataset.examTimer) === 0 ? 0 : clampInt(t.dataset.examTimer, EXAM_TIMER_MIN, EXAM_TIMER_MAX, 15);
@@ -3391,6 +3497,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           renderExamOverlay({ animateStage: true });
         }
       } else if (t.dataset.examAction === "toggle-hint") {
+        if (!ex.allowDocHints) return;
         ex.hintsOpen[ex.current] = !ex.hintsOpen[ex.current];
         renderExamOverlay();
       } else if (t.dataset.examAction === "toggle-flag") {
@@ -3411,6 +3518,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examAction === "toggle-theme") {
         toggleThemeSeamless();
       } else if (t.dataset.examAction === "exit") {
+        if (ex.phase === "active" && !ex.allowDocHints) return;
         if (ex.phase === "active") {
           ex.confirmExit = true;
           renderExamOverlay();
@@ -3421,6 +3529,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         ex.confirmExit = false;
         renderExamOverlay();
       } else if (t.dataset.examAction === "force-exit") {
+        if (ex.phase === "active" && !ex.allowDocHints) return;
         closeExamOverlay();
       }
     });
@@ -3442,6 +3551,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (state.mode === "inverse" && ["gj", "lu", "sub", "cof", "f2"].includes(subPart)) state.invTab = subPart;
       if (state.mode === "determinant" && ["cofactor", "pivot", "sarrus", "cramer"].includes(subPart)) state.detTab = subPart;
       if (state.mode === "operations" && ["AB", "BA", "sym", "sum", "pow"].includes(subPart)) state.opTab = subPart;
+      if (state.mode === "docs" && D.getDocById(subPart)) state.docActiveId = subPart;
     }
     if (window.location.search.includes("theme=dark")) state.theme = "dark";
     else {
@@ -3474,9 +3584,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    restoreWorkspaceFromMemory();
     syncFromHash();
-    syncFormatButtons();
     renderSavedMatrices();
     attachEvents();
     render();
