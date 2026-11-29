@@ -1105,24 +1105,83 @@
     return { A, special: sub.specialSolutions[0], freeCol: sub.freeCols[0], sub };
   }
 
+  function maxLineZeros(A) {
+    const n = A.length;
+    let best = 0;
+    for (let i = 0; i < n; i++) {
+      let rz = 0, cz = 0;
+      for (let j = 0; j < n; j++) {
+        if (A[i][j].isZero()) rz++;
+        if (A[j][i].isZero()) cz++;
+      }
+      if (rz > best) best = rz;
+      if (cz > best) best = cz;
+    }
+    return best;
+  }
+
   function buildVerifiedDet(difficulty = "normal") {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
-    if (diff === "hard" && Math.random() < 0.5) {
-      // Zero-rich 4x4 determinant (like HW3 §5.1(4))
-      for (let attempt = 0; attempt < 50; attempt++) {
-        const A = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => Frac.of(randInt(-3, 3))));
-        // Place at least 6 zeros strategically so cofactor expansion is clean by hand
-        const zeroRow = randInt(0, 3);
-        const keepCol = randInt(0, 3);
-        for (let j = 0; j < 4; j++) if (j !== keepCol) A[zeroRow][j] = Frac.ZERO;
-        A[zeroRow][keepCol] = Frac.of(randNonZero(-3, 3));
-        A[(zeroRow + 1) % 4][(keepCol + 1) % 4] = Frac.ZERO;
-        A[(zeroRow + 2) % 4][(keepCol + 2) % 4] = Frac.ZERO;
+
+    // Normal mode: ~50% approachable 4x4 (guaranteed 3 zeros in a row or column -> 1 clean cross-out to 3x3)
+    if (diff === "normal" && Math.random() < 0.5) {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const A = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => Frac.of(randInt(-2, 2))));
+        const useRow = Math.random() < 0.5;
+        const lineIdx = randInt(0, 3);
+        const keepIdx = randInt(0, 3);
+        const pivotVal = Frac.of(randNonZero(-3, 3));
+        for (let k = 0; k < 4; k++) {
+          const v = k === keepIdx ? pivotVal : Frac.ZERO;
+          if (useRow) A[lineIdx][k] = v;
+          else A[k][lineIdx] = v;
+        }
+        // Add 1–2 extra zeros in the remaining 3x3 minor so hand expansion stays fast and clean
+        const otherRows = [0, 1, 2, 3].filter(r => !useRow || r !== lineIdx);
+        const otherCols = [0, 1, 2, 3].filter(c => useRow || c !== lineIdx);
+        A[pick(otherRows)][pick(otherCols)] = Frac.ZERO;
+        if (maxLineZeros(A) !== 3) continue;
         const d = det(A);
         const absD = Number(d.abs().n);
-        if (absD >= 2 && absD <= 80) return { A, det: d };
+        if (absD >= 2 && absD <= 60) return { A, det: d };
       }
     }
+
+    // Hard mode: ~60% 4x4 where the best row or column has exactly 2 non-zero entries (2 zeros -> 2-cofactor / combo move)
+    if (diff === "hard" && Math.random() < 0.6) {
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const A = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => Frac.of(randNonZero(-3, 3))));
+        // Sprinkle a few interior zeros so the matrix looks natural, then enforce exact 2-zero best line
+        for (let z = 0; z < 3; z++) A[randInt(0, 3)][randInt(0, 3)] = Frac.ZERO;
+        const useRow = Math.random() < 0.5;
+        const lineIdx = randInt(0, 3);
+        const slots = [0, 1, 2, 3];
+        for (let i = slots.length - 1; i > 0; i--) {
+          const j = randInt(0, i);
+          [slots[i], slots[j]] = [slots[j], slots[i]];
+        }
+        const [k1, k2, z1, z2] = slots;
+        const v1 = Math.random() < 0.5 ? Frac.of(pick([-1, 1])) : Frac.of(randNonZero(-3, 3));
+        const v2 = Frac.of(randNonZero(-3, 3));
+        if (useRow) {
+          A[lineIdx][k1] = v1;
+          A[lineIdx][k2] = v2;
+          A[lineIdx][z1] = Frac.ZERO;
+          A[lineIdx][z2] = Frac.ZERO;
+        } else {
+          A[k1][lineIdx] = v1;
+          A[k2][lineIdx] = v2;
+          A[z1][lineIdx] = Frac.ZERO;
+          A[z2][lineIdx] = Frac.ZERO;
+        }
+        // Strictly enforce best row/col has exactly 2 zeros (2 non-zero values), never 3 zeros
+        if (maxLineZeros(A) !== 2) continue;
+        const d = det(A);
+        const absD = Number(d.abs().n);
+        if (absD >= 4 && absD <= 120) return { A, det: d };
+      }
+    }
+
     for (let attempt = 0; attempt < 60; attempt++) {
       const lim = diff === "easy" ? 2 : diff === "normal" ? 3 : 4;
       const A = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-lim, lim))));

@@ -1386,9 +1386,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   // MODE 7: NO-CALCULATOR PRACTICE DRILLS + EXAM LAUNCH
   // =========================================================================
   const DIFF_NOTES = {
-    easy: "Easy · det = ±1 pure integer inverses and zero-rich matrices",
-    normal: "Normal · course exam level (integers and clean halves, 3×3 inverses integer)",
-    hard: "Hard · exact fractions like 1/3 and 2/5 in 2×2 and 3×3 inverses, 4×4 dets",
+    easy: "Easy · det = ±1 pure integer inverses and zero-rich 3×3 matrices",
+    normal: "Normal · course exam level (integers, 3×3 & 3-zero 4×4 dets, integer 3×3 inverses)",
+    hard: "Hard · exact fractions like 1/3 and 2/5 in inverses, 2-non-zero 4×4 dets",
   };
 
   function ensureDrill(forceNew = false) {
