@@ -37,6 +37,18 @@
     copiedSlug: "",
   };
 
+  const CHECK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>`;
+  const CHEV_SVG = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+  const COUNT_MIN = 1, COUNT_MAX = 30;
+  const TIMER_MIN = 1, TIMER_MAX = 120;
+
+  function clampInt(raw, lo, hi, fallback) {
+    const cleaned = String(raw ?? "").trim().replace(/[^\d-]/g, "");
+    const n = parseInt(cleaned, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(lo, Math.min(hi, n));
+  }
+
   function defaultBuilder() {
     const allTopics = E.EXAM_TOPICS.map(t => t.id);
     const allSubtypes = Object.fromEntries(E.EXAM_TOPICS.map(t => [t.id, t.subtypes.map(s => s.id)]));
@@ -48,7 +60,9 @@
       deliveryMode: "fixed", // "fixed" (same curated/locked set for everyone) | "topic" (fresh random set per student)
       difficulty: "normal",
       count: 6,
+      customCountOpen: false,
       timerMin: 0,
+      customTimerOpen: false,
       topics: allTopics,
       subtypes: allSubtypes,
       openTopicMenu: null,
@@ -59,6 +73,178 @@
       // Curated exact question list (used when deliveryMode === "fixed")
       questions: [],
     };
+  }
+
+  function renderRulerSlider({ kind, value, min, max, tickStep, majorStep, unit }) {
+    const pct = ((value - min) / (max - min)) * 100;
+    const ticks = [];
+    const marks = [min];
+    for (let v = tickStep; v <= max; v += tickStep) {
+      if (v > min) marks.push(v);
+    }
+    if (marks[marks.length - 1] !== max) marks.push(max);
+
+    for (const v of marks) {
+      const pos = ((v - min) / (max - min)) * 100;
+      const isMajor = v === min || v === max || v % majorStep === 0;
+      const isAt = Math.abs(v - value) < (tickStep === 1 ? 0.5 : tickStep / 2);
+      const isPassed = v <= value;
+      const cls = ["ruler-tick"];
+      if (isMajor) cls.push("major");
+      if (isPassed) cls.push("passed");
+      if (isAt) cls.push("at-needle");
+      const lbl = isMajor ? `<span class="ruler-tick-label" data-ruler-snap="${kind}:${v}">${v}</span>` : "";
+      ticks.push(`<span class="${cls.join(" ")}" data-tick-val="${v}" style="left:${pos.toFixed(3)}%;">${lbl}</span>`);
+    }
+
+    return `
+      <div class="custom-slider-row" data-ruler-wrap="${kind}">
+        <div class="ruler-head">
+          <div class="ruler-readout">
+            <span class="ruler-live-val" data-ruler-val="${kind}">${value}</span>
+            <span class="custom-unit">${S.escapeHtml(unit)}</span>
+          </div>
+          <div class="ruler-stepper">
+            <button type="button" class="ruler-step-btn" data-ruler-step="${kind}:-1" aria-label="Decrease ${kind}">−</button>
+            <input type="text" inputmode="numeric" class="custom-num-input" value="${value}" data-b-num="${kind}" aria-label="Custom ${kind} value">
+            <button type="button" class="ruler-step-btn" data-ruler-step="${kind}:1" aria-label="Increase ${kind}">+</button>
+          </div>
+        </div>
+        <div class="ruler-track-area" data-ruler-track="${kind}" data-min="${min}" data-max="${max}" data-tick-step="${tickStep}" tabindex="0" role="slider" aria-label="Custom ${kind}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${value}">
+          <div class="ruler-rail">
+            <div class="ruler-fill" data-ruler-fill="${kind}" style="width:${pct.toFixed(3)}%;"></div>
+          </div>
+          <div class="ruler-needle" data-ruler-needle="${kind}" style="left:${pct.toFixed(3)}%;"></div>
+          <div class="ruler-ticks" data-ruler-ticks="${kind}">${ticks.join("")}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateBuilderRulerDOM(root, kind, val, pulse = true) {
+    const min = kind === "count" ? COUNT_MIN : TIMER_MIN;
+    const max = kind === "count" ? COUNT_MAX : TIMER_MAX;
+    const tickStep = kind === "count" ? 1 : 5;
+    const safeVal = clampInt(val, min, max, kind === "count" ? 6 : 20);
+    const prev = kind === "count" ? state.builder.count : state.builder.timerMin;
+
+    if (kind === "count") state.builder.count = safeVal;
+    else state.builder.timerMin = safeVal;
+
+    const pct = ((safeVal - min) / (max - min)) * 100;
+    const fill = root.querySelector(`[data-ruler-fill="${kind}"]`);
+    const needle = root.querySelector(`[data-ruler-needle="${kind}"]`);
+    const valEl = root.querySelector(`[data-ruler-val="${kind}"]`);
+    const numInput = root.querySelector(`input[data-b-num="${kind}"]`);
+    const track = root.querySelector(`[data-ruler-track="${kind}"]`);
+    const ticksHost = root.querySelector(`[data-ruler-ticks="${kind}"]`);
+
+    if (fill) fill.style.width = `${pct.toFixed(3)}%`;
+    if (needle) needle.style.left = `${pct.toFixed(3)}%`;
+    if (valEl) valEl.textContent = String(safeVal);
+    if (numInput && document.activeElement !== numInput) numInput.value = String(safeVal);
+    if (track) track.setAttribute("aria-valuenow", String(safeVal));
+
+    if (ticksHost) {
+      ticksHost.querySelectorAll(".ruler-tick").forEach(tk => {
+        const tv = Number(tk.dataset.tickVal);
+        tk.classList.toggle("passed", tv <= safeVal);
+        tk.classList.toggle("at-needle", Math.abs(tv - safeVal) < (tickStep === 1 ? 0.5 : tickStep / 2));
+      });
+    }
+
+    if (pulse && safeVal !== prev) {
+      if (valEl) {
+        valEl.classList.remove("tick-pop");
+        void valEl.offsetWidth;
+        valEl.classList.add("tick-pop");
+        clearTimeout(valEl._popT);
+        valEl._popT = setTimeout(() => valEl.classList.remove("tick-pop"), 95);
+      }
+      if (needle) {
+        needle.classList.remove("tick-kick");
+        void needle.offsetWidth;
+        needle.classList.add("tick-kick");
+        clearTimeout(needle._kickT);
+        needle._kickT = setTimeout(() => needle.classList.remove("tick-kick"), 95);
+      }
+    }
+
+    if (kind === "count") {
+      const genBtn = root.querySelector('[data-action="b-gen-batch"]');
+      if (genBtn) genBtn.textContent = `Generate ${safeVal} from selected topics`;
+    }
+  }
+
+  // Zero-rerender in-place sync so MatrixLab's exact 140ms origin-aware dropdown pop & chevron flip play smoothly
+  function syncBuilderTopicUI() {
+    const root = document.getElementById("admin-root");
+    if (!root) return;
+    const b = state.builder;
+    const totalAllSubtypes = E.EXAM_TOPICS.reduce((acc, t) => acc + t.subtypes.length, 0);
+    const activeSubtypeCount = b.topics.reduce((acc, tid) => {
+      const t = E.EXAM_TOPICS.find(x => x.id === tid);
+      if (!t) return acc;
+      const chosen = b.subtypes[tid] || t.subtypes.map(s => s.id);
+      return acc + chosen.length;
+    }, 0);
+    const allSelected = b.topics.length === E.EXAM_TOPICS.length && activeSubtypeCount === totalAllSubtypes;
+
+    const titleEl = root.querySelector("[data-b-topics-title]");
+    if (titleEl) titleEl.textContent = `Topics (${b.topics.length} of ${E.EXAM_TOPICS.length} selected · ${activeSubtypeCount} question types)`;
+    const resetBtn = root.querySelector('[data-action="b-select-all"]');
+    if (resetBtn) resetBtn.textContent = allSelected ? "All types active" : "Select all (overall)";
+
+    E.EXAM_TOPICS.forEach(t => {
+      const wrap = root.querySelector(`[data-topic-wrap="${t.id}"]`);
+      if (!wrap) return;
+      const sel = b.topics.includes(t.id);
+      const chosen = b.subtypes[t.id] || t.subtypes.map(s => s.id);
+      const isAll = sel && chosen.length === t.subtypes.length;
+      const isFiltered = sel && chosen.length < t.subtypes.length;
+      const isOpen = b.openTopicMenu === t.id;
+
+      const chip = wrap.querySelector(".topic-chip");
+      if (chip) chip.classList.toggle("selected", sel);
+
+      const mark = wrap.querySelector("[data-topic-mark]");
+      if (mark) {
+        mark.textContent = sel ? "✓" : "";
+        mark.style.color = sel ? "var(--accent)" : "var(--text-muted)";
+      }
+
+      const trig = wrap.querySelector(`[data-b-menu="${t.id}"]`);
+      if (trig) {
+        trig.classList.toggle("filtered", isFiltered);
+        trig.classList.toggle("open", isOpen);
+        trig.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        const labelSpan = trig.querySelector("[data-trigger-label]");
+        if (labelSpan) {
+          labelSpan.textContent = !sel
+            ? `Choose from ${t.subtypes.length} types`
+            : (isAll ? `All ${t.subtypes.length} types` : `${chosen.length} of ${t.subtypes.length} types`);
+        }
+      }
+
+      const dd = wrap.querySelector(".topic-dropdown");
+      if (dd) {
+        dd.classList.toggle("open", isOpen);
+        dd.setAttribute("aria-hidden", isOpen ? "false" : "true");
+        const masterChk = dd.querySelector(`[data-b-sub-all="${t.id}"] .dd-check`);
+        if (masterChk) {
+          masterChk.classList.toggle("checked", isAll);
+          masterChk.innerHTML = isAll ? CHECK_SVG : "";
+        }
+        t.subtypes.forEach(s => {
+          const checked = sel && chosen.includes(s.id);
+          const chk = dd.querySelector(`[data-b-sub="${t.id}:${s.id}"] .dd-check`);
+          if (chk) {
+            chk.classList.toggle("checked", checked);
+            chk.innerHTML = checked ? CHECK_SVG : "";
+          }
+        });
+      }
+    });
   }
 
   function showNotice(msg) {
@@ -476,27 +662,37 @@
 
   function renderCreateTestView() {
     const b = state.builder;
-    const CHEV_SVG = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-    const allSelected = b.topics.length === E.EXAM_TOPICS.length && E.EXAM_TOPICS.every(t => (b.subtypes[t.id] || []).length === t.subtypes.length);
+    const totalAllSubtypes = E.EXAM_TOPICS.reduce((acc, t) => acc + t.subtypes.length, 0);
+    const activeSubtypeCount = b.topics.reduce((acc, tid) => {
+      const t = E.EXAM_TOPICS.find(x => x.id === tid);
+      if (!t) return acc;
+      const chosen = b.subtypes[tid] || t.subtypes.map(s => s.id);
+      return acc + chosen.length;
+    }, 0);
+    const allSelected = b.topics.length === E.EXAM_TOPICS.length && activeSubtypeCount === totalAllSubtypes;
 
     const topicChips = E.EXAM_TOPICS.map(t => {
       const sel = b.topics.includes(t.id);
-      const curSubs = b.subtypes[t.id] || t.subtypes.map(s => s.id);
+      const chosen = b.subtypes[t.id] || t.subtypes.map(s => s.id);
+      const isAll = sel && chosen.length === t.subtypes.length;
+      const isFiltered = sel && chosen.length < t.subtypes.length;
       const isOpen = b.openTopicMenu === t.id;
-      const isFiltered = sel && curSubs.length < t.subtypes.length;
-      const triggerText = !sel ? "Off" : (curSubs.length === t.subtypes.length ? `All ${t.subtypes.length} types` : `${curSubs.length} of ${t.subtypes.length}`);
+      const triggerText = !sel
+        ? `Choose from ${t.subtypes.length} types`
+        : (isAll ? `All ${t.subtypes.length} types` : `${chosen.length} of ${t.subtypes.length} types`);
 
       const dropdownHtml = `
-        <div class="topic-dropdown ${isOpen ? "open" : ""}" role="menu">
-          <div class="topic-dropdown-head">
-            <span class="topic-dropdown-title">${S.escapeHtml(t.name)}</span>
-            <button type="button" class="topic-dropdown-all" data-b-sub-all="${t.id}">Select all</button>
-          </div>
+        <div class="topic-dropdown ${isOpen ? "open" : ""}" role="menu" aria-hidden="${isOpen ? "false" : "true"}" aria-label="${S.escapeHtml(t.name)} question types">
+          <button type="button" class="topic-dd-item master" data-b-sub-all="${t.id}">
+            <span class="dd-check ${isAll ? "checked" : ""}">${isAll ? CHECK_SVG : ""}</span>
+            <span>All ${t.subtypes.length} types</span>
+          </button>
+          <div class="topic-dd-divider"></div>
           ${t.subtypes.map(st => {
-            const checked = sel && curSubs.includes(st.id);
+            const checked = sel && chosen.includes(st.id);
             return `
-              <button type="button" class="topic-sub-item ${checked ? "checked" : ""}" data-b-sub="${t.id}:${st.id}">
-                <span class="topic-sub-box" aria-hidden="true">${checked ? "✓" : ""}</span>
+              <button type="button" class="topic-dd-item" data-b-sub="${t.id}:${st.id}">
+                <span class="dd-check ${checked ? "checked" : ""}">${checked ? CHECK_SVG : ""}</span>
                 <span>${S.escapeHtml(st.label)}</span>
               </button>
             `;
@@ -505,17 +701,17 @@
       `;
 
       return `
-        <div class="topic-card-wrap ${isOpen ? "is-open" : ""}">
+        <div class="topic-card-wrap" data-topic-wrap="${t.id}">
           <div class="topic-chip ${sel ? "selected" : ""}">
             <button type="button" class="topic-chip-main" data-b-topic="${t.id}">
               <span class="topic-chip-head">
                 <span>${S.escapeHtml(t.name)}</span>
-                <span style="font-family:var(--font-mono);font-size:12px;color:${sel ? "var(--accent)" : "var(--text-muted)"};">${sel ? "✓" : ""}</span>
+                <span data-topic-mark style="font-family:var(--font-mono);font-size:12px;color:${sel ? "var(--accent)" : "var(--text-muted)"};">${sel ? "✓" : ""}</span>
               </span>
               <span class="topic-chip-meta">${S.escapeHtml(t.section)}</span>
             </button>
-            <button type="button" class="topic-sub-trigger ${isFiltered ? "filtered" : ""} ${isOpen ? "open" : ""}" data-b-menu="${t.id}">
-              <span>${triggerText}</span>
+            <button type="button" class="topic-sub-trigger ${isFiltered ? "filtered" : ""} ${isOpen ? "open" : ""}" data-b-menu="${t.id}" aria-expanded="${isOpen ? "true" : "false"}">
+              <span data-trigger-label>${triggerText}</span>
               ${CHEV_SVG}
             </button>
           </div>
@@ -635,10 +831,10 @@
       <section class="card" style="display:flex;flex-direction:column;gap:18px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
           <div>
-            <h2 class="card-title">Topics &amp; test rules</h2>
-            <p class="card-caption">Pick all topics (overall), filter by chapter, or open any dropdown for exact sub-types</p>
+            <h2 class="card-title" data-b-topics-title>Topics (${b.topics.length} of ${E.EXAM_TOPICS.length} selected · ${activeSubtypeCount} question types)</h2>
+            <p class="card-caption">Click a card to toggle the chapter, or open its dropdown to pick exact sub-types</p>
           </div>
-          <button type="button" class="btn" data-action="b-select-all">${allSelected ? "All topics active" : "Select all (overall)"}</button>
+          <button type="button" class="btn" data-action="b-select-all">${allSelected ? "All types active" : "Select all (overall)"}</button>
         </div>
 
         <div class="topic-grid">${topicChips}</div>
@@ -663,15 +859,35 @@
           <div class="config-group">
             <span class="config-label">Question count</span>
             <div class="segmented">
-              ${[3, 5, 8, 12].map(n => `<button type="button" class="seg-btn ${b.count === n ? "active" : ""}" data-b-count="${n}">${n}</button>`).join("")}
+              ${[3, 5, 8, 12].map(n => `<button type="button" class="seg-btn ${!b.customCountOpen && b.count === n ? "active" : ""}" data-b-count="${n}">${n}</button>`).join("")}
+              <button type="button" class="seg-btn ${b.customCountOpen ? "active" : ""}" data-b-count-custom="1">Custom</button>
             </div>
+            ${b.customCountOpen ? renderRulerSlider({
+              kind: "count",
+              value: b.count,
+              min: COUNT_MIN,
+              max: COUNT_MAX,
+              tickStep: 1,
+              majorStep: 5,
+              unit: b.count === 1 ? "question" : "questions",
+            }) : ""}
           </div>
 
           <div class="config-group">
             <span class="config-label">Timer</span>
             <div class="segmented">
-              ${[0, 10, 15, 30, 45].map(m => `<button type="button" class="seg-btn ${b.timerMin === m ? "active" : ""}" data-b-timer="${m}">${m === 0 ? "Off" : `${m}m`}</button>`).join("")}
+              ${[0, 15, 30].map(m => `<button type="button" class="seg-btn ${!b.customTimerOpen && b.timerMin === m ? "active" : ""}" data-b-timer="${m}">${m === 0 ? "Off" : `${m} min`}</button>`).join("")}
+              <button type="button" class="seg-btn ${b.customTimerOpen ? "active" : ""}" data-b-timer-custom="1">Custom</button>
             </div>
+            ${b.customTimerOpen ? renderRulerSlider({
+              kind: "timer",
+              value: b.timerMin || 20,
+              min: TIMER_MIN,
+              max: TIMER_MAX,
+              tickStep: 5,
+              majorStep: 30,
+              unit: "min",
+            }) : ""}
           </div>
         </div>
       </section>
@@ -985,7 +1201,7 @@
     `;
   }
 
-  function render() {
+  function render(animate = false) {
     const root = document.getElementById("admin-root");
     if (!root) return;
     if (state.loading) {
@@ -993,6 +1209,10 @@
       return;
     }
     root.innerHTML = state.session ? renderAdminShell() : renderLoginView();
+    if (animate) {
+      const main = root.querySelector(".content-wrap, .auth-card");
+      if (main) main.classList.add("panel-enter");
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1051,12 +1271,78 @@
         if (prev) prev.textContent = S.buildShareUrl(b.slug || "my-test");
       } else if (el.id === "b-desc") {
         b.description = el.value;
+      } else if (el.dataset.bNum === "count" || el.dataset.bNum === "timer") {
+        const digits = el.value.replace(/\D/g, "");
+        if (el.value !== digits) el.value = digits;
+        if (digits !== "") updateBuilderRulerDOM(root, el.dataset.bNum, digits, true);
+      }
+    });
+
+    // Precision ruler pointer scrubbing & tick snapping (exact match to /matrix Exam Mode)
+    let activeRuler = null;
+    function scrubRuler(track, clientX) {
+      const rect = track.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const min = Number(track.dataset.min);
+      const max = Number(track.dataset.max);
+      const val = Math.round(min + ratio * (max - min));
+      updateBuilderRulerDOM(root, track.dataset.rulerTrack, val, true);
+    }
+
+    root.addEventListener("pointerdown", e => {
+      const snap = e.target.closest("[data-ruler-snap]");
+      if (snap) {
+        const [kind, v] = snap.dataset.rulerSnap.split(":");
+        updateBuilderRulerDOM(root, kind, Number(v), true);
+        return;
+      }
+      const track = e.target.closest("[data-ruler-track]");
+      if (!track) return;
+      e.preventDefault();
+      activeRuler = track;
+      track.classList.add("dragging");
+      if (track.setPointerCapture) track.setPointerCapture(e.pointerId);
+      scrubRuler(track, e.clientX);
+    });
+
+    root.addEventListener("pointermove", e => {
+      if (!activeRuler) return;
+      scrubRuler(activeRuler, e.clientX);
+    });
+
+    const endRuler = () => {
+      if (!activeRuler) return;
+      activeRuler.classList.remove("dragging");
+      activeRuler = null;
+    };
+    root.addEventListener("pointerup", endRuler);
+    root.addEventListener("pointercancel", endRuler);
+
+    root.addEventListener("keydown", e => {
+      const el = e.target;
+      if (el.dataset && el.dataset.rulerTrack) {
+        const kind = el.dataset.rulerTrack;
+        const step = e.shiftKey ? 5 : 1;
+        const cur = kind === "count" ? state.builder.count : state.builder.timerMin;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          updateBuilderRulerDOM(root, kind, cur + step, true);
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          updateBuilderRulerDOM(root, kind, cur - step, true);
+        }
       }
     });
 
     root.addEventListener("change", e => {
       const el = e.target;
       const b = state.builder;
+      if (el.dataset.bNum === "count" || el.dataset.bNum === "timer") {
+        updateBuilderRulerDOM(root, el.dataset.bNum, el.value, true);
+        el.value = String(el.dataset.bNum === "count" ? b.count : b.timerMin);
+        return;
+      }
       if (el.id === "b-pick-topic") {
         b.pickTopic = el.value;
         const tObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
@@ -1073,10 +1359,17 @@
       const t = e.target.closest("button, [data-open-test], [data-open-sub]");
       if (state.builder.openTopicMenu && !e.target.closest(".topic-card-wrap")) {
         state.builder.openTopicMenu = null;
-        render();
+        syncBuilderTopicUI();
         if (!t) return;
       }
       if (!t) return;
+
+      if (t.dataset.rulerStep) {
+        const [kind, deltaStr] = t.dataset.rulerStep.split(":");
+        const cur = kind === "count" ? state.builder.count : state.builder.timerMin;
+        updateBuilderRulerDOM(root, kind, cur + Number(deltaStr), true);
+        return;
+      }
 
       if (t.dataset.action === "toggle-theme") {
         S.toggleThemeSeamless();
@@ -1116,7 +1409,7 @@
         state.error = "";
         const sb = document.getElementById("admin-sidebar");
         if (sb) sb.classList.remove("open");
-        render();
+        render(true);
         return;
       }
       if (t.dataset.openTest) {
@@ -1130,7 +1423,7 @@
         if (sub) {
           state.activeSubmission = sub;
           state.view = "submission";
-          render();
+          render(true);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
         return;
@@ -1161,7 +1454,7 @@
         b.topics = E.EXAM_TOPICS.map(x => x.id);
         b.subtypes = Object.fromEntries(E.EXAM_TOPICS.map(x => [x.id, x.subtypes.map(s => s.id)]));
         b.openTopicMenu = null;
-        render();
+        syncBuilderTopicUI();
         return;
       }
       if (act === "b-add-single") {
@@ -1197,7 +1490,7 @@
 
       if (t.dataset.bMenu) {
         b.openTopicMenu = b.openTopicMenu === t.dataset.bMenu ? null : t.dataset.bMenu;
-        render();
+        syncBuilderTopicUI();
       } else if (t.dataset.bTopic) {
         const tid = t.dataset.bTopic;
         const meta = E.EXAM_TOPICS.find(x => x.id === tid);
@@ -1207,7 +1500,7 @@
           b.topics = [...b.topics, tid];
           if (meta && (!b.subtypes[tid] || !b.subtypes[tid].length)) b.subtypes[tid] = meta.subtypes.map(s => s.id);
         }
-        render();
+        syncBuilderTopicUI();
       } else if (t.dataset.bSubAll) {
         const tid = t.dataset.bSubAll;
         const meta = E.EXAM_TOPICS.find(x => x.id === tid);
@@ -1215,7 +1508,7 @@
           if (!b.topics.includes(tid)) b.topics = [...b.topics, tid];
           b.subtypes[tid] = meta.subtypes.map(s => s.id);
         }
-        render();
+        syncBuilderTopicUI();
       } else if (t.dataset.bSub) {
         const [tid, sid] = t.dataset.bSub.split(":");
         const meta = E.EXAM_TOPICS.find(x => x.id === tid);
@@ -1237,7 +1530,7 @@
             }
           }
         }
-        render();
+        syncBuilderTopicUI();
       } else if (t.dataset.bMode) {
         b.deliveryMode = t.dataset.bMode;
         render();
@@ -1245,10 +1538,20 @@
         b.difficulty = t.dataset.bDiff;
         render();
       } else if (t.dataset.bCount) {
-        b.count = Number(t.dataset.bCount);
+        b.customCountOpen = false;
+        b.count = clampInt(t.dataset.bCount, COUNT_MIN, COUNT_MAX, 6);
+        render();
+      } else if (t.dataset.bCountCustom) {
+        b.customCountOpen = true;
+        b.count = clampInt(b.count, COUNT_MIN, COUNT_MAX, 10);
         render();
       } else if (t.dataset.bTimer !== undefined) {
-        b.timerMin = Number(t.dataset.bTimer);
+        b.customTimerOpen = false;
+        b.timerMin = Number(t.dataset.bTimer) === 0 ? 0 : clampInt(t.dataset.bTimer, TIMER_MIN, TIMER_MAX, 15);
+        render();
+      } else if (t.dataset.bTimerCustom) {
+        b.customTimerOpen = true;
+        b.timerMin = b.timerMin > 0 ? clampInt(b.timerMin, TIMER_MIN, TIMER_MAX, 20) : 20;
         render();
       } else if (t.dataset.bRegen !== undefined) {
         const i = Number(t.dataset.bRegen);

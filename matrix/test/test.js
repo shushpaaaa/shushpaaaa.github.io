@@ -351,10 +351,14 @@
     `;
   }
 
-  function render() {
+  function render(animate = false) {
     const root = document.getElementById("student-root");
     if (!root) return;
     root.innerHTML = `<div class="student-shell">${renderTopbar()}${renderBody()}</div>`;
+    if (animate) {
+      const stage = root.querySelector(".student-main, .auth-card");
+      if (stage) stage.classList.add("panel-enter");
+    }
   }
 
   function attachEvents() {
@@ -428,17 +432,17 @@
       if (t.dataset.jump !== undefined) {
         state.current = Number(t.dataset.jump);
         state.confirmSubmit = false;
-        render();
+        render(true);
         return;
       }
       if (t.dataset.action === "prev" && state.current > 0) {
         state.current--;
         state.confirmSubmit = false;
-        render();
+        render(true);
       } else if (t.dataset.action === "next" && state.current < state.questions.length - 1) {
         state.current++;
         state.confirmSubmit = false;
-        render();
+        render(true);
       } else if (t.dataset.action === "submit") {
         submitAttempt(false);
       } else if (t.dataset.action === "confirm-submit") {
