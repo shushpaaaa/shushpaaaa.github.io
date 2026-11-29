@@ -40,9 +40,10 @@
       open: false,
       source: "builder", // "builder" | "saved"
       mode: "student",   // "student" | "sheet"
-      step: "name",      // "name" | "question"
+      step: "question",  // "name" | "question"
       current: 0,
       showKeys: false,
+      checked: {},       // { [idx]: grade }
       title: "",
       description: "",
       timerMin: 0,
@@ -151,9 +152,10 @@
       open: true,
       source: "builder",
       mode: "student",
-      step: "name",
+      step: "question",
       current: 0,
       showKeys: false,
+      checked: {},
       title: b.title.trim() || "Untitled Test",
       description: b.description.trim(),
       timerMin: b.timerMin,
@@ -162,8 +164,9 @@
       questions: combined,
       answers: combined.map(S.emptyAnswerFor),
     };
-    document.body.classList.add("exam-open");
+    // Keep builder DOM synced with auto-generated topic questions underneath before mounting overlay
     render();
+    mountPreviewOverlay();
   }
 
   function openSavedTestPreview() {
@@ -197,9 +200,10 @@
       open: true,
       source: "saved",
       mode: "student",
-      step: "name",
+      step: "question",
       current: 0,
       showKeys: false,
+      checked: {},
       title: t.title,
       description: t.description || "",
       timerMin: Number(cfg.timerMin) || 0,
@@ -208,14 +212,14 @@
       questions: combined,
       answers: combined.map(S.emptyAnswerFor),
     };
-    document.body.classList.add("exam-open");
-    render();
+    mountPreviewOverlay();
   }
 
   function closePreview() {
     state.preview.open = false;
     document.body.classList.remove("exam-open");
-    render();
+    const host = document.getElementById("admin-preview-host");
+    if (host) host.innerHTML = "";
   }
 
   function renderRulerSlider({ kind, value, min, max, tickStep, majorStep, unit }) {
@@ -509,6 +513,13 @@
     state.creating = true;
     state.error = "";
     render();
+    if (state.preview.open) {
+      const pubBtn = document.querySelector('#admin-preview-overlay [data-action="b-publish"]');
+      if (pubBtn) {
+        pubBtn.disabled = true;
+        pubBtn.textContent = "Publishing...";
+      }
+    }
 
     try {
       const sess = await S.ensureValidSession();
@@ -1404,16 +1415,18 @@
     `;
   }
 
-  function renderPreviewOverlay() {
+  function questionHasKey(q) {
+    return q && (q.expected !== undefined || (Array.isArray(q.expectedMatrices) && q.expectedMatrices.length > 0));
+  }
+
+  function renderPreviewBodyHtml() {
     const p = state.preview;
-    if (!p.open) return "";
     const total = p.questions.length;
     const idx = Math.max(0, Math.min(p.current, total - 1));
 
-    let body = "";
     if (p.mode === "sheet") {
-      body = `
-        <div class="exam-stage wide panel-enter">
+      return `
+        <div class="preview-stage">
           <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;">
             <div>
               <h1 class="exam-heading">${S.escapeHtml(p.title)}</h1>
@@ -1425,37 +1438,46 @@
             </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:14px;">
-            ${p.questions.map((q, i) => `
-              <section class="exam-q-card">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${i + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
-                  <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
-                  <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
-                </div>
-                <h2 class="exam-q-prompt">${i + 1}. ${S.formatMathHtml(q.prompt)}</h2>
-                ${S.renderGiven(q.given)}
-                ${p.showKeys ? `
-                  <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--hairline);">
-                    <div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(q)}</div>
-                    ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            ${p.questions.map((q, i) => {
+              const hasKey = questionHasKey(q);
+              return `
+                <section class="exam-q-card">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${i + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
+                      <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
+                      <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+                    </div>
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-open-student="${i}">Open in student view →</button>
                   </div>
-                ` : `
-                  <div class="exam-answer-box">
-                    <span class="stat-label">Student input box</span>
-                    ${S.renderAnswerInputs(q, p.answers[i], true, null)}
-                  </div>
-                `}
-              </section>
-            `).join("")}
+                  <h2 class="exam-q-prompt">${i + 1}. ${S.formatMathHtml(q.prompt)}</h2>
+                  ${S.renderGiven(q.given)}
+                  ${p.showKeys && hasKey ? `
+                    <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--hairline);">
+                      <div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(q)}</div>
+                      ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+                    </div>
+                  ` : `
+                    <div class="exam-answer-box">
+                      <span class="stat-label">Student input box</span>
+                      ${S.renderAnswerInputs(q, p.answers[i], true, null)}
+                    </div>
+                  `}
+                </section>
+              `;
+            }).join("")}
           </div>
         </div>
       `;
-    } else if (p.step === "name") {
-      body = `
-        <main class="auth-main">
-          <div class="auth-card panel-enter" style="max-width:480px;">
-            <span class="status-pill neutral" style="align-self:flex-start;">Student screen preview</span>
+    }
+
+    // Student view: Name Gate screen
+    if (p.step === "name") {
+      return `
+        <div class="preview-name-wrap">
+          <div class="auth-card" style="max-width:480px;">
+            <span class="status-pill neutral" style="align-self:flex-start;">Student entry screen</span>
             <div>
               <h1 class="auth-title">${S.escapeHtml(p.title)}</h1>
               ${p.description ? `<p class="auth-sub">${S.escapeHtml(p.description)}</p>` : ""}
@@ -1469,99 +1491,172 @@
               <label class="field-label">Enter your name</label>
               <input type="text" class="text-input" value="Sample Student" readonly>
             </div>
-            <button type="button" class="btn btn-primary" style="height:40px;justify-content:center;" data-prev-start="1">Start test preview →</button>
-            <span class="config-hint">This is the exact entry screen students see when opening your link.</span>
+            <button type="button" class="btn btn-primary" style="height:40px;justify-content:center;" data-prev-start="1">Start test →</button>
+            <span class="config-hint">This is the exact entry screen students see before beginning Question 1.</span>
           </div>
-        </main>
-      `;
-    } else {
-      const q = p.questions[idx];
-      const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
-      const pct = Math.round(((idx + 1) / Math.max(1, total)) * 100);
-      const pills = p.questions.map((item, i) => {
-        const cls = ["q-pill"];
-        if (i === idx) cls.push("current");
-        else if (S.hasAnyInput(p.answers[i])) cls.push("answered");
-        return `<button type="button" class="${cls.join(" ")}" data-prev-jump="${i}" title="${item._origin === "curated" ? "Curated" : "Topic"}">${i + 1}</button>`;
-      }).join("");
-
-      body = `
-        <main class="student-main panel-enter">
-          <div style="display:flex;flex-direction:column;gap:12px;">
-            <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <div class="q-nav-strip">${pills}</div>
-              <button type="button" class="btn" data-prev-step="name">View name screen</button>
-            </div>
-          </div>
-
-          <section class="exam-q-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">${q._origin === "curated" ? "Curated" : "Topic"}</span>
-                <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
-                <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
-              </div>
-              <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-keys="${p.showKeys ? "off" : "on"}">${p.showKeys ? "Hide answer key" : "Peek answer key"}</button>
-            </div>
-
-            <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>
-            ${S.renderGiven(q.given)}
-
-            <div class="exam-answer-box">
-              <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
-              ${S.renderAnswerInputs(q, p.answers[idx], false, null)}
-            </div>
-
-            ${p.showKeys ? `
-              <div class="info-banner" style="display:flex;flex-direction:column;gap:8px;">
-                <div class="eq-flow"><span class="stat-label">Private key:</span>${S.renderExpectedSolution(q)}</div>
-                ${q.explanation ? `<div><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
-              </div>
-            ` : ""}
-
-            <div class="exam-actions-bar">
-              <button type="button" class="btn" data-prev-delta="-1" ${idx === 0 ? "disabled" : ""}>Previous</button>
-              ${idx < total - 1
-                ? `<button type="button" class="btn btn-primary" data-prev-delta="1">Next question</button>`
-                : `<button type="button" class="btn btn-primary" data-action="close-preview">Done previewing</button>`}
-            </div>
-          </section>
-        </main>
+        </div>
       `;
     }
 
+    // Student view: Question screen
+    const q = p.questions[idx];
+    const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
+    const answeredCount = p.answers.filter(S.hasAnyInput).length;
+    const pct = Math.round(((idx + 1) / Math.max(1, total)) * 100);
+    const hasKey = questionHasKey(q);
+    const grade = p.checked[idx] || null;
+
+    const pills = p.questions.map((item, i) => {
+      const cls = ["q-pill"];
+      if (i === idx) cls.push("current");
+      else if (p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
+      else if (S.hasAnyInput(p.answers[i])) cls.push("answered");
+      return `<button type="button" class="${cls.join(" ")}" data-prev-jump="${i}" title="Q${i + 1} (${item._origin === "curated" ? "Curated" : "Topic"})">${i + 1}</button>`;
+    }).join("");
+
     return `
-      <div class="exam-overlay entering" id="admin-preview-overlay" role="dialog" aria-modal="true" aria-label="Test preview">
-        <header class="exam-topbar">
-          <div class="exam-brand">
-            <div class="brand-mark">[A]</div>
-            <span class="page-title">Preview · ${S.escapeHtml(p.title)}</span>
+      <div class="preview-stage student">
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div class="q-nav-strip">
+              <button type="button" class="preview-q-pill-name" data-prev-step="name" title="Preview the student Name Gate screen">Name screen</button>
+              ${pills}
+            </div>
+            <span class="stat-label" style="font-family:var(--font-mono);">Question ${idx + 1} / ${total}${answeredCount ? ` · ${answeredCount} answered` : ""}</span>
           </div>
-          <div class="segmented" role="group" aria-label="Preview view mode">
-            <button type="button" class="seg-btn ${p.mode === "student" ? "active" : ""}" data-prev-mode="student">Student view</button>
-            <button type="button" class="seg-btn ${p.mode === "sheet" ? "active" : ""}" data-prev-mode="sheet">All ${total} questions</button>
+        </div>
+
+        <section class="exam-q-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${idx + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
+              <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
+              <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${hasKey ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-check="1">Check answer</button>` : ""}
+              ${hasKey ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-keys="${p.showKeys ? "off" : "on"}">${p.showKeys ? "Hide answer key" : "Peek answer key"}</button>` : ""}
+            </div>
           </div>
-          <div class="topbar-actions">
-            ${p.source === "builder" ? `<button type="button" class="btn btn-primary" data-action="b-publish" ${state.creating ? "disabled" : ""}>${state.creating ? "Publishing..." : "Publish & get link"}</button>` : ""}
-            <button type="button" class="btn" data-action="close-preview">${p.source === "builder" ? "Back to editor" : "Close preview"}</button>
+
+          <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>
+          ${S.renderGiven(q.given)}
+
+          <div class="exam-answer-box">
+            <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+            ${S.renderAnswerInputs(q, p.answers[idx], false, grade)}
           </div>
-        </header>
-        ${body}
+
+          ${grade ? `
+            <div class="alert-box ${grade.correct ? "ok" : "err"}">
+              ${grade.correct ? "Exact match — graded correct." : "Not quite — highlighted cells differ from the exact rational answer."}
+            </div>
+          ` : ""}
+
+          ${p.showKeys && hasKey ? `
+            <div class="info-banner" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="eq-flow"><span class="stat-label">Private key:</span>${S.renderExpectedSolution(q)}</div>
+              ${q.explanation ? `<div><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+            </div>
+          ` : ""}
+
+          <div class="exam-actions-bar">
+            <button type="button" class="btn" data-prev-delta="-1" ${idx === 0 ? "disabled" : ""}>Previous</button>
+            ${idx < total - 1
+              ? `<button type="button" class="btn btn-primary" data-prev-delta="1">Next question</button>`
+              : `<button type="button" class="btn btn-primary" data-action="close-preview">Done previewing</button>`}
+          </div>
+        </section>
       </div>
     `;
   }
 
-  function render(animate = false) {
+  function ensureHosts() {
     const root = document.getElementById("admin-root");
-    if (!root) return;
-    if (state.loading) {
-      root.innerHTML = `<div class="auth-shell"><main class="auth-main"><div class="auth-card"><div class="auth-sub">Checking session...</div></div></main></div>`;
+    if (!root) return { appHost: null, previewHost: null };
+    let appHost = document.getElementById("admin-app-host");
+    let previewHost = document.getElementById("admin-preview-host");
+    if (!appHost || !previewHost) {
+      root.innerHTML = `<div id="admin-app-host"></div><div id="admin-preview-host"></div>`;
+      appHost = document.getElementById("admin-app-host");
+      previewHost = document.getElementById("admin-preview-host");
+    }
+    return { appHost, previewHost };
+  }
+
+  function mountPreviewOverlay() {
+    const p = state.preview;
+    if (!p.open) return;
+    const { previewHost } = ensureHosts();
+    if (!previewHost) return;
+    const total = p.questions.length;
+    document.body.classList.add("exam-open");
+    previewHost.innerHTML = `
+      <div class="preview-overlay entering" id="admin-preview-overlay" role="dialog" aria-modal="true" aria-label="Test preview">
+        <header class="preview-topbar">
+          <div class="preview-brand">
+            <div class="brand-mark">[A]</div>
+            <span class="preview-title" title="Preview · ${S.escapeHtml(p.title)}">Preview · ${S.escapeHtml(p.title)}</span>
+          </div>
+          <div class="preview-mode-switch">
+            <div class="segmented" role="group" aria-label="Preview view mode">
+              <button type="button" class="seg-btn ${p.mode === "student" ? "active" : ""}" data-prev-mode="student">Student view</button>
+              <button type="button" class="seg-btn ${p.mode === "sheet" ? "active" : ""}" data-prev-mode="sheet">All ${total} questions</button>
+            </div>
+          </div>
+          <div class="preview-actions">
+            ${p.source === "builder" ? `<button type="button" class="btn btn-primary" data-action="b-publish" ${state.creating ? "disabled" : ""}>${state.creating ? "Publishing..." : "Publish & get link"}</button>` : ""}
+            <button type="button" class="btn" data-action="close-preview">${p.source === "builder" ? "Back to editor" : "Close preview"}</button>
+          </div>
+        </header>
+        <div class="preview-scroll" id="preview-scroll">
+          ${renderPreviewBodyHtml()}
+        </div>
+      </div>
+    `;
+    const overlay = document.getElementById("admin-preview-overlay");
+    if (overlay) {
+      overlay.addEventListener("animationend", () => overlay.classList.remove("entering"), { once: true });
+    }
+  }
+
+  function updatePreviewView(opts = {}) {
+    const p = state.preview;
+    if (!p.open) return;
+    const overlay = document.getElementById("admin-preview-overlay");
+    const scrollEl = document.getElementById("preview-scroll");
+    if (!overlay || !scrollEl) {
+      mountPreviewOverlay();
       return;
     }
-    root.innerHTML = (state.session ? renderAdminShell() : renderLoginView()) + renderPreviewOverlay();
+    const prevTop = scrollEl.scrollTop;
+    overlay.querySelectorAll("[data-prev-mode]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.prevMode === p.mode);
+    });
+    const pubBtn = overlay.querySelector('[data-action="b-publish"]');
+    if (pubBtn) {
+      pubBtn.disabled = !!state.creating;
+      pubBtn.textContent = state.creating ? "Publishing..." : "Publish & get link";
+    }
+    scrollEl.innerHTML = renderPreviewBodyHtml();
+    scrollEl.scrollTop = opts.preserveScroll ? prevTop : 0;
+  }
+
+  function render(animate = false) {
+    const { appHost, previewHost } = ensureHosts();
+    if (!appHost) return;
+    if (state.loading) {
+      appHost.innerHTML = `<div class="auth-shell"><main class="auth-main"><div class="auth-card"><div class="auth-sub">Checking session...</div></div></main></div>`;
+      return;
+    }
+    appHost.innerHTML = state.session ? renderAdminShell() : renderLoginView();
+    if (!state.preview.open && previewHost && previewHost.innerHTML) {
+      previewHost.innerHTML = "";
+      document.body.classList.remove("exam-open");
+    }
     if (animate && !state.preview.open) {
-      const main = root.querySelector(".content-wrap, .auth-card");
+      const main = appHost.querySelector(".content-wrap, .auth-card");
       if (main) main.classList.add("panel-enter");
     }
   }
@@ -1630,10 +1725,14 @@
         const [r, c] = el.dataset.testCell.split(":").map(Number);
         const cur = state.preview.answers[state.preview.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+        delete state.preview.checked[state.preview.current];
+        el.classList.remove("correct", "wrong");
       } else if (state.preview.open && el.dataset.testMcell) {
         const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
         const cur = state.preview.answers[state.preview.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+        delete state.preview.checked[state.preview.current];
+        el.classList.remove("correct", "wrong");
       }
     });
 
@@ -1804,38 +1903,62 @@
         return;
       }
 
-      // Preview overlay navigation
+      // Preview overlay navigation (updates ONLY the preview scroll body — zero flash or full DOM wipe)
       if (t.dataset.prevMode) {
+        if (state.preview.mode === t.dataset.prevMode) return;
         state.preview.mode = t.dataset.prevMode;
-        render();
+        updatePreviewView({ preserveScroll: false });
         return;
       }
       if (t.dataset.prevKeys) {
-        state.preview.showKeys = t.dataset.prevKeys === "on";
-        render();
+        const nextShow = t.dataset.prevKeys === "on";
+        if (state.preview.showKeys === nextShow) return;
+        state.preview.showKeys = nextShow;
+        updatePreviewView({ preserveScroll: true });
+        return;
+      }
+      if (t.dataset.prevCheck) {
+        const idx = state.preview.current;
+        const q = state.preview.questions[idx];
+        if (q && questionHasKey(q)) {
+          state.preview.checked[idx] = E.gradeExamAnswer(q, state.preview.answers[idx]);
+          updatePreviewView({ preserveScroll: true });
+        }
+        return;
+      }
+      if (t.dataset.prevOpenStudent !== undefined) {
+        state.preview.mode = "student";
+        state.preview.step = "question";
+        state.preview.current = Number(t.dataset.prevOpenStudent);
+        updatePreviewView({ preserveScroll: false });
         return;
       }
       if (t.dataset.prevStart) {
         state.preview.step = "question";
         state.preview.current = 0;
-        render();
+        updatePreviewView({ preserveScroll: false });
         return;
       }
       if (t.dataset.prevStep) {
+        if (state.preview.step === t.dataset.prevStep) return;
         state.preview.step = t.dataset.prevStep;
-        render();
+        updatePreviewView({ preserveScroll: false });
         return;
       }
       if (t.dataset.prevJump !== undefined) {
-        state.preview.current = Number(t.dataset.prevJump);
-        render();
+        const targetIdx = Number(t.dataset.prevJump);
+        if (state.preview.step === "question" && state.preview.current === targetIdx) return;
+        state.preview.step = "question";
+        state.preview.current = targetIdx;
+        updatePreviewView({ preserveScroll: false });
         return;
       }
       if (t.dataset.prevDelta !== undefined) {
         const next = state.preview.current + Number(t.dataset.prevDelta);
         if (next >= 0 && next < state.preview.questions.length) {
+          state.preview.step = "question";
           state.preview.current = next;
-          render();
+          updatePreviewView({ preserveScroll: false });
         }
         return;
       }
