@@ -1644,12 +1644,55 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ex.difficulty = snap.difficulty || entry.difficulty || ex.difficulty;
     ex.elapsedSec = typeof snap.elapsedSec === "number" ? snap.elapsedSec : 0;
     ex.reviewingHistory = {
+      id: entry.id || idx,
       date: entry.date || "",
       time: entry.time || "",
       topics: entry.topics || "",
     };
     ex.phase = "summary";
     renderExamOverlay({ animateStage: true });
+    const overlay = document.getElementById("exam-overlay");
+    if (overlay) overlay.scrollTop = 0;
+  }
+
+  function renderRecentExamsCard(history, activeHistoryId = null) {
+    if (!history.length) return "";
+    return `
+      <section class="card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="card-title">Recent exams</h2>
+            <p class="card-caption">Click any saved exam to open its full results screen, see right &amp; wrong answers, or train any question</p>
+          </div>
+          <button type="button" class="btn" data-exam-action="clear-history">Clear history</button>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr><th>Date</th><th>Topics</th><th>Difficulty</th><th style="text-align:right;">Score</th><th style="text-align:right;">Time</th><th style="text-align:right;"></th></tr>
+          </thead>
+          <tbody>
+            ${history.map((h, idx) => {
+              const hasSnap = Boolean(h.snapshot && Array.isArray(h.snapshot.questions));
+              const isCurrent = activeHistoryId !== null && (h.id === activeHistoryId || idx === activeHistoryId);
+              return `
+              <tr class="history-row ${hasSnap ? "is-clickable" : ""}" ${hasSnap ? `data-exam-review-history="${idx}" tabindex="0" role="button" aria-label="Review ${escapeHtml(h.topics)} exam from ${escapeHtml(h.date)}"` : ""}>
+                <td>${escapeHtml(h.date)}${h.time ? ` <span style="color:var(--text-muted);font-size:12px;">${escapeHtml(h.time)}</span>` : ""}</td>
+                <td>${escapeHtml(h.topics)}</td>
+                <td style="text-transform:capitalize;">${escapeHtml(h.difficulty)}</td>
+                <td class="num">${h.score} / ${h.total} (${h.pct}%)</td>
+                <td class="num">${escapeHtml(h.duration)}</td>
+                <td class="num">
+                  ${hasSnap
+                    ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-exam-review-history="${idx}">${isCurrent ? "Viewing" : "Review →"}</button>`
+                    : `<span style="color:var(--text-muted);font-size:12px;" title="Taken before exam review saving was enabled">Old record (no Qs saved)</span>`}
+                </td>
+              </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </section>
+    `;
   }
 
   function formatDuration(sec) {
@@ -2171,37 +2214,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       `;
     }).join("");
 
-    const historyHtml = history.length ? `
-      <section class="card">
-        <div class="card-header" style="margin-bottom:8px;">
-          <div>
-            <h2 class="card-title">Recent exams</h2>
-            <p class="card-caption">Click any exam to review your answers, inspect what you missed, or train specific question types</p>
-          </div>
-          <button class="btn" data-exam-action="clear-history">Clear history</button>
-        </div>
-        <table class="data-table">
-          <thead>
-            <tr><th>Date</th><th>Topics</th><th>Difficulty</th><th style="text-align:right;">Score</th><th style="text-align:right;">Time</th><th style="text-align:right;"></th></tr>
-          </thead>
-          <tbody>
-            ${history.map((h, idx) => {
-              const hasSnap = Boolean(h.snapshot && Array.isArray(h.snapshot.questions));
-              return `
-              <tr class="history-row ${hasSnap ? "is-clickable" : ""}" ${hasSnap ? `data-exam-review-history="${idx}" tabindex="0" role="button" aria-label="Review ${escapeHtml(h.topics)} exam from ${escapeHtml(h.date)}"` : ""}>
-                <td>${escapeHtml(h.date)}${h.time ? ` <span style="color:var(--text-muted);font-size:12px;">${escapeHtml(h.time)}</span>` : ""}</td>
-                <td>${escapeHtml(h.topics)}</td>
-                <td style="text-transform:capitalize;">${escapeHtml(h.difficulty)}</td>
-                <td class="num">${h.score} / ${h.total} (${h.pct}%)</td>
-                <td class="num">${escapeHtml(h.duration)}</td>
-                <td class="num">${hasSnap ? `<span class="history-review-link">Review →</span>` : `<span style="color:var(--text-muted);font-size:12px;">Summary only</span>`}</td>
-              </tr>
-              `;
-            }).join("")}
-          </tbody>
-        </table>
-      </section>
-    ` : "";
+    const historyHtml = renderRecentExamsCard(history);
 
     return `
       <div class="exam-stage">
@@ -2646,6 +2659,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           <h2 class="card-title">Question-by-question review</h2>
           ${reviewCards}
         </div>
+
+        ${renderRecentExamsCard(loadExamHistory(), ex.reviewingHistory ? ex.reviewingHistory.id : 0)}
       </div>
     `;
   }
