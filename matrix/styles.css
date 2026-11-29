@@ -2278,3 +2278,27 @@ body.exam-open {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.history-row.is-clickable {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.history-row.is-clickable:hover,
+.history-row.is-clickable:focus-visible {
+  background: var(--bg-raised);
+  outline: none;
+}
+
+.history-review-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.history-row.is-clickable:hover .history-review-link,
+.history-row.is-clickable:focus-visible .history-review-link {
+  color: var(--accent);
+}

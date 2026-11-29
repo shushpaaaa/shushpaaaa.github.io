@@ -93,6 +93,8 @@
       timerMin: 0, // 0 = off, 15, 30, or custom integer 1..120
       customTimerOpen: false,
       allowDocHints: true,
+      isPracticeSession: false,
+      reviewingHistory: null,
       questions: [],
       answers: [],
       checked: [],
@@ -1576,6 +1578,29 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   // =========================================================================
   let examTimerId = null;
 
+  function serializeExamVal(val) {
+    if (val instanceof Frac) return { __frac: val.toStr() };
+    if (typeof val === "bigint") return val.toString();
+    if (Array.isArray(val)) return val.map(serializeExamVal);
+    if (val && typeof val === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(val)) out[k] = serializeExamVal(v);
+      return out;
+    }
+    return val;
+  }
+
+  function hydrateExamVal(val) {
+    if (Array.isArray(val)) return val.map(hydrateExamVal);
+    if (val && typeof val === "object") {
+      if (typeof val.__frac === "string") return Frac.parse(val.__frac);
+      const out = {};
+      for (const [k, v] of Object.entries(val)) out[k] = hydrateExamVal(v);
+      return out;
+    }
+    return val;
+  }
+
   function loadExamHistory() {
     try {
       const raw = localStorage.getItem("matrixlab-exam-history");
@@ -1589,8 +1614,42 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     try {
       const list = loadExamHistory();
       list.unshift(entry);
-      localStorage.setItem("matrixlab-exam-history", JSON.stringify(list.slice(0, 6)));
+      const trimmed = list.slice(0, 12);
+      try {
+        localStorage.setItem("matrixlab-exam-history", JSON.stringify(trimmed));
+      } catch (_) {
+        // If localStorage is tight, retain full snapshots on the 6 most recent attempts
+        localStorage.setItem("matrixlab-exam-history", JSON.stringify(trimmed.slice(0, 6)));
+      }
     } catch (_) {}
+  }
+
+  function openHistoricalExam(idx) {
+    const list = loadExamHistory();
+    const entry = list[idx];
+    if (!entry || !entry.snapshot || !Array.isArray(entry.snapshot.questions)) return;
+    const snap = hydrateExamVal(entry.snapshot);
+    const ex = state.exam;
+    stopExamTimer();
+    ex.openTopicMenu = null;
+    ex.confirmExit = false;
+    ex.paused = false;
+    ex.isPracticeSession = false;
+    ex.questions = snap.questions;
+    ex.answers = Array.isArray(snap.answers) ? snap.answers : snap.questions.map(emptyAnswerFor);
+    ex.grades = Array.isArray(snap.grades) ? snap.grades : snap.questions.map((q, i) => E.gradeExamAnswer(q, ex.answers[i]));
+    ex.checked = snap.questions.map(() => true);
+    ex.flagged = snap.questions.map(() => false);
+    ex.hintsOpen = snap.questions.map(() => false);
+    ex.difficulty = snap.difficulty || entry.difficulty || ex.difficulty;
+    ex.elapsedSec = typeof snap.elapsedSec === "number" ? snap.elapsedSec : 0;
+    ex.reviewingHistory = {
+      date: entry.date || "",
+      time: entry.time || "",
+      topics: entry.topics || "",
+    };
+    ex.phase = "summary";
+    renderExamOverlay({ animateStage: true });
   }
 
   function formatDuration(sec) {
@@ -1681,18 +1740,38 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     return Math.max(lo, Math.min(hi, n));
   }
 
-  function startExamSession(overrideTopics = null) {
+  function startExamSession(opts = null) {
     const ex = state.exam;
-    if (overrideTopics && overrideTopics.length) ex.topics = [...overrideTopics];
+    const cfg = Array.isArray(opts) ? { topics: opts } : (opts && typeof opts === "object" ? opts : {});
+    const isPractice = Boolean(cfg.isPracticeSession);
+    const runTopics = cfg.topics && cfg.topics.length ? [...cfg.topics] : [...ex.topics];
+    const runSubtypes = cfg.subtypes ? cfg.subtypes : ex.subtypes;
+    const runDiff = cfg.difficulty || ex.difficulty;
+    const runCount = clampInt(cfg.count !== undefined ? cfg.count : ex.count, EXAM_COUNT_MIN, EXAM_COUNT_MAX, 8);
+    const runTimer = cfg.timerMin !== undefined
+      ? (cfg.timerMin === 0 ? 0 : clampInt(cfg.timerMin, EXAM_TIMER_MIN, EXAM_TIMER_MAX, 20))
+      : (ex.timerMin === 0 ? 0 : clampInt(ex.timerMin, EXAM_TIMER_MIN, EXAM_TIMER_MAX, 20));
+
+    if (!isPractice) {
+      ex.topics = runTopics;
+      ex.count = runCount;
+      ex.timerMin = runTimer;
+      ex.difficulty = runDiff;
+    } else {
+      ex.gradingMode = cfg.gradingMode || "instant";
+      ex.timerMin = runTimer;
+      ex.allowDocHints = cfg.allowDocHints !== undefined ? cfg.allowDocHints : true;
+      ex.difficulty = runDiff;
+    }
+
+    ex.isPracticeSession = isPractice;
+    ex.reviewingHistory = null;
     ex.openTopicMenu = null;
-    // Hard-clamp both values at launch so DOM tampering or floats can never break the app
-    ex.count = clampInt(ex.count, EXAM_COUNT_MIN, EXAM_COUNT_MAX, 8);
-    ex.timerMin = ex.timerMin === 0 ? 0 : clampInt(ex.timerMin, EXAM_TIMER_MIN, EXAM_TIMER_MAX, 20);
     ex.questions = E.generateExam({
-      topics: ex.topics,
-      subtypes: ex.subtypes,
-      count: ex.count,
-      difficulty: ex.difficulty,
+      topics: runTopics,
+      subtypes: runSubtypes,
+      count: runCount,
+      difficulty: runDiff,
     });
     ex.answers = ex.questions.map(emptyAnswerFor);
     ex.checked = ex.questions.map(() => false);
@@ -1729,18 +1808,31 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     const right = ex.grades.filter(g => g && g.correct).length;
     const total = ex.questions.length;
-    const topicLabel = ex.topics.length === E.EXAM_TOPICS.length
+    const usedTopics = [...new Set(ex.questions.map(q => q.topic))];
+    const topicLabel = usedTopics.length === E.EXAM_TOPICS.length
       ? "Mixed (all topics)"
-      : ex.topics.map(id => (E.EXAM_TOPICS.find(t => t.id === id) || {}).name || id).join(", ");
+      : usedTopics.map(id => (E.EXAM_TOPICS.find(t => t.id === id) || {}).name || id).join(", ");
     saveExamAttempt({
+      id: `ex_${Date.now()}`,
       date: new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      time: new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
       topics: topicLabel,
       difficulty: ex.difficulty,
       score: right,
       total,
       pct: Math.round((right / Math.max(1, total)) * 100),
       duration: formatDuration(ex.elapsedSec),
+      elapsedSec: ex.elapsedSec,
+      snapshot: {
+        questions: serializeExamVal(ex.questions),
+        answers: ex.answers,
+        grades: serializeExamVal(ex.grades),
+        topics: usedTopics,
+        difficulty: ex.difficulty,
+        elapsedSec: ex.elapsedSec,
+      },
     });
+    ex.reviewingHistory = null;
     ex.phase = "summary";
     ex.confirmExit = false;
     renderExamOverlay({ animateStage: true });
@@ -1800,7 +1892,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       `;
     }
 
-    const isLocked = ex.phase === "active" && !ex.allowDocHints;
+    const isLocked = ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession;
 
     const exitControl = isLocked
       ? ""
@@ -2082,23 +2174,30 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const historyHtml = history.length ? `
       <section class="card">
         <div class="card-header" style="margin-bottom:8px;">
-          <h2 class="card-title">Recent exams</h2>
+          <div>
+            <h2 class="card-title">Recent exams</h2>
+            <p class="card-caption">Click any exam to review your answers, inspect what you missed, or train specific question types</p>
+          </div>
           <button class="btn" data-exam-action="clear-history">Clear history</button>
         </div>
         <table class="data-table">
           <thead>
-            <tr><th>Date</th><th>Topics</th><th>Difficulty</th><th style="text-align:right;">Score</th><th style="text-align:right;">Time</th></tr>
+            <tr><th>Date</th><th>Topics</th><th>Difficulty</th><th style="text-align:right;">Score</th><th style="text-align:right;">Time</th><th style="text-align:right;"></th></tr>
           </thead>
           <tbody>
-            ${history.map(h => `
-              <tr>
-                <td>${escapeHtml(h.date)}</td>
+            ${history.map((h, idx) => {
+              const hasSnap = Boolean(h.snapshot && Array.isArray(h.snapshot.questions));
+              return `
+              <tr class="history-row ${hasSnap ? "is-clickable" : ""}" ${hasSnap ? `data-exam-review-history="${idx}" tabindex="0" role="button" aria-label="Review ${escapeHtml(h.topics)} exam from ${escapeHtml(h.date)}"` : ""}>
+                <td>${escapeHtml(h.date)}${h.time ? ` <span style="color:var(--text-muted);font-size:12px;">${escapeHtml(h.time)}</span>` : ""}</td>
                 <td>${escapeHtml(h.topics)}</td>
                 <td style="text-transform:capitalize;">${escapeHtml(h.difficulty)}</td>
                 <td class="num">${h.score} / ${h.total} (${h.pct}%)</td>
                 <td class="num">${escapeHtml(h.duration)}</td>
+                <td class="num">${hasSnap ? `<span class="history-review-link">Review →</span>` : `<span style="color:var(--text-muted);font-size:12px;">Summary only</span>`}</td>
               </tr>
-            `).join("")}
+              `;
+            }).join("")}
           </tbody>
         </table>
       </section>
@@ -2454,7 +2553,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
               <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(meta.name)}</span>
             </div>
-            ${q.solverPayload ? `<button class="btn" data-exam-open-solver="${i}">Open in workspace</button>` : ""}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button class="btn" data-exam-train-q="${i}">Train this question</button>
+              ${q.solverPayload ? `<button class="btn" data-exam-open-solver="${i}">Open in workspace</button>` : ""}
+            </div>
           </div>
           <p class="exam-q-prompt" style="font-size:14px;">${formatMathHtml(q.prompt)}</p>
           ${q.given && q.given.length ? `<div class="eq-flow">${q.given.map(item => item.type === "vector" ? renderVector(item.data, item.label) : renderMatrix(item.data, { label: item.label })).join("")}</div>` : ""}
@@ -2476,17 +2578,22 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     const diffCap = ex.difficulty.charAt(0).toUpperCase() + ex.difficulty.slice(1);
     const hasStrong = strongest && strongest.right > 0;
+    const isHistReview = Boolean(ex.reviewingHistory);
+    const headingText = isHistReview ? "Exam review" : "Exam complete";
+    const leadText = isHistReview
+      ? `${diffCap} difficulty · ${total} questions · ${formatDuration(ex.elapsedSec)}${ex.reviewingHistory.date ? ` · Taken ${ex.reviewingHistory.date}${ex.reviewingHistory.time ? " at " + ex.reviewingHistory.time : ""}` : ""}`
+      : `${diffCap} difficulty · ${total} questions · ${formatDuration(ex.elapsedSec)}`;
 
     return `
       <div class="exam-stage wide">
         <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;">
           <div>
-            <h1 class="exam-heading">Exam complete</h1>
-            <p class="exam-lead">${escapeHtml(diffCap)} difficulty · ${total} questions · ${formatDuration(ex.elapsedSec)}</p>
+            <h1 class="exam-heading">${headingText}</h1>
+            <p class="exam-lead">${escapeHtml(leadText)}</p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             ${missedTopics.length ? `<button class="btn btn-primary" data-exam-action="retake-missed">Practice missed topics</button>` : ""}
-            <button class="btn ${missedTopics.length ? "" : "btn-primary"}" data-exam-action="new-setup">Configure new exam</button>
+            <button class="btn ${missedTopics.length ? "" : "btn-primary"}" data-exam-action="new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
             <button class="btn" data-exam-action="force-exit">Return to MatrixLab</button>
           </div>
         </div>
@@ -3307,6 +3414,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     exHost.addEventListener("keydown", e => {
       const el = e.target;
+      if (el.dataset && el.dataset.examReviewHistory !== undefined && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        openHistoricalExam(Number(el.dataset.examReviewHistory));
+        return;
+      }
       if (el.dataset && el.dataset.rulerTrack) {
         const kind = el.dataset.rulerTrack;
         const step = e.shiftKey ? 5 : 1;
@@ -3372,7 +3484,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     exHost.addEventListener("click", e => {
       const ex = state.exam;
-      const t = e.target.closest("button");
+      const t = e.target.closest("button, [data-exam-review-history]");
 
       // Close open topic dropdown smoothly in-place when clicking outside
       if (ex.openTopicMenu && !e.target.closest(".topic-card-wrap")) {
@@ -3383,7 +3495,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (!t) return;
 
       if (t.dataset.openDoc) {
-        if (ex.phase === "active" && !ex.allowDocHints) return;
+        if (ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession) return;
         openDocGuide(t.dataset.openDoc, true);
         return;
       }
@@ -3477,6 +3589,22 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         renderExamOverlay({ animateStage: true });
       } else if (t.dataset.examOpenSolver !== undefined) {
         openExamQuestionInWorkspace(ex.questions[Number(t.dataset.examOpenSolver)]);
+      } else if (t.dataset.examTrainQ !== undefined) {
+        const q = ex.questions[Number(t.dataset.examTrainQ)];
+        if (q) {
+          startExamSession({
+            topics: [q.topic],
+            subtypes: { [q.topic]: [q.genId] },
+            count: 5,
+            difficulty: q.difficulty || ex.difficulty,
+            timerMin: 0,
+            gradingMode: "instant",
+            allowDocHints: true,
+            isPracticeSession: true,
+          });
+        }
+      } else if (t.dataset.examReviewHistory !== undefined) {
+        openHistoricalExam(Number(t.dataset.examReviewHistory));
       } else if (t.dataset.examAction === "select-all-topics") {
         ex.topics = E.EXAM_TOPICS.map(x => x.id);
         ex.subtypes = Object.fromEntries(E.EXAM_TOPICS.map(x => [x.id, x.subtypes.map(s => s.id)]));
@@ -3506,10 +3634,27 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examAction === "finish") {
         finishExam();
       } else if (t.dataset.examAction === "retake-missed") {
-        const missed = [...new Set(ex.questions.filter((_, i) => !ex.grades[i] || !ex.grades[i].correct).map(q => q.topic))];
-        startExamSession(missed.length ? missed : null);
+        const missedQs = ex.questions.filter((_, i) => !ex.grades[i] || !ex.grades[i].correct);
+        const missedTopics = [...new Set(missedQs.map(q => q.topic))];
+        const missedSubtypes = {};
+        for (const q of missedQs) {
+          if (!missedSubtypes[q.topic]) missedSubtypes[q.topic] = [];
+          if (!missedSubtypes[q.topic].includes(q.genId)) missedSubtypes[q.topic].push(q.genId);
+        }
+        startExamSession({
+          topics: missedTopics.length ? missedTopics : ex.topics,
+          subtypes: missedTopics.length ? missedSubtypes : ex.subtypes,
+          count: Math.max(missedQs.length, Math.min(ex.count || 8, 8)),
+          difficulty: ex.difficulty,
+          timerMin: 0,
+          gradingMode: "instant",
+          allowDocHints: true,
+          isPracticeSession: true,
+        });
       } else if (t.dataset.examAction === "new-setup") {
         ex.phase = "setup";
+        ex.isPracticeSession = false;
+        ex.reviewingHistory = null;
         ex.confirmExit = false;
         renderExamOverlay({ animateStage: true });
       } else if (t.dataset.examAction === "clear-history") {
@@ -3518,7 +3663,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examAction === "toggle-theme") {
         toggleThemeSeamless();
       } else if (t.dataset.examAction === "exit") {
-        if (ex.phase === "active" && !ex.allowDocHints) return;
+        if (ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession) return;
         if (ex.phase === "active") {
           ex.confirmExit = true;
           renderExamOverlay();
@@ -3529,7 +3674,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         ex.confirmExit = false;
         renderExamOverlay();
       } else if (t.dataset.examAction === "force-exit") {
-        if (ex.phase === "active" && !ex.allowDocHints) return;
+        if (ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession) return;
         closeExamOverlay();
       }
     });
