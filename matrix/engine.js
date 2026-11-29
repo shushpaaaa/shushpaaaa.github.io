@@ -1268,6 +1268,19 @@
         ],
       };
     }
+    if (kind === "cof3") {
+      const { A, C, ACT, det: d } = buildVerifiedCofactorMatrix(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: "Find the full 3×3 cofactor matrix C = [Cᵢⱼ], then compute the product ACᵀ",
+        A,
+        expectedMatrices: [
+          { label: "C", data: C },
+          { label: "ACᵀ", data: ACT },
+        ],
+        metaDet: d,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1322,6 +1335,7 @@
         { id: "det_id", label: "Determinant identities (det 2A, A⁻¹)" },
         { id: "det_cramer", label: "Cramer's rule (find xₖ)" },
         { id: "det_cof_entry", label: "Single cofactor Cᵢⱼ" },
+        { id: "det_cof_mat", label: "Cofactor matrix C & ACᵀ" },
       ],
     },
     {
@@ -1480,6 +1494,54 @@
     const S = fromRaw([[2, -1, 0], [-1, 2, -1], [0, -1, 2]]);
     const f = factorizePALU(S);
     return { S, L: f.ldl.L, D: f.ldl.D, pivots: f.pivots };
+  }
+
+  function buildVerifiedCofactorMatrix(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    for (let attempt = 0; attempt < 90; attempt++) {
+      let raw;
+      if (diff === "easy") {
+        if (Math.random() < 0.55) {
+          // Symmetric tridiagonal / near-tridiagonal (classic §5.2 style)
+          const a = pick([1, 2, 3]), c = pick([1, 2, 3]), e = pick([1, 2, 3]);
+          const b = pick([-1, 1]), d = pick([-1, 1]);
+          raw = [[a, b, 0], [b, c, d], [0, d, e]];
+        } else {
+          raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randInt(-2, 2)));
+          raw[0][2] = 0;
+          raw[2][0] = 0;
+          if (Math.random() < 0.5) raw[randInt(0, 2)][randInt(0, 2)] = 0;
+        }
+      } else if (diff === "normal") {
+        raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randInt(-2, 2)));
+        const zPos = pick([[0, 2], [2, 0], [1, 0], [2, 1], [0, 1]]);
+        raw[zPos[0]][zPos[1]] = 0;
+      } else {
+        raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randInt(-3, 3)));
+      }
+      const A = fromRaw(raw);
+      const d = det(A);
+      if (diff !== "hard" && d.isZero()) continue;
+      if (diff === "hard" && d.isZero() && Math.random() < 0.7) continue;
+      const absD = Number(d.abs().n);
+      const maxD = diff === "easy" ? 8 : (diff === "normal" ? 12 : 18);
+      if (absD > maxD) continue;
+      const C = cofactorMatrix(A);
+      const maxC = diff === "easy" ? 8 : (diff === "normal" ? 12 : 18);
+      if (maxAbsNumDen(C).maxP > maxC) continue;
+      const ACT = mul(A, transpose(C));
+      const dI = [
+        [d, Frac.ZERO, Frac.ZERO],
+        [Frac.ZERO, d, Frac.ZERO],
+        [Frac.ZERO, Frac.ZERO, d],
+      ];
+      if (!matEq(ACT, dI)) continue;
+      return { A, C, ACT, det: d };
+    }
+    const A = fromRaw([[2, -1, 0], [-1, 2, -1], [0, -1, 2]]);
+    const C = cofactorMatrix(A);
+    const d = det(A);
+    return { A, C, ACT: mul(A, transpose(C)), det: d };
   }
 
   function makeQuestion(genId, difficulty) {
@@ -1909,6 +1971,24 @@
       };
     }
 
+    if (genId === "det_cof_mat") {
+      const { A, C, ACT, det: d } = buildVerifiedCofactorMatrix(diff);
+      return {
+        genId, topic: "determinant", section: "§3.2", difficulty: diff,
+        title: "Cofactor matrix C & ACᵀ",
+        prompt: "Find the full 3×3 cofactor matrix C = [Cᵢⱼ], then compute the product ACᵀ",
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "C", data: C },
+          { label: "ACᵀ", data: ACT },
+        ],
+        hint: "Each entry is Cᵢⱼ = (-1)^(i+j) det(Mᵢⱼ) using the checkerboard (+ - + / - + - / + - +). Then ACᵀ always equals (det A)·I!",
+        explanation: `Every cofactor Cᵢⱼ = (-1)^(i+j) det(Mᵢⱼ) builds C, and multiplying A by Cᵀ gives ACᵀ = (${d.toStr()})I = det(A)·I`,
+        solverPayload: { mode: "inverse", invTab: "cof", A },
+      };
+    }
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -2121,6 +2201,23 @@
 
       if (!algebraicNote && (q.genId === "lu_ldl" || q.kind === "ldl3") && matAllRight[0] && matAllRight[1] && !matAllRight[2]) {
         algebraicNote = "L and D are exact — check your transpose Lᵀ (rows of L become columns of Lᵀ).";
+      }
+
+      if (!algebraicNote && (q.genId === "det_cof_mat" || q.kind === "cof3")) {
+        if (matAllRight[0] && !matAllRight[1]) {
+          algebraicNote = "Your cofactor matrix C is exact — remember ACᵀ = (det A)·I (diagonal entries all equal det(A), off-diagonals are 0).";
+        } else if (!matAllRight[0] && allParsed && parsedMats[0]) {
+          const expC = specs[0].data;
+          const userC = parsedMats[0];
+          const isUnsignedMinors = expC.every((row, i) =>
+            row.every((v, j) => userC[i][j].eq((i + j) % 2 === 1 ? v.neg() : v))
+          );
+          if (isUnsignedMinors) {
+            algebraicNote = "All 9 minors are right, but you missed the checkerboard minus signs (-1)^(i+j) at positions (1,2), (2,1), (2,3), and (3,2).";
+          } else if (matEq(userC, transpose(expC)) && !matEq(expC, transpose(expC))) {
+            algebraicNote = "You entered the transposed matrix Cᵀ instead of C — keep Cᵢⱼ in row i, column j.";
+          }
+        }
       }
 
       return { correct: right === totalCells, rightCount: right, totalCount: totalCells, cellStates, note: algebraicNote };

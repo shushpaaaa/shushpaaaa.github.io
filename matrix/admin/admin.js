@@ -1651,7 +1651,9 @@
 
           ${grade ? `
             <div class="alert-box ${grade.correct ? "ok" : "err"}">
-              ${grade.correct ? "Exact match — graded correct." : "Not quite — highlighted cells differ from the exact rational answer."}
+              ${grade.correct
+                ? "Exact match — graded correct."
+                : (grade.note ? S.formatMathHtml(grade.note) : `Not quite — ${grade.rightCount} of ${grade.totalCount} cells match the exact rational answer.`)}
             </div>
           ` : ""}
 

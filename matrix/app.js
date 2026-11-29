@@ -1421,6 +1421,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       { id: "inv2", label: "2×2 inv" },
       { id: "inv3", label: "3×3 inv" },
       { id: "det3", label: "Det" },
+      { id: "cof3", label: "Cofactor C" },
       { id: "lu3", label: "A = LU" },
       { id: "palu3", label: "PA = LU" },
       { id: "ldl3", label: "S = LDLᵀ" },
@@ -1892,6 +1893,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       else state.b = resizeVec(state.b, state.n);
       state.gjStep = 0; state.elimStep = 0; state.cofCell = [0, 0]; state.detExpIdx = 0;
       if (p.tab) state.detTab = p.tab;
+      if (p.invTab) state.invTab = p.invTab;
       state.mode = p.mode;
     } else if (p.mode === "subspaces") {
       state.subM = p.subA.length; state.subN = p.subA[0].length;
@@ -3351,7 +3353,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           state.n = d.A.length;
           state.A = d.A.map(r => r.map(v => v.toStr()));
           state.gjStep = 0; state.elimStep = 0;
-          state.mode = d.kind === "det3" ? "determinant" : ((d.kind === "lu3" || d.kind === "palu3" || d.kind === "ldl3") ? "elimination" : "inverse");
+          if (d.kind === "cof3") {
+            state.mode = "inverse";
+            state.invTab = "cof";
+          } else {
+            state.mode = d.kind === "det3" ? "determinant" : ((d.kind === "lu3" || d.kind === "palu3" || d.kind === "ldl3") ? "elimination" : "inverse");
+          }
         }
         render();
       }
