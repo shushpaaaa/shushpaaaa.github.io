@@ -1,0 +1,1293 @@
+/* ============================================================================
+ * MatrixLab Admin Panel (/matrix/admin)
+ * Personal Supabase-authenticated admin console:
+ *   - Create fixed curated tests (pick questions individually or generate by topic)
+ *   - Or dynamic topic/overall tests with custom choosable URL slugs
+ *   - Inspect every student submission with exact BigInt rational grading per question
+ * ============================================================================ */
+(() => {
+  "use strict";
+
+  const E = window.MatrixEngine;
+  const S = window.MatrixAdminShared;
+
+  const state = {
+    loading: true,
+    session: null,
+    view: "tests", // "tests" | "create" | "detail" | "submission"
+    error: "",
+    notice: "",
+    showSetupBox: false,
+    // Auth form
+    loginEmail: "",
+    loginBusy: false,
+    loginError: "",
+    // Created tests list + counts
+    tests: [],
+    subCounts: {},
+    // Active test detail
+    activeTest: null,
+    activeKeyQuestions: null,
+    submissions: [],
+    activeSubmission: null,
+    detailLoading: false,
+    // Test Builder form
+    builder: defaultBuilder(),
+    creating: false,
+    copiedSlug: "",
+  };
+
+  function defaultBuilder() {
+    const allTopics = E.EXAM_TOPICS.map(t => t.id);
+    const allSubtypes = Object.fromEntries(E.EXAM_TOPICS.map(t => [t.id, t.subtypes.map(s => s.id)]));
+    return {
+      title: "",
+      slug: "",
+      slugTouched: false,
+      description: "",
+      deliveryMode: "fixed", // "fixed" (same curated/locked set for everyone) | "topic" (fresh random set per student)
+      difficulty: "normal",
+      count: 6,
+      timerMin: 0,
+      topics: allTopics,
+      subtypes: allSubtypes,
+      openTopicMenu: null,
+      // Single-question manual picker
+      pickTopic: E.EXAM_TOPICS[0].id,
+      pickSubtype: E.EXAM_TOPICS[0].subtypes[0].id,
+      pickDiff: "normal",
+      // Curated exact question list (used when deliveryMode === "fixed")
+      questions: [],
+    };
+  }
+
+  function showNotice(msg) {
+    state.notice = msg;
+    render();
+    clearTimeout(showNotice._t);
+    showNotice._t = setTimeout(() => {
+      state.notice = "";
+      const el = document.getElementById("admin-notice");
+      if (el) el.remove();
+    }, 3200);
+  }
+
+  // --------------------------------------------------------------------------
+  // Supabase Admin Data Operations
+  // --------------------------------------------------------------------------
+  async function loadTests() {
+    state.error = "";
+    try {
+      const tests = await S.sbRest("matrix_tests?select=*&order=created_at.desc", { auth: true });
+      state.tests = Array.isArray(tests) ? tests : [];
+      // Fetch lightweight submission counts per test
+      const subs = await S.sbRest("matrix_submissions?select=id,test_id", { auth: true });
+      const counts = {};
+      if (Array.isArray(subs)) {
+        for (const row of subs) counts[row.test_id] = (counts[row.test_id] || 0) + 1;
+      }
+      state.subCounts = counts;
+    } catch (err) {
+      state.error = err.message || "Could not load tests.";
+    }
+    render();
+  }
+
+  async function openTestDetail(testId) {
+    const test = state.tests.find(t => t.id === testId) || state.activeTest;
+    if (!test) return;
+    state.activeTest = test;
+    state.activeSubmission = null;
+    state.view = "detail";
+    state.detailLoading = true;
+    state.error = "";
+    render();
+
+    try {
+      const [keyRows, subs] = await Promise.all([
+        S.sbRest(`matrix_test_keys?test_id=eq.${encodeURIComponent(test.id)}&select=questions_full`, { auth: true }),
+        S.sbRest(`matrix_submissions?test_id=eq.${encodeURIComponent(test.id)}&select=*&order=submitted_at.desc`, { auth: true }),
+      ]);
+      const rawKey = Array.isArray(keyRows) && keyRows[0] ? keyRows[0].questions_full : [];
+      state.activeKeyQuestions = S.hydrateVal(rawKey || []);
+      state.submissions = Array.isArray(subs) ? subs : [];
+      state.subCounts[test.id] = state.submissions.length;
+    } catch (err) {
+      state.error = err.message || "Failed to load test submissions.";
+    } finally {
+      state.detailLoading = false;
+      render();
+    }
+  }
+
+  // Compute exact BigInt rational grading for a submission (works for BOTH fixed & topic tests)
+  function evaluateSubmission(test, keyQuestions, sub) {
+    let questions = [];
+    if (test.mode === "fixed" && Array.isArray(keyQuestions) && keyQuestions.length) {
+      questions = keyQuestions;
+    } else if (Array.isArray(sub.questions_snapshot) && sub.questions_snapshot.length) {
+      questions = S.hydrateVal(sub.questions_snapshot);
+    }
+    const answers = Array.isArray(sub.answers) ? sub.answers : [];
+    const grades = questions.map((q, i) => {
+      const ans = answers[i] !== undefined ? answers[i] : S.emptyAnswerFor(q);
+      return E.gradeExamAnswer(q, ans);
+    });
+    const score = grades.filter(g => g && g.correct).length;
+    const total = questions.length || sub.total || 0;
+    const pct = total ? Math.round((score / total) * 100) : 0;
+    return { questions, answers, grades, score, total, pct };
+  }
+
+  async function publishTest() {
+    const b = state.builder;
+    const title = b.title.trim();
+    const slug = S.slugify(b.slug || title || S.randomSlug());
+    if (!title) {
+      state.error = "Please enter a test title.";
+      render();
+      return;
+    }
+    if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(slug)) {
+      state.error = "Slug must be 2–64 lowercase letters, numbers, or hyphens (e.g. det-quiz-1).";
+      render();
+      return;
+    }
+
+    let fixedQuestions = b.questions;
+    if (b.deliveryMode === "fixed" && fixedQuestions.length === 0) {
+      // Auto-generate from selected topics & subtypes if user didn't add individual questions manually
+      fixedQuestions = E.generateExam({
+        topics: b.topics,
+        subtypes: b.subtypes,
+        count: b.count,
+        difficulty: b.difficulty,
+      });
+    }
+
+    state.creating = true;
+    state.error = "";
+    render();
+
+    try {
+      const sess = await S.ensureValidSession();
+      if (!sess || !sess.user || !sess.user.id) throw new Error("Session expired. Sign in again.");
+
+      const questionsPublic = b.deliveryMode === "fixed"
+        ? fixedQuestions.map(S.stripQuestionForStudent)
+        : [];
+      const settings = {
+        difficulty: b.difficulty,
+        count: b.deliveryMode === "fixed" ? fixedQuestions.length : b.count,
+        timerMin: b.timerMin,
+        topics: [...b.topics],
+        subtypes: b.subtypes,
+      };
+
+      const inserted = await S.sbRest("matrix_tests", {
+        method: "POST",
+        auth: true,
+        prefer: "return=representation",
+        body: {
+          owner_id: sess.user.id,
+          slug,
+          title,
+          description: b.description.trim(),
+          mode: b.deliveryMode,
+          settings,
+          questions_public: questionsPublic,
+          is_active: true,
+        },
+      });
+      const created = Array.isArray(inserted) ? inserted[0] : inserted;
+
+      if (b.deliveryMode === "fixed") {
+        await S.sbRest("matrix_test_keys", {
+          method: "POST",
+          auth: true,
+          body: {
+            test_id: created.id,
+            owner_id: sess.user.id,
+            questions_full: S.serializeVal(fixedQuestions),
+          },
+        });
+      }
+
+      state.builder = defaultBuilder();
+      await loadTests();
+      await openTestDetail(created.id);
+      showNotice(`Created "${created.title}" — link is ready to share.`);
+    } catch (err) {
+      if (err.code === "23505" || String(err.message || "").includes("duplicate")) {
+        state.error = `The slug "${slug}" is already used. Pick a different slug.`;
+      } else {
+        state.error = err.message || "Failed to create test.";
+      }
+    } finally {
+      state.creating = false;
+      render();
+    }
+  }
+
+  async function toggleTestActive(test) {
+    try {
+      const updated = await S.sbRest(`matrix_tests?id=eq.${encodeURIComponent(test.id)}`, {
+        method: "PATCH",
+        auth: true,
+        prefer: "return=representation",
+        body: { is_active: !test.is_active },
+      });
+      const row = Array.isArray(updated) ? updated[0] : updated;
+      if (row) {
+        state.activeTest = row;
+        state.tests = state.tests.map(t => (t.id === row.id ? row : t));
+        showNotice(row.is_active ? "Test reopened for submissions." : "Test closed — new submissions blocked.");
+      }
+    } catch (err) {
+      state.error = err.message || "Could not update test status.";
+      render();
+    }
+  }
+
+  async function deleteTest(test) {
+    if (!window.confirm(`Delete "${test.title}" and all its student submissions permanently?`)) return;
+    try {
+      await S.sbRest(`matrix_tests?id=eq.${encodeURIComponent(test.id)}`, { method: "DELETE", auth: true });
+      state.activeTest = null;
+      state.activeSubmission = null;
+      state.view = "tests";
+      await loadTests();
+      showNotice(`Deleted "${test.title}".`);
+    } catch (err) {
+      state.error = err.message || "Failed to delete test.";
+      render();
+    }
+  }
+
+  async function deleteSubmission(subId) {
+    if (!window.confirm("Remove this student submission?")) return;
+    try {
+      await S.sbRest(`matrix_submissions?id=eq.${encodeURIComponent(subId)}`, { method: "DELETE", auth: true });
+      state.submissions = state.submissions.filter(s => s.id !== subId);
+      if (state.activeTest) state.subCounts[state.activeTest.id] = state.submissions.length;
+      if (state.activeSubmission && state.activeSubmission.id === subId) {
+        state.activeSubmission = null;
+        state.view = "detail";
+      }
+      showNotice("Submission removed.");
+    } catch (err) {
+      state.error = err.message || "Failed to remove submission.";
+      render();
+    }
+  }
+
+  function exportCsv() {
+    const test = state.activeTest;
+    if (!test) return;
+    const rows = state.submissions.map(sub => {
+      const ev = evaluateSubmission(test, state.activeKeyQuestions, sub);
+      const qCols = ev.grades.map(g => (g && g.correct ? "1" : "0"));
+      return [
+        `"${String(sub.student_name || "").replace(/"/g, '""')}"`,
+        ev.score,
+        ev.total,
+        `${ev.pct}%`,
+        S.formatDuration(sub.duration_sec),
+        `"${new Date(sub.submitted_at).toLocaleString()}"`,
+        ...qCols,
+      ].join(",");
+    });
+    const maxQ = state.activeKeyQuestions && state.activeKeyQuestions.length
+      ? state.activeKeyQuestions.length
+      : (test.settings && test.settings.count) || 0;
+    const header = ["Student", "Score", "Total", "Accuracy", "Duration", "Submitted At", ...Array.from({ length: maxQ }, (_, i) => `Q${i + 1}`)].join(",");
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${test.slug}-results.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function copyLink(slug) {
+    const url = S.buildShareUrl(slug);
+    navigator.clipboard && navigator.clipboard.writeText(url).catch(() => {});
+    state.copiedSlug = slug;
+    showNotice(`Copied link: ${url}`);
+    setTimeout(() => { state.copiedSlug = ""; }, 2000);
+  }
+
+  // --------------------------------------------------------------------------
+  // Rendering: Login & Setup Screen
+  // --------------------------------------------------------------------------
+  function renderLoginView() {
+    const cfg = S.getSupabaseConfig();
+    return `
+      <div class="auth-shell">
+        <header class="topbar">
+          <div class="topbar-left">
+            <div class="brand-mark">[A]</div>
+            <h1 class="page-title">MatrixLab · Admin</h1>
+            <span class="page-subtitle">Private test builder &amp; grading console</span>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" class="btn btn-icon theme-toggle-btn" data-action="toggle-theme" aria-label="Toggle theme">
+              <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="auth-main">
+          <div class="auth-card">
+            <div>
+              <h2 class="auth-title">Admin sign in</h2>
+              <p class="auth-sub">Sign in with your Supabase administrator account to create linear algebra tests and inspect student submissions.</p>
+            </div>
+
+            ${!cfg.configured ? `
+              <div class="alert-box">
+                <strong>Connect your Supabase project first.</strong> Create a free project on supabase.com, run <code>matrix/admin/supabase_schema.sql</code> in SQL Editor, create your admin user in Authentication → Users, and paste your Project URL &amp; Publishable/Anon key below (or commit them in <code>matrix/admin/config.js</code> so student links work on every device).
+              </div>
+            ` : ""}
+
+            ${state.loginError ? `<div class="alert-box err">${S.escapeHtml(state.loginError)}</div>` : ""}
+
+            <form id="admin-login-form" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="field-group">
+                <label class="field-label" for="login-email">Admin email</label>
+                <input id="login-email" type="email" class="text-input" required autocomplete="username" value="${S.escapeHtml(state.loginEmail)}" placeholder="you@example.com">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="login-password">Password</label>
+                <input id="login-password" type="password" class="text-input" required autocomplete="current-password" placeholder="••••••••">
+              </div>
+              <button type="submit" class="btn btn-primary" style="height:38px;justify-content:center;" ${state.loginBusy || !cfg.configured ? "disabled" : ""}>
+                ${state.loginBusy ? "Signing in..." : "Sign in"}
+              </button>
+            </form>
+
+            ${!cfg.fromFile ? `
+              <div style="border-top:1px solid var(--hairline);padding-top:14px;display:flex;flex-direction:column;gap:10px;">
+                <button type="button" class="btn" style="justify-content:space-between;" data-action="toggle-setup">
+                  <span>Supabase connection settings</span>
+                  <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${cfg.configured ? "Connected" : "Required"}</span>
+                </button>
+                ${state.showSetupBox || !cfg.configured ? `
+                  <form id="supabase-cfg-form" style="display:flex;flex-direction:column;gap:10px;">
+                    <div class="field-group">
+                      <label class="field-label" for="cfg-url">Supabase Project URL</label>
+                      <input id="cfg-url" type="url" class="text-input mono" value="${S.escapeHtml(cfg.url)}" placeholder="https://xxxx.supabase.co" required>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="cfg-key">Publishable / Anon Key</label>
+                      <input id="cfg-key" type="text" class="text-input mono" value="${S.escapeHtml(cfg.anonKey)}" placeholder="eyJhbGciOi..." required>
+                    </div>
+                    <button type="submit" class="btn">Save connection in this browser</button>
+                    <span class="config-hint">Note: To let students open shared links on their own phones/laptops, paste the same URL &amp; key into <code>matrix/admin/config.js</code> and push.</span>
+                  </form>
+                ` : ""}
+              </div>
+            ` : ""}
+          </div>
+        </main>
+      </div>
+    `;
+  }
+
+  // --------------------------------------------------------------------------
+  // Rendering: Admin App Shell (Sidebar + Topbar + Active View)
+  // --------------------------------------------------------------------------
+  function renderTestsListView() {
+    const totalSubs = Object.values(state.subCounts).reduce((a, b) => a + b, 0);
+    const activeCount = state.tests.filter(t => t.is_active).length;
+
+    const rowsHtml = state.tests.length ? `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Test</th>
+            <th>Slug</th>
+            <th>Mode</th>
+            <th>Status</th>
+            <th style="text-align:right;">Submissions</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${state.tests.map(t => {
+            const count = state.subCounts[t.id] || 0;
+            const qCount = t.mode === "fixed" ? (t.questions_public || []).length : ((t.settings && t.settings.count) || 0);
+            return `
+              <tr class="admin-test-row" data-open-test="${S.escapeHtml(t.id)}" tabindex="0">
+                <td>
+                  <div style="font-weight:500;color:var(--text-primary);">${S.escapeHtml(t.title)}</div>
+                  <div style="font-size:12px;color:var(--text-muted);">${qCount} questions · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}</div>
+                </td>
+                <td style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-secondary);">?s=${S.escapeHtml(t.slug)}</td>
+                <td style="font-size:12.5px;color:var(--text-secondary);">${t.mode === "fixed" ? "Fixed set" : "Topic random"}</td>
+                <td><span class="status-pill ${t.is_active ? "pos" : "neutral"}"><span class="dot"></span>${t.is_active ? "Active" : "Closed"}</span></td>
+                <td class="num">${count}</td>
+                <td class="num" style="white-space:nowrap;">
+                  <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-copy-slug="${S.escapeHtml(t.slug)}">Copy link</button>
+                  <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;margin-left:4px;" data-open-test="${S.escapeHtml(t.id)}">Results →</button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    ` : `
+      <div style="padding:28px 16px;text-align:center;color:var(--text-muted);display:flex;flex-direction:column;align-items:center;gap:12px;">
+        <div style="font-size:14px;color:var(--text-secondary);">No tests created yet.</div>
+        <button type="button" class="btn btn-primary" data-nav="create">Create your first test</button>
+      </div>
+    `;
+
+    return `
+      <div class="stat-row">
+        <div class="stat-card">
+          <span class="stat-label">Created tests</span>
+          <span class="stat-value">${state.tests.length}</span>
+          <span class="stat-note">${activeCount} currently active</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total submissions</span>
+          <span class="stat-value accent">${totalSubs}</span>
+          <span class="stat-note">Across all shared links</span>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Created tests &amp; surveys</h2>
+            <p class="card-caption">Click any test to view who completed it and inspect every answer</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" data-action="refresh-tests">Refresh</button>
+            <button type="button" class="btn btn-primary" data-nav="create">Create new test</button>
+          </div>
+        </div>
+        ${rowsHtml}
+      </section>
+    `;
+  }
+
+  function renderCreateTestView() {
+    const b = state.builder;
+    const CHEV_SVG = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+    const allSelected = b.topics.length === E.EXAM_TOPICS.length && E.EXAM_TOPICS.every(t => (b.subtypes[t.id] || []).length === t.subtypes.length);
+
+    const topicChips = E.EXAM_TOPICS.map(t => {
+      const sel = b.topics.includes(t.id);
+      const curSubs = b.subtypes[t.id] || t.subtypes.map(s => s.id);
+      const isOpen = b.openTopicMenu === t.id;
+      const isFiltered = sel && curSubs.length < t.subtypes.length;
+      const triggerText = !sel ? "Off" : (curSubs.length === t.subtypes.length ? `All ${t.subtypes.length} types` : `${curSubs.length} of ${t.subtypes.length}`);
+
+      const dropdownHtml = `
+        <div class="topic-dropdown ${isOpen ? "open" : ""}" role="menu">
+          <div class="topic-dropdown-head">
+            <span class="topic-dropdown-title">${S.escapeHtml(t.name)}</span>
+            <button type="button" class="topic-dropdown-all" data-b-sub-all="${t.id}">Select all</button>
+          </div>
+          ${t.subtypes.map(st => {
+            const checked = sel && curSubs.includes(st.id);
+            return `
+              <button type="button" class="topic-sub-item ${checked ? "checked" : ""}" data-b-sub="${t.id}:${st.id}">
+                <span class="topic-sub-box" aria-hidden="true">${checked ? "✓" : ""}</span>
+                <span>${S.escapeHtml(st.label)}</span>
+              </button>
+            `;
+          }).join("")}
+        </div>
+      `;
+
+      return `
+        <div class="topic-card-wrap ${isOpen ? "is-open" : ""}">
+          <div class="topic-chip ${sel ? "selected" : ""}">
+            <button type="button" class="topic-chip-main" data-b-topic="${t.id}">
+              <span class="topic-chip-head">
+                <span>${S.escapeHtml(t.name)}</span>
+                <span style="font-family:var(--font-mono);font-size:12px;color:${sel ? "var(--accent)" : "var(--text-muted)"};">${sel ? "✓" : ""}</span>
+              </span>
+              <span class="topic-chip-meta">${S.escapeHtml(t.section)}</span>
+            </button>
+            <button type="button" class="topic-sub-trigger ${isFiltered ? "filtered" : ""} ${isOpen ? "open" : ""}" data-b-menu="${t.id}">
+              <span>${triggerText}</span>
+              ${CHEV_SVG}
+            </button>
+          </div>
+          ${dropdownHtml}
+        </div>
+      `;
+    }).join("");
+
+    const pickTopicObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
+    const effectiveSlug = S.slugify(b.slug || b.title || "my-test");
+    const previewUrl = S.buildShareUrl(effectiveSlug || "my-test");
+
+    const curatedHtml = b.deliveryMode === "fixed" ? `
+      <section class="card" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <h2 class="card-title">Curated questions (${b.questions.length})</h2>
+            <p class="card-caption">Pick individual questions one-by-one below, or click "Generate from topics" to fill a batch and tweak any question</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" data-action="b-gen-batch">Generate ${b.count} from selected topics</button>
+            ${b.questions.length ? `<button type="button" class="btn" data-action="b-clear-qs">Clear list</button>` : ""}
+          </div>
+        </div>
+
+        <div class="builder-picker-bar">
+          <div class="field-group">
+            <label class="field-label" for="b-pick-topic">Topic</label>
+            <select id="b-pick-topic" class="select-input">
+              ${E.EXAM_TOPICS.map(t => `<option value="${t.id}" ${b.pickTopic === t.id ? "selected" : ""}>${S.escapeHtml(t.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="b-pick-sub">Question type</label>
+            <select id="b-pick-sub" class="select-input">
+              ${pickTopicObj.subtypes.map(st => `<option value="${st.id}" ${b.pickSubtype === st.id ? "selected" : ""}>${S.escapeHtml(st.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="b-pick-diff">Difficulty</label>
+            <select id="b-pick-diff" class="select-input">
+              ${["easy", "normal", "hard"].map(df => `<option value="${df}" ${b.pickDiff === df ? "selected" : ""}>${df[0].toUpperCase() + df.slice(1)}</option>`).join("")}
+            </select>
+          </div>
+          <button type="button" class="btn" style="height:36px;" data-action="b-add-single">+ Add question</button>
+        </div>
+
+        ${b.questions.length ? `
+          <div class="builder-q-list">
+            ${b.questions.map((q, idx) => `
+              <div class="builder-q-card">
+                <div class="builder-q-head">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="status-pill neutral">Q${idx + 1}</span>
+                    <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(q.title)}</span>
+                    <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-regen="${idx}">Regenerate</button>
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-down="${idx}" ${idx === b.questions.length - 1 ? "disabled" : ""}>↓</button>
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;color:var(--neg);" data-b-remove="${idx}">Remove</button>
+                  </div>
+                </div>
+                <div style="font-size:13.5px;color:var(--text-primary);">${S.formatMathHtml(q.prompt)}</div>
+                ${S.renderGiven(q.given)}
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--hairline);">
+                  <span class="stat-label">Answer key (private):</span>
+                  ${S.renderExpectedSolution(q)}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        ` : `
+          <div class="alert-box">No individual questions added yet. Add specific questions above, click <strong>Generate ${b.count} from selected topics</strong>, or publish directly and MatrixLab will generate ${b.count} verified questions from your selected topics automatically.</div>
+        `}
+      </section>
+    ` : "";
+
+    return `
+      <section class="card" style="display:flex;flex-direction:column;gap:18px;">
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <h2 class="card-title">Test details &amp; custom link</h2>
+            <p class="card-caption">Name the test and choose any custom URL slug you want to share</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label class="field-label" for="b-title">Test name</label>
+            <input id="b-title" type="text" class="text-input" maxlength="120" value="${S.escapeHtml(b.title)}" placeholder="e.g. Week 6 Determinants Quiz">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="b-slug">Custom URL slug</label>
+            <div style="display:flex;gap:6px;">
+              <div class="slug-input-wrap" style="flex:1;">
+                <span class="slug-prefix">/matrix/test/?s=</span>
+                <input id="b-slug" type="text" class="text-input mono" maxlength="64" value="${S.escapeHtml(b.slug)}" placeholder="week6-det">
+              </div>
+              <button type="button" class="btn" data-action="b-random-slug" title="Generate random slug">Random</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="b-desc">Instructions for students (optional)</label>
+          <input id="b-desc" type="text" class="text-input" maxlength="240" value="${S.escapeHtml(b.description)}" placeholder="e.g. No calculator. Enter exact fractions like -3/2.">
+        </div>
+
+        <div class="share-bar">
+          <span class="stat-label">Share link preview:</span>
+          <span class="share-url" id="b-link-preview">${S.escapeHtml(previewUrl)}</span>
+        </div>
+      </section>
+
+      <section class="card" style="display:flex;flex-direction:column;gap:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">Topics &amp; test rules</h2>
+            <p class="card-caption">Pick all topics (overall), filter by chapter, or open any dropdown for exact sub-types</p>
+          </div>
+          <button type="button" class="btn" data-action="b-select-all">${allSelected ? "All topics active" : "Select all (overall)"}</button>
+        </div>
+
+        <div class="topic-grid">${topicChips}</div>
+
+        <div class="exam-config-row">
+          <div class="config-group">
+            <span class="config-label">Question set</span>
+            <div class="segmented">
+              <button type="button" class="seg-btn ${b.deliveryMode === "fixed" ? "active" : ""}" data-b-mode="fixed">Same questions for everyone</button>
+              <button type="button" class="seg-btn ${b.deliveryMode === "topic" ? "active" : ""}" data-b-mode="topic">Unique random set per person</button>
+            </div>
+            <span class="config-hint">${b.deliveryMode === "fixed" ? "Everyone gets the exact curated list below (answer keys stay private on server)" : "Each student gets freshly generated questions matching your selected topics"}</span>
+          </div>
+
+          <div class="config-group">
+            <span class="config-label">Difficulty</span>
+            <div class="segmented">
+              ${["easy", "normal", "hard"].map(df => `<button type="button" class="seg-btn ${b.difficulty === df ? "active" : ""}" data-b-diff="${df}" style="text-transform:capitalize;">${df}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="config-group">
+            <span class="config-label">Question count</span>
+            <div class="segmented">
+              ${[3, 5, 8, 12].map(n => `<button type="button" class="seg-btn ${b.count === n ? "active" : ""}" data-b-count="${n}">${n}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="config-group">
+            <span class="config-label">Timer</span>
+            <div class="segmented">
+              ${[0, 10, 15, 30, 45].map(m => `<button type="button" class="seg-btn ${b.timerMin === m ? "active" : ""}" data-b-timer="${m}">${m === 0 ? "Off" : `${m}m`}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      ${curatedHtml}
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="btn" data-nav="tests">Cancel</button>
+        <button type="button" class="btn btn-primary btn-lg" data-action="b-publish" ${state.creating ? "disabled" : ""}>
+          ${state.creating ? "Publishing test..." : "Create & get shareable link"}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderTestDetailView() {
+    const t = state.activeTest;
+    if (!t) return "";
+    const shareUrl = S.buildShareUrl(t.slug);
+    const evals = state.submissions.map(sub => ({ sub, ev: evaluateSubmission(t, state.activeKeyQuestions, sub) }));
+    const totalSubs = evals.length;
+    const avgPct = totalSubs ? Math.round(evals.reduce((a, x) => a + x.ev.pct, 0) / totalSubs) : 0;
+    const bestPct = totalSubs ? Math.max(...evals.map(x => x.ev.pct)) : 0;
+    const qCount = t.mode === "fixed" ? (state.activeKeyQuestions || t.questions_public || []).length : ((t.settings && t.settings.count) || 0);
+
+    // Per-question accuracy breakdown for fixed tests
+    let qAccHtml = "";
+    if (t.mode === "fixed" && state.activeKeyQuestions && state.activeKeyQuestions.length && totalSubs > 0) {
+      qAccHtml = `
+        <section class="card">
+          <div class="card-header" style="margin-bottom:12px;">
+            <div>
+              <h2 class="card-title">Per-question accuracy</h2>
+              <p class="card-caption">How many participants solved each question accurately</p>
+            </div>
+          </div>
+          <div class="q-acc-grid">
+            ${state.activeKeyQuestions.map((q, qi) => {
+              const right = evals.filter(x => x.ev.grades[qi] && x.ev.grades[qi].correct).length;
+              const pct = Math.round((right / totalSubs) * 100);
+              return `
+                <div class="q-acc-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-weight:600;font-size:13px;">Q${qi + 1}</span>
+                    <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);">${right}/${totalSubs} (${pct}%)</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${S.formatMathHtml(q.title)}</div>
+                  <div class="q-acc-bar"><div class="q-acc-fill" style="width:${pct}%;"></div></div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </section>
+      `;
+    }
+
+    const subTableHtml = state.detailLoading
+      ? `<div class="alert-box">Loading submissions...</div>`
+      : (evals.length ? `
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Participant</th>
+                <th style="text-align:right;">Score</th>
+                <th style="text-align:right;">Accuracy</th>
+                <th style="text-align:right;">Time</th>
+                <th>Submitted</th>
+                <th style="text-align:right;"></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${evals.map(({ sub, ev }) => `
+                <tr class="admin-test-row" data-open-sub="${S.escapeHtml(sub.id)}" tabindex="0">
+                  <td style="font-weight:500;color:var(--text-primary);">${S.escapeHtml(sub.student_name)}</td>
+                  <td class="num">${ev.score} / ${ev.total}</td>
+                  <td class="num">
+                    <span class="status-pill ${ev.pct >= 80 ? "pos" : (ev.pct < 50 ? "neg" : "neutral")}">${ev.pct}%</span>
+                  </td>
+                  <td class="num">${S.formatDuration(sub.duration_sec)}</td>
+                  <td style="font-size:12.5px;color:var(--text-muted);">${S.escapeHtml(new Date(sub.submitted_at).toLocaleString())}</td>
+                  <td class="num" style="white-space:nowrap;">
+                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-open-sub="${S.escapeHtml(sub.id)}">Inspect →</button>
+                    <button type="button" class="btn" style="height:28px;padding:0 8px;font-size:12px;color:var(--neg);margin-left:4px;" data-del-sub="${S.escapeHtml(sub.id)}" title="Remove submission">×</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<div class="alert-box">No submissions yet. Copy and send the link above — as soon as someone finishes, their name and answers appear here.</div>`);
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <button type="button" class="btn" data-nav="tests">← All created tests</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" data-action="refresh-detail">Refresh</button>
+          <button type="button" class="btn" data-action="toggle-active">${t.is_active ? "Close test" : "Reopen test"}</button>
+          ${evals.length ? `<button type="button" class="btn" data-action="export-csv">Export CSV</button>` : ""}
+          <button type="button" class="btn" style="color:var(--neg);" data-action="delete-test">Delete test</button>
+        </div>
+      </div>
+
+      <section class="card" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title" style="font-size:18px;">${S.escapeHtml(t.title)}</h2>
+            ${t.description ? `<p class="card-caption" style="margin-top:4px;">${S.escapeHtml(t.description)}</p>` : ""}
+          </div>
+          <span class="status-pill ${t.is_active ? "pos" : "neutral"}"><span class="dot"></span>${t.is_active ? "Accepting submissions" : "Closed"}</span>
+        </div>
+
+        <div class="share-bar">
+          <span class="stat-label">Student link:</span>
+          <a class="share-url" href="${S.escapeHtml(shareUrl)}" target="_blank" rel="noopener">${S.escapeHtml(shareUrl)}</a>
+          <button type="button" class="btn btn-primary" data-copy-slug="${S.escapeHtml(t.slug)}">${state.copiedSlug === t.slug ? "Copied" : "Copy link"}</button>
+        </div>
+      </section>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <span class="stat-label">Participants</span>
+          <span class="stat-value accent">${totalSubs}</span>
+          <span class="stat-note">Completed attempts</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Average score</span>
+          <span class="stat-value">${totalSubs ? `${avgPct}%` : "—"}</span>
+          <span class="stat-note">Exact rational grading</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Highest score</span>
+          <span class="stat-value pos">${totalSubs ? `${bestPct}%` : "—"}</span>
+          <span class="stat-note">Top participant</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Questions</span>
+          <span class="stat-value">${qCount}</span>
+          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}</span>
+        </div>
+      </div>
+
+      ${qAccHtml}
+
+      <section class="card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">Participants (${totalSubs})</h2>
+            <p class="card-caption">Click any person to inspect every question they answered and see right vs. wrong</p>
+          </div>
+        </div>
+        ${subTableHtml}
+      </section>
+    `;
+  }
+
+  function renderSubmissionDetailView() {
+    const t = state.activeTest;
+    const sub = state.activeSubmission;
+    if (!t || !sub) return "";
+    const ev = evaluateSubmission(t, state.activeKeyQuestions, sub);
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <button type="button" class="btn" data-action="back-to-detail">← Back to ${S.escapeHtml(t.title)}</button>
+        <button type="button" class="btn" style="color:var(--neg);" data-del-sub="${S.escapeHtml(sub.id)}">Remove submission</button>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <span class="stat-label">Participant</span>
+          <span class="stat-value" style="font-size:18px;">${S.escapeHtml(sub.student_name)}</span>
+          <span class="stat-note">${S.escapeHtml(new Date(sub.submitted_at).toLocaleString())}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Score</span>
+          <span class="stat-value ${ev.pct >= 80 ? "pos" : (ev.pct < 50 ? "neg" : "accent")}">${ev.score} / ${ev.total}</span>
+          <span class="stat-note">${ev.pct}% exact accuracy</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Duration</span>
+          <span class="stat-value">${S.formatDuration(sub.duration_sec)}</span>
+          <span class="stat-note">${ev.total ? `~${Math.round((sub.duration_sec || 0) / ev.total)}s / question` : ""}</span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <h2 class="card-title">Question-by-question answers</h2>
+        ${ev.questions.map((q, i) => {
+          const g = ev.grades[i];
+          const ok = g && g.correct;
+          const userText = S.formatUserAnswerText(q, ev.answers[i]);
+          return `
+            <div class="review-item ${ok ? "is-correct" : "is-wrong"}">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
+                  <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
+                </div>
+                ${g && !ok ? `<span class="config-hint">${g.rightCount} of ${g.totalCount} cells right${g.note ? ` · ${S.formatMathHtml(g.note)}` : ""}</span>` : ""}
+              </div>
+              <p class="exam-q-prompt" style="font-size:14px;">${S.formatMathHtml(q.prompt)}</p>
+              ${S.renderGiven(q.given)}
+              <div class="grid-2">
+                <div>
+                  <div class="stat-label" style="margin-bottom:6px;">${S.escapeHtml(sub.student_name)}'s answer</div>
+                  <div class="mono-block">${S.formatMathHtml(userText)}</div>
+                </div>
+                <div>
+                  <div class="stat-label" style="margin-bottom:6px;">Exact solution</div>
+                  <div class="eq-flow">${S.renderExpectedSolution(q)}</div>
+                </div>
+              </div>
+              ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderAdminShell() {
+    const email = (state.session && state.session.user && state.session.user.email) || "Admin";
+    const titles = {
+      tests: ["Created tests", "Manage shareable linear algebra tests and inspect results"],
+      create: ["Create new test", "Pick individual questions or topics and choose a custom URL slug"],
+      detail: [state.activeTest ? state.activeTest.title : "Test results", "Live submissions & exact BigInt rational grading"],
+      submission: [state.activeSubmission ? state.activeSubmission.student_name : "Submission", "Question-by-question answer review"],
+    };
+    const [pageTitle, pageSub] = titles[state.view] || titles.tests;
+
+    let content = "";
+    if (state.view === "tests") content = renderTestsListView();
+    else if (state.view === "create") content = renderCreateTestView();
+    else if (state.view === "detail") content = renderTestDetailView();
+    else content = renderSubmissionDetailView();
+
+    return `
+      <div class="app-shell">
+        <aside class="sidebar" id="admin-sidebar">
+          <button type="button" class="brand" data-nav="tests">
+            <div class="brand-mark">[A]</div>
+            <div class="brand-text">
+              <div class="brand-name">MatrixLab Admin</div>
+              <div class="brand-sub">Private test console</div>
+            </div>
+          </button>
+
+          <div class="nav-section-label">Menu</div>
+          <nav class="nav-list">
+            <button type="button" class="nav-item ${state.view === "tests" || state.view === "detail" || state.view === "submission" ? "active" : ""}" data-nav="tests">
+              <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Created tests</span>
+              <span class="nav-section-meta">${state.tests.length}</span>
+            </button>
+            <button type="button" class="nav-item ${state.view === "create" ? "active" : ""}" data-nav="create">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Create new test</span>
+              <span class="nav-section-meta">New</span>
+            </button>
+          </nav>
+
+          ${state.tests.length ? `
+            <div class="nav-section-label">Your tests</div>
+            <div class="saved-section">
+              <div class="saved-list">
+                ${state.tests.slice(0, 12).map(t => `
+                  <div class="saved-row">
+                    <button type="button" class="saved-load-btn" data-open-test="${S.escapeHtml(t.id)}">
+                      <span class="saved-name">${S.escapeHtml(t.title)}</span>
+                      <span class="saved-meta">/${S.escapeHtml(t.slug)} · ${state.subCounts[t.id] || 0} done</span>
+                    </button>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="sidebar-footer">
+            <div class="admin-user-pill" title="${S.escapeHtml(email)}">${S.escapeHtml(email)}</div>
+            <button type="button" class="btn" style="width:100%;justify-content:center;" data-action="sign-out">Sign out</button>
+            <a href="../" class="sidebar-back-link">
+              <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+              <span>MatrixLab workbench</span>
+            </a>
+          </div>
+        </aside>
+
+        <div class="main-area">
+          <header class="topbar">
+            <div class="topbar-left">
+              <button type="button" class="btn btn-icon mobile-menu-btn" data-action="toggle-mobile-nav" aria-label="Toggle navigation">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+              <h1 class="page-title">${S.escapeHtml(pageTitle)}</h1>
+              <span class="page-subtitle">${S.escapeHtml(pageSub)}</span>
+            </div>
+            <div class="topbar-actions">
+              <button type="button" class="btn btn-icon theme-toggle-btn" data-action="toggle-theme" title="Toggle theme" aria-label="Toggle theme">
+                <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <main class="content-wrap">
+            ${state.error ? `<div class="alert-box err">${S.escapeHtml(state.error)}</div>` : ""}
+            ${state.notice ? `<div class="alert-box ok" id="admin-notice">${S.escapeHtml(state.notice)}</div>` : ""}
+            ${content}
+          </main>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    const root = document.getElementById("admin-root");
+    if (!root) return;
+    if (state.loading) {
+      root.innerHTML = `<div class="auth-shell"><main class="auth-main"><div class="auth-card"><div class="auth-sub">Checking session...</div></div></main></div>`;
+      return;
+    }
+    root.innerHTML = state.session ? renderAdminShell() : renderLoginView();
+  }
+
+  // --------------------------------------------------------------------------
+  // Events
+  // --------------------------------------------------------------------------
+  function attachEvents() {
+    const root = document.getElementById("admin-root");
+
+    root.addEventListener("submit", async e => {
+      if (e.target.id === "admin-login-form") {
+        e.preventDefault();
+        const email = document.getElementById("login-email").value.trim();
+        const pw = document.getElementById("login-password").value;
+        state.loginEmail = email;
+        state.loginBusy = true;
+        state.loginError = "";
+        render();
+        try {
+          state.session = await S.authSignIn(email, pw);
+          state.view = "tests";
+          await loadTests();
+        } catch (err) {
+          state.loginError = err.message || "Sign in failed.";
+        } finally {
+          state.loginBusy = false;
+          render();
+        }
+      } else if (e.target.id === "supabase-cfg-form") {
+        e.preventDefault();
+        const url = document.getElementById("cfg-url").value.trim();
+        const key = document.getElementById("cfg-key").value.trim();
+        S.saveLocalSupabaseConfig(url, key);
+        state.showSetupBox = false;
+        state.loginError = "";
+        render();
+      }
+    });
+
+    root.addEventListener("input", e => {
+      const el = e.target;
+      const b = state.builder;
+      if (el.id === "b-title") {
+        b.title = el.value;
+        if (!b.slugTouched) {
+          b.slug = S.slugify(b.title);
+          const slugEl = document.getElementById("b-slug");
+          if (slugEl) slugEl.value = b.slug;
+        }
+        const prev = document.getElementById("b-link-preview");
+        if (prev) prev.textContent = S.buildShareUrl(S.slugify(b.slug || b.title || "my-test") || "my-test");
+      } else if (el.id === "b-slug") {
+        b.slugTouched = true;
+        b.slug = el.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+        if (el.value !== b.slug) el.value = b.slug;
+        const prev = document.getElementById("b-link-preview");
+        if (prev) prev.textContent = S.buildShareUrl(b.slug || "my-test");
+      } else if (el.id === "b-desc") {
+        b.description = el.value;
+      }
+    });
+
+    root.addEventListener("change", e => {
+      const el = e.target;
+      const b = state.builder;
+      if (el.id === "b-pick-topic") {
+        b.pickTopic = el.value;
+        const tObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
+        b.pickSubtype = tObj.subtypes[0].id;
+        render();
+      } else if (el.id === "b-pick-sub") {
+        b.pickSubtype = el.value;
+      } else if (el.id === "b-pick-diff") {
+        b.pickDiff = el.value;
+      }
+    });
+
+    root.addEventListener("click", async e => {
+      const t = e.target.closest("button, [data-open-test], [data-open-sub]");
+      if (state.builder.openTopicMenu && !e.target.closest(".topic-card-wrap")) {
+        state.builder.openTopicMenu = null;
+        render();
+        if (!t) return;
+      }
+      if (!t) return;
+
+      if (t.dataset.action === "toggle-theme") {
+        S.toggleThemeSeamless();
+        return;
+      }
+      if (t.dataset.action === "toggle-setup") {
+        state.showSetupBox = !state.showSetupBox;
+        render();
+        return;
+      }
+      if (t.dataset.action === "toggle-mobile-nav") {
+        const sb = document.getElementById("admin-sidebar");
+        if (sb) sb.classList.toggle("open");
+        return;
+      }
+      if (t.dataset.action === "sign-out") {
+        await S.authSignOut();
+        state.session = null;
+        state.tests = [];
+        state.activeTest = null;
+        state.activeSubmission = null;
+        render();
+        return;
+      }
+      if (t.dataset.copySlug) {
+        e.stopPropagation();
+        copyLink(t.dataset.copySlug);
+        return;
+      }
+      if (t.dataset.delSub) {
+        e.stopPropagation();
+        await deleteSubmission(t.dataset.delSub);
+        return;
+      }
+      if (t.dataset.nav) {
+        state.view = t.dataset.nav;
+        state.error = "";
+        const sb = document.getElementById("admin-sidebar");
+        if (sb) sb.classList.remove("open");
+        render();
+        return;
+      }
+      if (t.dataset.openTest) {
+        const sb = document.getElementById("admin-sidebar");
+        if (sb) sb.classList.remove("open");
+        await openTestDetail(t.dataset.openTest);
+        return;
+      }
+      if (t.dataset.openSub) {
+        const sub = state.submissions.find(s => s.id === t.dataset.openSub);
+        if (sub) {
+          state.activeSubmission = sub;
+          state.view = "submission";
+          render();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        return;
+      }
+
+      const act = t.dataset.action;
+      if (act === "refresh-tests") return loadTests();
+      if (act === "refresh-detail" && state.activeTest) return openTestDetail(state.activeTest.id);
+      if (act === "toggle-active" && state.activeTest) return toggleTestActive(state.activeTest);
+      if (act === "delete-test" && state.activeTest) return deleteTest(state.activeTest);
+      if (act === "export-csv") return exportCsv();
+      if (act === "back-to-detail") {
+        state.activeSubmission = null;
+        state.view = "detail";
+        render();
+        return;
+      }
+
+      // Builder controls
+      const b = state.builder;
+      if (act === "b-random-slug") {
+        b.slug = S.randomSlug();
+        b.slugTouched = true;
+        render();
+        return;
+      }
+      if (act === "b-select-all") {
+        b.topics = E.EXAM_TOPICS.map(x => x.id);
+        b.subtypes = Object.fromEntries(E.EXAM_TOPICS.map(x => [x.id, x.subtypes.map(s => s.id)]));
+        b.openTopicMenu = null;
+        render();
+        return;
+      }
+      if (act === "b-add-single") {
+        const qs = E.generateExam({
+          topics: [b.pickTopic],
+          subtypes: { [b.pickTopic]: [b.pickSubtype] },
+          count: 1,
+          difficulty: b.pickDiff,
+        });
+        if (qs[0]) b.questions.push(qs[0]);
+        render();
+        return;
+      }
+      if (act === "b-gen-batch") {
+        b.questions = E.generateExam({
+          topics: b.topics,
+          subtypes: b.subtypes,
+          count: b.count,
+          difficulty: b.difficulty,
+        });
+        render();
+        return;
+      }
+      if (act === "b-clear-qs") {
+        b.questions = [];
+        render();
+        return;
+      }
+      if (act === "b-publish") {
+        await publishTest();
+        return;
+      }
+
+      if (t.dataset.bMenu) {
+        b.openTopicMenu = b.openTopicMenu === t.dataset.bMenu ? null : t.dataset.bMenu;
+        render();
+      } else if (t.dataset.bTopic) {
+        const tid = t.dataset.bTopic;
+        const meta = E.EXAM_TOPICS.find(x => x.id === tid);
+        if (b.topics.includes(tid)) {
+          if (b.topics.length > 1) b.topics = b.topics.filter(x => x !== tid);
+        } else {
+          b.topics = [...b.topics, tid];
+          if (meta && (!b.subtypes[tid] || !b.subtypes[tid].length)) b.subtypes[tid] = meta.subtypes.map(s => s.id);
+        }
+        render();
+      } else if (t.dataset.bSubAll) {
+        const tid = t.dataset.bSubAll;
+        const meta = E.EXAM_TOPICS.find(x => x.id === tid);
+        if (meta) {
+          if (!b.topics.includes(tid)) b.topics = [...b.topics, tid];
+          b.subtypes[tid] = meta.subtypes.map(s => s.id);
+        }
+        render();
+      } else if (t.dataset.bSub) {
+        const [tid, sid] = t.dataset.bSub.split(":");
+        const meta = E.EXAM_TOPICS.find(x => x.id === tid);
+        if (meta) {
+          if (!b.topics.includes(tid)) {
+            b.topics = [...b.topics, tid];
+            b.subtypes[tid] = [sid];
+          } else {
+            const cur = b.subtypes[tid] || meta.subtypes.map(s => s.id);
+            if (cur.includes(sid)) {
+              const next = cur.filter(x => x !== sid);
+              if (next.length > 0) b.subtypes[tid] = next;
+              else if (b.topics.length > 1) {
+                b.topics = b.topics.filter(x => x !== tid);
+                b.subtypes[tid] = meta.subtypes.map(s => s.id);
+              }
+            } else {
+              b.subtypes[tid] = [...cur, sid];
+            }
+          }
+        }
+        render();
+      } else if (t.dataset.bMode) {
+        b.deliveryMode = t.dataset.bMode;
+        render();
+      } else if (t.dataset.bDiff) {
+        b.difficulty = t.dataset.bDiff;
+        render();
+      } else if (t.dataset.bCount) {
+        b.count = Number(t.dataset.bCount);
+        render();
+      } else if (t.dataset.bTimer !== undefined) {
+        b.timerMin = Number(t.dataset.bTimer);
+        render();
+      } else if (t.dataset.bRegen !== undefined) {
+        const i = Number(t.dataset.bRegen);
+        const cur = b.questions[i];
+        if (cur) {
+          const next = E.generateExam({
+            topics: [cur.topic],
+            subtypes: { [cur.topic]: [cur.genId] },
+            count: 1,
+            difficulty: cur.difficulty,
+          });
+          if (next[0]) b.questions[i] = next[0];
+          render();
+        }
+      } else if (t.dataset.bRemove !== undefined) {
+        b.questions.splice(Number(t.dataset.bRemove), 1);
+        render();
+      } else if (t.dataset.bUp !== undefined) {
+        const i = Number(t.dataset.bUp);
+        if (i > 0) [b.questions[i - 1], b.questions[i]] = [b.questions[i], b.questions[i - 1]];
+        render();
+      } else if (t.dataset.bDown !== undefined) {
+        const i = Number(t.dataset.bDown);
+        if (i < b.questions.length - 1) [b.questions[i], b.questions[i + 1]] = [b.questions[i + 1], b.questions[i]];
+        render();
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    attachEvents();
+    render();
+    try {
+      state.session = await S.ensureValidSession();
+    } catch (_) {
+      state.session = null;
+    }
+    state.loading = false;
+    if (state.session) await loadTests();
+    else render();
+  });
+})();

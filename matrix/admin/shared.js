@@ -1,0 +1,489 @@
+/* ============================================================================
+ * MatrixLab Admin & Test Portal — Shared Supabase REST Client & Math UI Helpers
+ * Zero external CDN dependencies (works cleanly in Mainland China without VPN)
+ * ============================================================================ */
+(() => {
+  "use strict";
+
+  const E = window.MatrixEngine;
+  const { Frac } = E;
+  const SESSION_KEY = "matrixlab-admin-session-v1";
+  const LOCAL_CFG_KEY = "matrixlab-supabase-cfg-v1";
+
+  // --------------------------------------------------------------------------
+  // Supabase Configuration & Native Fetch Client
+  // --------------------------------------------------------------------------
+  function getSupabaseConfig() {
+    const fileCfg = window.MATRIX_ADMIN_CONFIG || {};
+    let localCfg = {};
+    try {
+      const raw = localStorage.getItem(LOCAL_CFG_KEY);
+      if (raw) localCfg = JSON.parse(raw) || {};
+    } catch (_) {}
+    const url = String(fileCfg.supabaseUrl || localCfg.supabaseUrl || "").trim().replace(/\/+$/, "");
+    const anonKey = String(fileCfg.supabaseAnonKey || localCfg.supabaseAnonKey || "").trim();
+    const fromFile = Boolean(fileCfg.supabaseUrl && fileCfg.supabaseAnonKey);
+    return { url, anonKey, configured: Boolean(url && anonKey), fromFile };
+  }
+
+  function saveLocalSupabaseConfig(url, anonKey) {
+    try {
+      localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify({
+        supabaseUrl: String(url || "").trim().replace(/\/+$/, ""),
+        supabaseAnonKey: String(anonKey || "").trim(),
+      }));
+    } catch (_) {}
+  }
+
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveSession(sess) {
+    try {
+      if (!sess) localStorage.removeItem(SESSION_KEY);
+      else localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+    } catch (_) {}
+  }
+
+  async function authSignIn(email, password) {
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured) throw new Error("Supabase URL and anon key are not configured yet.");
+    const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: {
+        apikey: cfg.anonKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email: String(email).trim(), password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error_description || data.msg || data.message || "Invalid email or password.");
+    }
+    const session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + ((data.expires_in || 3600) - 60) * 1000,
+      user: data.user,
+    };
+    saveSession(session);
+    return session;
+  }
+
+  async function authRefresh(session) {
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured || !session || !session.refresh_token) return null;
+    const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: {
+        apikey: cfg.anonKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ refresh_token: session.refresh_token }),
+    });
+    if (!res.ok) {
+      saveSession(null);
+      return null;
+    }
+    const data = await res.json().catch(() => ({}));
+    const next = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || session.refresh_token,
+      expires_at: Date.now() + ((data.expires_in || 3600) - 60) * 1000,
+      user: data.user || session.user,
+    };
+    saveSession(next);
+    return next;
+  }
+
+  async function ensureValidSession() {
+    const sess = loadSession();
+    if (!sess || !sess.access_token) return null;
+    if (sess.expires_at && Date.now() > sess.expires_at) {
+      return await authRefresh(sess);
+    }
+    return sess;
+  }
+
+  async function authSignOut() {
+    const cfg = getSupabaseConfig();
+    const sess = loadSession();
+    saveSession(null);
+    if (cfg.configured && sess && sess.access_token) {
+      try {
+        await fetch(`${cfg.url}/auth/v1/logout`, {
+          method: "POST",
+          headers: {
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${sess.access_token}`,
+          },
+        });
+      } catch (_) {}
+    }
+  }
+
+  async function sbRest(path, opts = {}) {
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured) throw new Error("Supabase is not configured.");
+    const { method = "GET", body = null, auth = false, prefer = null } = opts;
+    let token = cfg.anonKey;
+    if (auth) {
+      const sess = await ensureValidSession();
+      if (!sess) throw new Error("Session expired. Please sign in again.");
+      token = sess.access_token;
+    }
+    const headers = {
+      apikey: cfg.anonKey,
+      Authorization: `Bearer ${token}`,
+    };
+    if (body !== null) headers["Content-Type"] = "application/json";
+    if (prefer) headers["Prefer"] = prefer;
+
+    const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+      method,
+      headers,
+      body: body !== null ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let parsed = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch (_) { parsed = text; }
+
+    if (!res.ok) {
+      if (res.status === 401 && auth) {
+        const refreshed = await authRefresh(loadSession());
+        if (refreshed) return sbRest(path, opts);
+        saveSession(null);
+      }
+      const msg = (parsed && (parsed.message || parsed.hint || parsed.details || parsed.error)) || `Request failed (${res.status})`;
+      const err = new Error(msg);
+      err.status = res.status;
+      err.code = parsed && parsed.code;
+      throw err;
+    }
+    return parsed;
+  }
+
+  // --------------------------------------------------------------------------
+  // Exact BigInt Frac Serialization + Public/Private Question Splitting
+  // --------------------------------------------------------------------------
+  function serializeVal(val) {
+    if (val instanceof Frac) return { __frac: val.toStr() };
+    if (typeof val === "bigint") return val.toString();
+    if (Array.isArray(val)) return val.map(serializeVal);
+    if (val && typeof val === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(val)) out[k] = serializeVal(v);
+      return out;
+    }
+    return val;
+  }
+
+  function hydrateVal(val) {
+    if (Array.isArray(val)) return val.map(hydrateVal);
+    if (val && typeof val === "object") {
+      if (typeof val.__frac === "string") return Frac.parse(val.__frac);
+      const out = {};
+      for (const [k, v] of Object.entries(val)) out[k] = hydrateVal(v);
+      return out;
+    }
+    return val;
+  }
+
+  // Strip expected solutions & derivations so students NEVER receive answer keys in Network tab
+  function stripQuestionForStudent(q) {
+    const pub = {
+      id: q.id,
+      genId: q.genId,
+      topic: q.topic,
+      section: q.section,
+      difficulty: q.difficulty,
+      title: q.title,
+      prompt: q.prompt,
+      given: serializeVal(q.given || []),
+      answerType: q.answerType,
+      answerLabel: q.answerLabel || null,
+      answerLabels: q.answerLabels || null,
+    };
+    if (q.answerType === "vector") {
+      pub.answerLen = q.expected.length;
+    } else if (q.answerType === "matrix") {
+      pub.answerRows = q.expected.length;
+      pub.answerCols = q.expected[0].length;
+    } else if (q.answerType === "multi_matrix") {
+      pub.matrixShapes = q.expectedMatrices.map(sp => ({
+        label: sp.label,
+        rows: sp.data.length,
+        cols: sp.data[0].length,
+      }));
+    }
+    return pub;
+  }
+
+  function emptyAnswerFor(q) {
+    if (q.answerType === "scalar") return [[""]];
+    if (q.answerType === "pair") return [["", ""]];
+    if (q.answerType === "vector") {
+      const len = q.answerLen || (q.expected ? q.expected.length : 3);
+      return [Array(len).fill("")];
+    }
+    if (q.answerType === "multi_matrix") {
+      const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ rows: sp.data.length, cols: sp.data[0].length }));
+      return shapes.map(sp => Array.from({ length: sp.rows }, () => Array(sp.cols).fill("")));
+    }
+    const m = q.answerRows || (q.expected ? q.expected.length : 2);
+    const n = q.answerCols || (q.expected ? q.expected[0].length : 2);
+    return Array.from({ length: m }, () => Array(n).fill(""));
+  }
+
+  function hasAnyInput(raw) {
+    if (!Array.isArray(raw)) return String(raw || "").trim() !== "";
+    return raw.some(item => hasAnyInput(item));
+  }
+
+  // --------------------------------------------------------------------------
+  // Math HTML Formatting & Bracketed Matrix Rendering (Identical to MatrixLab)
+  // --------------------------------------------------------------------------
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function formatMathHtml(s) {
+    let out = escapeHtml(s);
+    out = out.replace(/_\{([^{}]+)\}/g, "<sub>$1</sub>");
+    out = out.replace(/\^\{([^{}]+)\}/g, "<sup>$1</sup>");
+    out = out.replace(/\^\(([^()]+)\)/g, "<sup>$1</sup>");
+    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
+    out = out.replace(/(?<![A-Za-z0-9_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnrsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
+    return out;
+  }
+
+  function plainMathLabel(s) {
+    return String(s ?? "").replace(/_\{([^{}]+)\}/g, " $1").replace(/\^\{([^{}]+)\}/g, "^$1");
+  }
+
+  function fmt(f, decimal = false) {
+    if (f instanceof Frac) return f.toStr(decimal);
+    if (f && typeof f === "object" && typeof f.__frac === "string") return Frac.parse(f.__frac).toStr(decimal);
+    return String(f ?? "");
+  }
+
+  function renderMatrix(M, opts = {}) {
+    if (!Array.isArray(M) || !M.length) return "";
+    const m = M.length, n = M[0].length;
+    const { label = "", decimal = false } = opts;
+    const cells = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < n; j++) {
+        const val = M[i][j] instanceof Frac ? M[i][j] : Frac.parse(M[i][j] && M[i][j].__frac ? M[i][j].__frac : M[i][j]);
+        const cls = ["mat-cell"];
+        if (val.isZero()) cls.push("zero");
+        cells.push(`<span class="${cls.join(" ")}">${escapeHtml(val.toStr(decimal))}</span>`);
+      }
+    }
+    const lblHtml = label ? `<span class="mat-label">${formatMathHtml(label)} =</span>` : "";
+    return `<div class="mat-wrap">${lblHtml}<div class="mat-frame" style="grid-template-columns: repeat(${n}, auto);">${cells.join("")}</div></div>`;
+  }
+
+  function renderVector(v, label = "", decimal = false) {
+    if (!Array.isArray(v)) return "";
+    return renderMatrix(v.map(x => [x]), { label, decimal });
+  }
+
+  function renderGiven(given, decimal = false) {
+    if (!given || !given.length) return "";
+    return `<div class="eq-flow">${given.map(g =>
+      g.type === "vector" ? renderVector(g.data, g.label, decimal) : renderMatrix(g.data, { label: g.label, decimal })
+    ).join("")}</div>`;
+  }
+
+  function renderExpectedSolution(q, decimal = false) {
+    if (q.answerType === "scalar") {
+      return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected, decimal))}</div>`;
+    }
+    if (q.answerType === "pair") {
+      return `<div class="mono-block">${formatMathHtml(q.answerLabels[0])} = ${escapeHtml(fmt(q.expected[0], decimal))}  ·  ${formatMathHtml(q.answerLabels[1])} = ${escapeHtml(fmt(q.expected[1], decimal))}</div>`;
+    }
+    if (q.answerType === "vector") {
+      return renderVector(q.expected, q.answerLabel || "x", decimal);
+    }
+    if (q.answerType === "multi_matrix") {
+      return (q.expectedMatrices || []).map(sp => renderMatrix(sp.data, { label: sp.label, decimal })).join("");
+    }
+    return renderMatrix(q.expected, { label: q.answerLabel || "Answer", decimal });
+  }
+
+  function renderAnswerInputs(q, raw, readonly = false, grade = null) {
+    const ro = readonly ? "readonly" : "";
+    if (q.answerType === "multi_matrix") {
+      const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ label: sp.label, rows: sp.data.length, cols: sp.data[0].length }));
+      const blocks = shapes.map((sp, k) => {
+        const cells = [];
+        for (let i = 0; i < sp.rows; i++) {
+          for (let j = 0; j < sp.cols; j++) {
+            const val = (raw && raw[k] && raw[k][i] && raw[k][i][j]) || "";
+            const cls = grade && grade.cellStates ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            cells.push(`<input type="text" class="${cls}" style="width:48px;" data-test-mcell="${k}:${i}:${j}" value="${escapeHtml(val)}" aria-label="${escapeHtml(plainMathLabel(sp.label))} row ${i + 1} col ${j + 1}" ${ro}>`);
+          }
+        }
+        return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${sp.cols}, 48px);">${cells.join("")}</div></div>`;
+      });
+      return `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    }
+    if (q.answerType === "scalar") {
+      const val = (raw && raw[0] && raw[0][0]) || "";
+      const cls = grade && grade.cellStates ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+      return `
+        <div class="mat-wrap">
+          <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
+          <input type="text" class="${cls}" style="width:112px;" data-test-cell="0:0" value="${escapeHtml(val)}" placeholder="e.g. 3/2" ${ro}>
+        </div>
+      `;
+    }
+    if (q.answerType === "pair") {
+      const arr = (raw && raw[0]) || ["", ""];
+      return `
+        <div class="eq-flow">
+          ${[0, 1].map(idx => {
+            const cls = grade && grade.cellStates ? (grade.cellStates[0][idx] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            return `
+              <div class="mat-wrap">
+                <span class="mat-label">${formatMathHtml(q.answerLabels[idx])} =</span>
+                <input type="text" class="${cls}" style="width:76px;" data-test-cell="0:${idx}" value="${escapeHtml(arr[idx] || "")}" ${ro}>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+    if (q.answerType === "vector") {
+      const len = q.answerLen || (q.expected ? q.expected.length : 3);
+      const arr = (raw && raw[0]) || Array(len).fill("");
+      const cells = [];
+      for (let i = 0; i < len; i++) {
+        const cls = grade && grade.cellStates ? (grade.cellStates[0][i] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        cells.push(`<input type="text" class="${cls}" data-test-cell="0:${i}" value="${escapeHtml(arr[i] || "")}" aria-label="Entry ${i + 1}" ${ro}>`);
+      }
+      return `
+        <div class="mat-wrap">
+          <span class="mat-label">${formatMathHtml(q.answerLabel || "x")} =</span>
+          <div class="mat-frame" style="grid-template-columns: 60px;">${cells.join("")}</div>
+        </div>
+      `;
+    }
+    const m = q.answerRows || (q.expected ? q.expected.length : 2);
+    const n = q.answerCols || (q.expected ? q.expected[0].length : 2);
+    const cells = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < n; j++) {
+        const val = (raw && raw[i] && raw[i][j]) || "";
+        const cls = grade && grade.cellStates ? (grade.cellStates[i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        cells.push(`<input type="text" class="${cls}" data-test-cell="${i}:${j}" value="${escapeHtml(val)}" aria-label="Row ${i + 1} col ${j + 1}" ${ro}>`);
+      }
+    }
+    return `
+      <div class="mat-wrap">
+        <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
+        <div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div>
+      </div>
+    `;
+  }
+
+  function formatUserAnswerText(q, raw) {
+    if (!hasAnyInput(raw)) return "No answer entered";
+    if (q.answerType === "scalar") return String(raw[0][0] || "—");
+    if (q.answerType === "pair") {
+      const labels = q.answerLabels || ["a", "b"];
+      return `${labels[0]} = ${raw[0][0] || "—"}, ${labels[1]} = ${raw[0][1] || "—"}`;
+    }
+    if (q.answerType === "vector") return `[ ${(raw[0] || []).map(v => v || "—").join(", ")} ]ᵀ`;
+    if (q.answerType === "multi_matrix") {
+      const shapes = q.expectedMatrices || q.matrixShapes || [];
+      return shapes.map((sp, k) =>
+        `${sp.label} =\n` + ((raw[k] || []).map(r => `  [ ${r.map(v => v || "—").join("  ")} ]`).join("\n"))
+      ).join("\n");
+    }
+    return (raw || []).map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
+  }
+
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function slugify(str) {
+    return String(str || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48);
+  }
+
+  function randomSlug() {
+    const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+    let out = "quiz-";
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function buildShareUrl(slug) {
+    const origin = window.location.origin === "null" ? "https://olzhas.app" : window.location.origin;
+    const base = window.location.pathname.includes("/matrix/")
+      ? window.location.pathname.split("/matrix/")[0] + "/matrix/test/"
+      : "/matrix/test/";
+    return `${origin}${base}?s=${encodeURIComponent(slug)}`;
+  }
+
+  function toggleThemeSeamless() {
+    const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    const next = cur === "dark" ? "light" : "dark";
+    const apply = () => {
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("matrixlab-theme", next); } catch (_) {}
+    };
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof document.startViewTransition === "function" && !reduceMotion) {
+      document.startViewTransition(apply);
+    } else {
+      apply();
+    }
+  }
+
+  window.MatrixAdminShared = {
+    getSupabaseConfig,
+    saveLocalSupabaseConfig,
+    loadSession,
+    saveSession,
+    ensureValidSession,
+    authSignIn,
+    authSignOut,
+    sbRest,
+    serializeVal,
+    hydrateVal,
+    stripQuestionForStudent,
+    emptyAnswerFor,
+    hasAnyInput,
+    escapeHtml,
+    formatMathHtml,
+    plainMathLabel,
+    fmt,
+    renderMatrix,
+    renderVector,
+    renderGiven,
+    renderExpectedSolution,
+    renderAnswerInputs,
+    formatUserAnswerText,
+    formatDuration,
+    slugify,
+    randomSlug,
+    buildShareUrl,
+    toggleThemeSeamless,
+  };
+})();

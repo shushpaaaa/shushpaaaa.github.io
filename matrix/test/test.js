@@ -1,0 +1,457 @@
+/* ============================================================================
+ * MatrixLab Student Test Portal (/matrix/test/?s=<slug>)
+ * Enter name -> complete questions -> submit directly to admin's Supabase DB
+ * ============================================================================ */
+(() => {
+  "use strict";
+
+  const E = window.MatrixEngine;
+  const S = window.MatrixAdminShared;
+
+  const state = {
+    phase: "loading", // "loading" | "error" | "name" | "active" | "submitting" | "done"
+    errorMsg: "",
+    slug: "",
+    test: null,
+    studentName: "",
+    questions: [],
+    answers: [],
+    current: 0,
+    startTime: 0,
+    elapsedSec: 0,
+    confirmSubmit: false,
+    submitError: "",
+  };
+
+  let timerId = null;
+
+  function getSlugFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = (params.get("s") || params.get("slug") || "").trim().toLowerCase();
+    if (fromQuery) return fromQuery;
+    const fromHash = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
+    return fromHash;
+  }
+
+  function stopTimer() {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  function startTimer() {
+    stopTimer();
+    const timerMin = Number((state.test && state.test.settings && state.test.settings.timerMin) || 0);
+    timerId = window.setInterval(() => {
+      if (state.phase !== "active") { stopTimer(); return; }
+      state.elapsedSec = Math.floor((Date.now() - state.startTime) / 1000);
+      const el = document.getElementById("student-timer-val");
+      if (timerMin > 0) {
+        const rem = timerMin * 60 - state.elapsedSec;
+        if (el) {
+          el.textContent = S.formatDuration(rem);
+          el.classList.toggle("warn", rem <= 60);
+        }
+        if (rem <= 0) {
+          submitAttempt(true);
+        }
+      } else if (el) {
+        el.textContent = S.formatDuration(state.elapsedSec);
+      }
+    }, 500);
+  }
+
+  async function loadTest() {
+    state.slug = getSlugFromUrl();
+    if (!state.slug) {
+      state.phase = "error";
+      state.errorMsg = "No test link specified. Open the full link shared by your instructor.";
+      render();
+      return;
+    }
+    const cfg = S.getSupabaseConfig();
+    if (!cfg.configured) {
+      state.phase = "error";
+      state.errorMsg = "This test portal is not connected to its database yet. Ask the administrator to finish configuring Supabase in /matrix/admin/config.js.";
+      render();
+      return;
+    }
+    try {
+      const rows = await S.sbRest(
+        `matrix_tests?slug=eq.${encodeURIComponent(state.slug)}&is_active=eq.true&select=id,slug,title,description,mode,settings,questions_public,is_active`,
+        { auth: false }
+      );
+      if (!Array.isArray(rows) || !rows.length) {
+        state.phase = "error";
+        state.errorMsg = `Test "${state.slug}" was not found or has been closed for submissions.`;
+        render();
+        return;
+      }
+      state.test = rows[0];
+      document.title = `${state.test.title} — MatrixLab Test`;
+      state.phase = "name";
+      render();
+    } catch (err) {
+      state.phase = "error";
+      state.errorMsg = err.message || "Could not load this test.";
+      render();
+    }
+  }
+
+  function beginTest(name) {
+    const t = state.test;
+    state.studentName = name.trim();
+    if (!state.studentName) return;
+
+    if (t.mode === "fixed" && Array.isArray(t.questions_public) && t.questions_public.length) {
+      state.questions = S.hydrateVal(t.questions_public);
+    } else {
+      const cfg = t.settings || {};
+      state.questions = E.generateExam({
+        topics: Array.isArray(cfg.topics) && cfg.topics.length ? cfg.topics : E.EXAM_TOPICS.map(x => x.id),
+        subtypes: cfg.subtypes || undefined,
+        count: Number(cfg.count) || 5,
+        difficulty: cfg.difficulty || "normal",
+      });
+    }
+
+    state.answers = state.questions.map(S.emptyAnswerFor);
+    state.current = 0;
+    state.startTime = Date.now();
+    state.elapsedSec = 0;
+    state.confirmSubmit = false;
+    state.submitError = "";
+    state.phase = "active";
+    startTimer();
+    render();
+    const first = document.querySelector("input[data-test-cell], input[data-test-mcell]");
+    if (first) first.focus();
+  }
+
+  async function submitAttempt(force = false) {
+    const unanswered = state.answers.filter(a => !S.hasAnyInput(a)).length;
+    if (!force && unanswered > 0 && !state.confirmSubmit) {
+      state.confirmSubmit = true;
+      render();
+      return;
+    }
+
+    stopTimer();
+    state.elapsedSec = Math.floor((Date.now() - state.startTime) / 1000);
+    state.phase = "submitting";
+    state.submitError = "";
+    render();
+
+    try {
+      const t = state.test;
+      const payload = {
+        test_id: t.id,
+        student_name: state.studentName,
+        answers: state.answers,
+        total: state.questions.length,
+        duration_sec: state.elapsedSec,
+      };
+
+      // For topic-random tests, include the generated questions & exact grades so Admin can inspect each question
+      if (t.mode === "topic") {
+        const grades = state.questions.map((q, i) => E.gradeExamAnswer(q, state.answers[i]));
+        payload.questions_snapshot = S.serializeVal(state.questions);
+        payload.grades_snapshot = S.serializeVal(grades);
+        payload.score = grades.filter(g => g && g.correct).length;
+      }
+
+      await S.sbRest("matrix_submissions", {
+        method: "POST",
+        auth: false,
+        prefer: "return=minimal",
+        body: payload,
+      });
+
+      state.phase = "done";
+      render();
+    } catch (err) {
+      state.phase = "active";
+      state.confirmSubmit = false;
+      state.submitError = err.message || "Submission failed. Please check your connection and try again.";
+      startTimer();
+      render();
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Render
+  // --------------------------------------------------------------------------
+  function renderTopbar() {
+    const title = state.test ? state.test.title : "MatrixLab Test";
+    const timerMin = Number((state.test && state.test.settings && state.test.settings.timerMin) || 0);
+    let centerHtml = "";
+    if (state.phase === "active") {
+      const timeStr = timerMin > 0 ? S.formatDuration(timerMin * 60 - state.elapsedSec) : S.formatDuration(state.elapsedSec);
+      const isWarn = timerMin > 0 && (timerMin * 60 - state.elapsedSec) <= 60;
+      centerHtml = `
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="stat-label" style="font-family:var(--font-mono);">Question ${state.current + 1} / ${state.questions.length}</span>
+          <span class="exam-timer ${isWarn ? "warn" : ""}" id="student-timer-val">${timeStr}</span>
+        </div>
+      `;
+    }
+    return `
+      <header class="exam-topbar">
+        <div class="exam-brand">
+          <div class="brand-mark">[A]</div>
+          <span class="page-title">${S.escapeHtml(title)}</span>
+        </div>
+        ${centerHtml}
+        <div class="topbar-actions">
+          ${state.studentName && state.phase === "active" ? `<span class="status-pill neutral">${S.escapeHtml(state.studentName)}</span>` : ""}
+          <button type="button" class="btn btn-icon theme-toggle-btn" data-action="toggle-theme" aria-label="Toggle theme">
+            <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderBody() {
+    if (state.phase === "loading") {
+      return `<main class="auth-main"><div class="auth-card"><div class="auth-sub">Loading test...</div></div></main>`;
+    }
+    if (state.phase === "error") {
+      return `
+        <main class="auth-main">
+          <div class="auth-card">
+            <h2 class="auth-title">Test unavailable</h2>
+            <p class="auth-sub">${S.escapeHtml(state.errorMsg)}</p>
+          </div>
+        </main>
+      `;
+    }
+    if (state.phase === "name") {
+      const t = state.test;
+      const qCount = t.mode === "fixed" ? (t.questions_public || []).length : ((t.settings && t.settings.count) || 5);
+      const timerMin = Number((t.settings && t.settings.timerMin) || 0);
+      const diff = (t.settings && t.settings.difficulty) || "normal";
+      return `
+        <main class="auth-main">
+          <div class="auth-card" style="max-width:480px;">
+            <div>
+              <h1 class="auth-title">${S.escapeHtml(t.title)}</h1>
+              ${t.description ? `<p class="auth-sub">${S.escapeHtml(t.description)}</p>` : ""}
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="status-pill neutral">${qCount} question${qCount === 1 ? "" : "s"}</span>
+              <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(diff)}</span>
+              <span class="status-pill neutral">${timerMin > 0 ? `${timerMin} min limit` : "Untimed"}</span>
+            </div>
+
+            <form id="student-name-form" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="field-group">
+                <label class="field-label" for="student-name-input">Enter your name</label>
+                <input id="student-name-input" type="text" class="text-input" maxlength="80" required autofocus placeholder="Full name" value="${S.escapeHtml(state.studentName)}">
+              </div>
+              <button type="submit" class="btn btn-primary" style="height:40px;justify-content:center;">Start test</button>
+              <span class="config-hint">Enter exact integers or fractions such as <code>1/3</code> or <code>-2/5</code>. Use <code>Tab</code> and arrow keys across matrix cells.</span>
+            </form>
+          </div>
+        </main>
+      `;
+    }
+
+    if (state.phase === "submitting") {
+      return `<main class="auth-main"><div class="auth-card"><h2 class="auth-title">Submitting answers...</h2><p class="auth-sub">Saving your response securely.</p></div></main>`;
+    }
+
+    if (state.phase === "done") {
+      const answeredCount = state.answers.filter(S.hasAnyInput).length;
+      return `
+        <main class="auth-main">
+          <div class="auth-card" style="max-width:480px;">
+            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Submitted</span>
+            <div>
+              <h1 class="auth-title">Thank you, ${S.escapeHtml(state.studentName)}</h1>
+              <p class="auth-sub">Your answers for <strong>${S.escapeHtml(state.test.title)}</strong> have been recorded.</p>
+            </div>
+            <div class="stat-row">
+              <div class="stat-card">
+                <span class="stat-label">Answered</span>
+                <span class="stat-value">${answeredCount} / ${state.questions.length}</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Time</span>
+                <span class="stat-value">${S.formatDuration(state.elapsedSec)}</span>
+              </div>
+            </div>
+          </div>
+        </main>
+      `;
+    }
+
+    // Active test screen
+    const idx = state.current;
+    const q = state.questions[idx];
+    const total = state.questions.length;
+    const answeredCount = state.answers.filter(S.hasAnyInput).length;
+    const pct = Math.round((answeredCount / Math.max(1, total)) * 100);
+    const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
+
+    const pills = state.questions.map((_, i) => {
+      const cls = ["q-pill"];
+      if (i === idx) cls.push("current");
+      else if (S.hasAnyInput(state.answers[i])) cls.push("answered");
+      return `<button type="button" class="${cls.join(" ")}" data-jump="${i}" aria-label="Question ${i + 1}">${i + 1}</button>`;
+    }).join("");
+
+    const submitBlock = state.confirmSubmit
+      ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+           <span class="config-hint">${total - answeredCount} unanswered — submit anyway?</span>
+           <button type="button" class="btn" data-action="cancel-submit">Keep editing</button>
+           <button type="button" class="btn btn-primary" data-action="confirm-submit">Confirm submit</button>
+         </div>`
+      : (idx < total - 1
+          ? `<button type="button" class="btn btn-primary" data-action="next">Next question</button>`
+          : `<button type="button" class="btn btn-primary" data-action="submit">Submit test</button>`);
+
+    return `
+      <main class="student-main">
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div class="q-nav-strip">${pills}</div>
+            <button type="button" class="btn" data-action="submit">Submit (${answeredCount}/${total})</button>
+          </div>
+        </div>
+
+        ${state.submitError ? `<div class="alert-box err">${S.escapeHtml(state.submitError)}</div>` : ""}
+
+        <section class="exam-q-card">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
+            <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+          </div>
+
+          <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>
+          ${S.renderGiven(q.given)}
+
+          <div class="exam-answer-box">
+            <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+            ${S.renderAnswerInputs(q, state.answers[idx], false, null)}
+          </div>
+
+          <div class="exam-actions-bar">
+            <button type="button" class="btn" data-action="prev" ${idx === 0 ? "disabled" : ""}>Previous</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${submitBlock}
+            </div>
+          </div>
+        </section>
+      </main>
+    `;
+  }
+
+  function render() {
+    const root = document.getElementById("student-root");
+    if (!root) return;
+    root.innerHTML = `<div class="student-shell">${renderTopbar()}${renderBody()}</div>`;
+  }
+
+  function attachEvents() {
+    const root = document.getElementById("student-root");
+
+    root.addEventListener("submit", e => {
+      if (e.target.id === "student-name-form") {
+        e.preventDefault();
+        const input = document.getElementById("student-name-input");
+        if (input && input.value.trim()) beginTest(input.value.trim());
+      }
+    });
+
+    root.addEventListener("input", e => {
+      const el = e.target;
+      if (el.dataset.testCell) {
+        const [r, c] = el.dataset.testCell.split(":").map(Number);
+        const cur = state.answers[state.current];
+        if (cur && cur[r]) cur[r][c] = el.value;
+      } else if (el.dataset.testMcell) {
+        const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
+        const cur = state.answers[state.current];
+        if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+      }
+    });
+
+    root.addEventListener("keydown", e => {
+      const el = e.target;
+      if (!el.dataset || (!el.dataset.testCell && !el.dataset.testMcell)) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (state.current < state.questions.length - 1) {
+          state.current++;
+          state.confirmSubmit = false;
+          render();
+          const first = root.querySelector("input[data-test-cell], input[data-test-mcell]");
+          if (first) first.focus();
+        }
+        return;
+      }
+      if (el.dataset.testMcell) {
+        const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
+        let nr = r, nc = c;
+        if (e.key === "ArrowUp") nr--;
+        else if (e.key === "ArrowDown") nr++;
+        else if (e.key === "ArrowLeft" && el.selectionStart === 0) nc--;
+        else if (e.key === "ArrowRight" && el.selectionEnd === el.value.length) nc++;
+        else return;
+        const next = root.querySelector(`input[data-test-mcell="${k}:${nr}:${nc}"]`);
+        if (next) { e.preventDefault(); next.focus(); next.select(); }
+        return;
+      }
+      const [r, c] = el.dataset.testCell.split(":").map(Number);
+      let nr = r, nc = c;
+      if (e.key === "ArrowUp") nr--;
+      else if (e.key === "ArrowDown") nr++;
+      else if (e.key === "ArrowLeft" && el.selectionStart === 0) nc--;
+      else if (e.key === "ArrowRight" && el.selectionEnd === el.value.length) nc++;
+      else return;
+      const next = root.querySelector(`input[data-test-cell="${nr}:${nc}"]`);
+      if (next) { e.preventDefault(); next.focus(); next.select(); }
+    });
+
+    root.addEventListener("click", e => {
+      const t = e.target.closest("button");
+      if (!t) return;
+      if (t.dataset.action === "toggle-theme") {
+        S.toggleThemeSeamless();
+        return;
+      }
+      if (t.dataset.jump !== undefined) {
+        state.current = Number(t.dataset.jump);
+        state.confirmSubmit = false;
+        render();
+        return;
+      }
+      if (t.dataset.action === "prev" && state.current > 0) {
+        state.current--;
+        state.confirmSubmit = false;
+        render();
+      } else if (t.dataset.action === "next" && state.current < state.questions.length - 1) {
+        state.current++;
+        state.confirmSubmit = false;
+        render();
+      } else if (t.dataset.action === "submit") {
+        submitAttempt(false);
+      } else if (t.dataset.action === "confirm-submit") {
+        submitAttempt(true);
+      } else if (t.dataset.action === "cancel-submit") {
+        state.confirmSubmit = false;
+        render();
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    attachEvents();
+    loadTest();
+  });
+})();
