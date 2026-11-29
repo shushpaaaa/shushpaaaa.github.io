@@ -83,6 +83,7 @@
       topics: allTopics,
       subtypes: allSubtypes,
       openTopicMenu: null,
+      openPickerMenu: null, // null | "topic" | "sub" | "diff"
       // Single-question manual picker
       pickTopic: E.EXAM_TOPICS[0].id,
       pickSubtype: E.EXAM_TOPICS[0].subtypes[0].id,
@@ -321,6 +322,97 @@
       const genBtn = root.querySelector('[data-action="b-gen-batch"]');
       if (genBtn) genBtn.textContent = `${state.builder.topicQuestions.length ? "Regenerate" : "Generate"} ${safeVal} topic questions`;
     }
+  }
+
+  function renderCustomSelect({ id, value, options, isOpen }) {
+    const active = options.find(o => o.value === value) || options[0] || { label: "", value: "" };
+    return `
+      <div class="custom-select" data-cselect="${id}">
+        <button type="button" class="custom-select-trigger ${isOpen ? "open" : ""}" data-cselect-toggle="${id}" aria-haspopup="listbox" aria-expanded="${isOpen ? "true" : "false"}">
+          <span class="custom-select-label" data-cselect-label>${S.escapeHtml(active.label)}</span>
+          ${CHEV_SVG}
+        </button>
+        <div class="custom-select-menu ${isOpen ? "open" : ""}" role="listbox" aria-hidden="${isOpen ? "false" : "true"}" data-cselect-menu="${id}">
+          ${options.map(opt => {
+            const sel = opt.value === active.value;
+            return `
+              <button type="button" class="custom-select-item ${sel ? "selected" : ""}" role="option" aria-selected="${sel ? "true" : "false"}" data-cselect-opt="${id}:${S.escapeHtml(opt.value)}">
+                <span>${S.escapeHtml(opt.label)}</span>
+                ${opt.meta ? `<span class="custom-select-item-meta">${S.escapeHtml(opt.meta)}</span>` : ""}
+                ${sel ? CHECK_SVG : ""}
+              </button>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function syncPickerDropdownUI() {
+    const root = document.getElementById("admin-root");
+    if (!root) return;
+    const b = state.builder;
+    const pickTopicObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
+
+    // If topic changed, refresh the Question type menu options in place
+    const subWrap = root.querySelector('[data-cselect="sub"]');
+    if (subWrap) {
+      const subOptions = pickTopicObj.subtypes.map(st => ({ value: st.id, label: st.label }));
+      const activeSub = subOptions.find(o => o.value === b.pickSubtype) || subOptions[0];
+      const lbl = subWrap.querySelector("[data-cselect-label]");
+      if (lbl && activeSub) lbl.textContent = activeSub.label;
+      const menu = subWrap.querySelector("[data-cselect-menu]");
+      if (menu) {
+        menu.innerHTML = subOptions.map(opt => {
+          const sel = opt.value === (activeSub && activeSub.value);
+          return `
+            <button type="button" class="custom-select-item ${sel ? "selected" : ""}" role="option" aria-selected="${sel ? "true" : "false"}" data-cselect-opt="sub:${S.escapeHtml(opt.value)}">
+              <span>${S.escapeHtml(opt.label)}</span>
+              ${sel ? CHECK_SVG : ""}
+            </button>
+          `;
+        }).join("");
+      }
+    }
+
+    const activeValues = { topic: b.pickTopic, sub: b.pickSubtype, diff: b.pickDiff };
+    const activeLabels = {
+      topic: pickTopicObj.name,
+      sub: (pickTopicObj.subtypes.find(s => s.id === b.pickSubtype) || pickTopicObj.subtypes[0]).label,
+      diff: b.pickDiff[0].toUpperCase() + b.pickDiff.slice(1),
+    };
+
+    root.querySelectorAll("[data-cselect]").forEach(wrap => {
+      const id = wrap.dataset.cselect;
+      const isOpen = b.openPickerMenu === id;
+      const trigger = wrap.querySelector("[data-cselect-toggle]");
+      const menu = wrap.querySelector("[data-cselect-menu]");
+      const lbl = wrap.querySelector("[data-cselect-label]");
+      if (lbl && activeLabels[id]) lbl.textContent = activeLabels[id];
+
+      if (trigger) {
+        trigger.classList.toggle("open", isOpen);
+        trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      }
+      if (menu) {
+        if (isOpen && trigger) {
+          const rect = trigger.getBoundingClientRect();
+          const spaceBelow = window.innerHeight - rect.bottom;
+          menu.classList.toggle("drop-up", spaceBelow < 240 && rect.top > spaceBelow);
+        }
+        menu.classList.toggle("open", isOpen);
+        menu.setAttribute("aria-hidden", isOpen ? "false" : "true");
+        menu.querySelectorAll("[data-cselect-opt]").forEach(item => {
+          const val = item.dataset.cselectOpt.slice(id.length + 1);
+          const sel = val === activeValues[id];
+          item.classList.toggle("selected", sel);
+          item.setAttribute("aria-selected", sel ? "true" : "false");
+          const existingSvg = item.querySelector("svg");
+          if (sel && !existingSvg) item.insertAdjacentHTML("beforeend", CHECK_SVG);
+          else if (!sel && existingSvg) existingSvg.remove();
+        });
+      }
+    });
   }
 
   // Zero-rerender in-place sync so MatrixLab's exact 140ms origin-aware dropdown pop & chevron flip play smoothly
@@ -967,22 +1059,31 @@
 
         <div class="builder-picker-bar">
           <div class="field-group">
-            <label class="field-label" for="b-pick-topic">Topic</label>
-            <select id="b-pick-topic" class="select-input">
-              ${E.EXAM_TOPICS.map(t => `<option value="${t.id}" ${b.pickTopic === t.id ? "selected" : ""}>${S.escapeHtml(t.name)}</option>`).join("")}
-            </select>
+            <span class="field-label">Topic</span>
+            ${renderCustomSelect({
+              id: "topic",
+              value: b.pickTopic,
+              isOpen: b.openPickerMenu === "topic",
+              options: E.EXAM_TOPICS.map(t => ({ value: t.id, label: t.name, meta: t.section })),
+            })}
           </div>
           <div class="field-group">
-            <label class="field-label" for="b-pick-sub">Question type</label>
-            <select id="b-pick-sub" class="select-input">
-              ${pickTopicObj.subtypes.map(st => `<option value="${st.id}" ${b.pickSubtype === st.id ? "selected" : ""}>${S.escapeHtml(st.label)}</option>`).join("")}
-            </select>
+            <span class="field-label">Question type</span>
+            ${renderCustomSelect({
+              id: "sub",
+              value: b.pickSubtype,
+              isOpen: b.openPickerMenu === "sub",
+              options: pickTopicObj.subtypes.map(st => ({ value: st.id, label: st.label })),
+            })}
           </div>
           <div class="field-group">
-            <label class="field-label" for="b-pick-diff">Difficulty</label>
-            <select id="b-pick-diff" class="select-input">
-              ${["easy", "normal", "hard"].map(df => `<option value="${df}" ${b.pickDiff === df ? "selected" : ""}>${df[0].toUpperCase() + df.slice(1)}</option>`).join("")}
-            </select>
+            <span class="field-label">Difficulty</span>
+            ${renderCustomSelect({
+              id: "diff",
+              value: b.pickDiff,
+              isOpen: b.openPickerMenu === "diff",
+              options: ["easy", "normal", "hard"].map(df => ({ value: df, label: df[0].toUpperCase() + df.slice(1) })),
+            })}
           </div>
           <button type="button" class="btn btn-primary" style="height:36px;" data-action="b-add-single">+ Add after topic Qs</button>
         </div>
@@ -1799,17 +1900,6 @@
       if (el.dataset.bNum === "count" || el.dataset.bNum === "timer") {
         updateBuilderRulerDOM(root, el.dataset.bNum, el.value, true);
         el.value = String(el.dataset.bNum === "count" ? b.count : b.timerMin);
-        return;
-      }
-      if (el.id === "b-pick-topic") {
-        b.pickTopic = el.value;
-        const tObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
-        b.pickSubtype = tObj.subtypes[0].id;
-        render();
-      } else if (el.id === "b-pick-sub") {
-        b.pickSubtype = el.value;
-      } else if (el.id === "b-pick-diff") {
-        b.pickDiff = el.value;
       }
     });
 
@@ -1818,9 +1908,37 @@
       if (state.builder.openTopicMenu && !e.target.closest(".topic-card-wrap")) {
         state.builder.openTopicMenu = null;
         syncBuilderTopicUI();
-        if (!t) return;
+      }
+      if (state.builder.openPickerMenu && !e.target.closest(".custom-select")) {
+        state.builder.openPickerMenu = null;
+        syncPickerDropdownUI();
       }
       if (!t) return;
+
+      if (t.dataset.cselectToggle) {
+        const id = t.dataset.cselectToggle;
+        state.builder.openPickerMenu = state.builder.openPickerMenu === id ? null : id;
+        syncPickerDropdownUI();
+        return;
+      }
+      if (t.dataset.cselectOpt) {
+        const sep = t.dataset.cselectOpt.indexOf(":");
+        const id = t.dataset.cselectOpt.slice(0, sep);
+        const val = t.dataset.cselectOpt.slice(sep + 1);
+        const b = state.builder;
+        if (id === "topic") {
+          b.pickTopic = val;
+          const tObj = E.EXAM_TOPICS.find(x => x.id === val) || E.EXAM_TOPICS[0];
+          b.pickSubtype = tObj.subtypes[0].id;
+        } else if (id === "sub") {
+          b.pickSubtype = val;
+        } else if (id === "diff") {
+          b.pickDiff = val;
+        }
+        b.openPickerMenu = null;
+        syncPickerDropdownUI();
+        return;
+      }
 
       if (t.dataset.rulerStep) {
         const [kind, deltaStr] = t.dataset.rulerStep.split(":");
@@ -2128,8 +2246,16 @@
     });
 
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape" && state.preview.open) {
-        closePreview();
+      if (e.key === "Escape") {
+        if (state.preview.open) {
+          closePreview();
+        } else if (state.builder.openPickerMenu) {
+          state.builder.openPickerMenu = null;
+          syncPickerDropdownUI();
+        } else if (state.builder.openTopicMenu) {
+          state.builder.openTopicMenu = null;
+          syncBuilderTopicUI();
+        }
       }
     });
   }

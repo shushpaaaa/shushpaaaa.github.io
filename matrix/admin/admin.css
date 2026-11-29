@@ -460,3 +460,158 @@
     padding: 20px 16px 48px 16px;
   }
 }
+
+/* Custom MatrixLab-Style Animated Dropdowns (replaces native OS <select>) */
+.custom-select {
+  position: relative;
+  width: 100%;
+}
+
+.custom-select-trigger {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.custom-select-trigger:hover {
+  border-color: var(--text-muted);
+  background: var(--bg-hover);
+}
+
+.custom-select-trigger:focus-visible,
+.custom-select-trigger.open {
+  border-color: var(--accent);
+}
+
+.custom-select-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.custom-select-trigger svg.chev {
+  width: 14px;
+  height: 14px;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  fill: none;
+  flex-shrink: 0;
+  transition: transform 160ms var(--ease), stroke var(--dur-fast) var(--ease);
+}
+
+.custom-select-trigger.open svg.chev {
+  transform: rotate(180deg);
+  stroke: var(--accent);
+}
+
+.custom-select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  max-height: 264px;
+  overflow-y: auto;
+  z-index: 45;
+  background: var(--bg-card);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top center;
+  opacity: 0;
+  transform: scale(0.97) translateY(-4px);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: opacity 130ms var(--ease), transform 130ms var(--ease), visibility 0s linear 130ms;
+}
+
+[data-theme="dark"] .custom-select-menu {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.custom-select-menu.drop-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+  transform-origin: bottom center;
+  transform: scale(0.97) translateY(4px);
+}
+
+.custom-select-menu.open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease), visibility 0s linear 0s;
+}
+
+.custom-select-item {
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.custom-select-item:hover,
+.custom-select-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.custom-select-item.selected {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.custom-select-item svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: none;
+  flex-shrink: 0;
+}
+
+.custom-select-item-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.custom-select-item.selected .custom-select-item-meta {
+  color: var(--accent-ink);
+}
