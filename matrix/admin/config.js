@@ -1,11 +1,9 @@
 // ============================================================================
 // MatrixLab Admin & Test Portal — Supabase Configuration
 // ============================================================================
-// Paste your Supabase Project URL and Publishable/Anon key below after running
-// supabase_schema.sql in your Supabase SQL Editor.
-// Note: The anon/publishable key is safe in frontend code ONLY because
-// supabase_schema.sql enforces strict Row-Level Security (RLS) on every table.
+// Public publishable key only — all data access is protected by Postgres RLS
+// policies defined in matrix/admin/supabase_schema.sql.
 window.MATRIX_ADMIN_CONFIG = {
-  supabaseUrl: "",      // e.g. "https://xxxxxxxxxxxx.supabase.co"
-  supabaseAnonKey: "",  // e.g. "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  supabaseUrl: "https://blfnhihbwziunwyodgxy.supabase.co",
+  supabaseAnonKey: "sb_publishable_dI-1lVEwF2GkDtaA3pqF9A_5hwp0KhY",
 };

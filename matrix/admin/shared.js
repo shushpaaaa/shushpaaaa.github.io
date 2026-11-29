@@ -132,16 +132,17 @@
     const cfg = getSupabaseConfig();
     if (!cfg.configured) throw new Error("Supabase is not configured.");
     const { method = "GET", body = null, auth = false, prefer = null } = opts;
-    let token = cfg.anonKey;
+    const headers = {
+      apikey: cfg.anonKey,
+    };
     if (auth) {
       const sess = await ensureValidSession();
       if (!sess) throw new Error("Session expired. Please sign in again.");
-      token = sess.access_token;
+      headers["Authorization"] = `Bearer ${sess.access_token}`;
+    } else if (cfg.anonKey.startsWith("eyJ")) {
+      // Legacy JWT anon keys require Bearer header; new sb_publishable_* keys use apikey only
+      headers["Authorization"] = `Bearer ${cfg.anonKey}`;
     }
-    const headers = {
-      apikey: cfg.anonKey,
-      Authorization: `Bearer ${token}`,
-    };
     if (body !== null) headers["Content-Type"] = "application/json";
     if (prefer) headers["Prefer"] = prefer;
 
