@@ -105,15 +105,22 @@
     if (!state.studentName) return;
 
     if (t.mode === "fixed" && Array.isArray(t.questions_public) && t.questions_public.length) {
+      state.topicGeneratedCount = t.questions_public.length;
       state.questions = S.hydrateVal(t.questions_public);
     } else {
       const cfg = t.settings || {};
-      state.questions = E.generateExam({
+      const topicQs = E.generateExam({
         topics: Array.isArray(cfg.topics) && cfg.topics.length ? cfg.topics : E.EXAM_TOPICS.map(x => x.id),
         subtypes: cfg.subtypes || undefined,
         count: Number(cfg.count) || 5,
         difficulty: cfg.difficulty || "normal",
       });
+      // Any curated questions saved on a topic test ALWAYS come AFTER all topic-selected questions
+      const trailingCurated = Array.isArray(t.questions_public) && t.questions_public.length
+        ? S.hydrateVal(t.questions_public)
+        : [];
+      state.topicGeneratedCount = topicQs.length;
+      state.questions = [...topicQs, ...trailingCurated];
     }
 
     state.answers = state.questions.map(S.emptyAnswerFor);
@@ -124,7 +131,7 @@
     state.submitError = "";
     state.phase = "active";
     startTimer();
-    render();
+    render(true);
     const first = document.querySelector("input[data-test-cell], input[data-test-mcell]");
     if (first) first.focus();
   }
@@ -153,12 +160,10 @@
         duration_sec: state.elapsedSec,
       };
 
-      // For topic-random tests, include the generated questions & exact grades so Admin can inspect each question
+      // For topic-random tests, save the student's generated topic questions so Admin grades both topic + trailing curated Qs
       if (t.mode === "topic") {
-        const grades = state.questions.map((q, i) => E.gradeExamAnswer(q, state.answers[i]));
-        payload.questions_snapshot = S.serializeVal(state.questions);
-        payload.grades_snapshot = S.serializeVal(grades);
-        payload.score = grades.filter(g => g && g.correct).length;
+        const topicOnly = state.questions.slice(0, state.topicGeneratedCount || state.questions.length);
+        payload.questions_snapshot = S.serializeVal(topicOnly);
       }
 
       await S.sbRest("matrix_submissions", {
@@ -230,7 +235,9 @@
     }
     if (state.phase === "name") {
       const t = state.test;
-      const qCount = t.mode === "fixed" ? (t.questions_public || []).length : ((t.settings && t.settings.count) || 5);
+      const qCount = t.mode === "fixed"
+        ? (t.questions_public || []).length
+        : (((t.settings && t.settings.count) || 5) + (t.questions_public || []).length);
       const timerMin = Number((t.settings && t.settings.timerMin) || 0);
       const diff = (t.settings && t.settings.difficulty) || "normal";
       return `

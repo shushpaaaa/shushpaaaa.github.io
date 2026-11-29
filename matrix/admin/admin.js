@@ -35,6 +35,22 @@
     builder: defaultBuilder(),
     creating: false,
     copiedSlug: "",
+    // Interactive Test Preview overlay (builder draft OR saved test)
+    preview: {
+      open: false,
+      source: "builder", // "builder" | "saved"
+      mode: "student",   // "student" | "sheet"
+      step: "name",      // "name" | "question"
+      current: 0,
+      showKeys: false,
+      title: "",
+      description: "",
+      timerMin: 0,
+      difficulty: "normal",
+      deliveryMode: "fixed",
+      questions: [],     // [{ ...q, _origin: "topic" | "curated" }]
+      answers: [],
+    },
   };
 
   const CHECK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>`;
@@ -59,7 +75,7 @@
       description: "",
       deliveryMode: "fixed", // "fixed" (same curated/locked set for everyone) | "topic" (fresh random set per student)
       difficulty: "normal",
-      count: 6,
+      count: 5,
       customCountOpen: false,
       timerMin: 0,
       customTimerOpen: false,
@@ -70,9 +86,136 @@
       pickTopic: E.EXAM_TOPICS[0].id,
       pickSubtype: E.EXAM_TOPICS[0].subtypes[0].id,
       pickDiff: "normal",
-      // Curated exact question list (used when deliveryMode === "fixed")
-      questions: [],
+      // Topic-generated questions (come FIRST) & hand-picked curated questions (always come AFTER topic questions)
+      topicQuestions: [],
+      topicQuestionsAuto: true,
+      curatedQuestions: [],
     };
+  }
+
+  function ensureBuilderTopicQuestions() {
+    const b = state.builder;
+    if (b.topicQuestions.length === 0 && b.count > 0) {
+      b.topicQuestions = E.generateExam({
+        topics: b.topics,
+        subtypes: b.subtypes,
+        count: b.count,
+        difficulty: b.difficulty,
+      });
+      b.topicQuestionsAuto = true;
+    }
+  }
+
+  function refreshAutoTopicQuestionsIfNeeded() {
+    const b = state.builder;
+    if (b.topicQuestionsAuto && b.topicQuestions.length > 0) {
+      b.topicQuestions = E.generateExam({
+        topics: b.topics,
+        subtypes: b.subtypes,
+        count: b.count,
+        difficulty: b.difficulty,
+      });
+    }
+  }
+
+  function getOrderedBuilderQuestions() {
+    const b = state.builder;
+    const topicPart = b.topicQuestions.map(q => ({ ...q, _origin: "topic" }));
+    const curatedPart = b.curatedQuestions.map(q => ({ ...q, _origin: "curated" }));
+    return [...topicPart, ...curatedPart];
+  }
+
+  function openBuilderPreview() {
+    const b = state.builder;
+    if (b.deliveryMode === "fixed") {
+      ensureBuilderTopicQuestions();
+    }
+    const topicSample = b.deliveryMode === "fixed"
+      ? b.topicQuestions
+      : E.generateExam({
+          topics: b.topics,
+          subtypes: b.subtypes,
+          count: b.count,
+          difficulty: b.difficulty,
+        });
+    const combined = [
+      ...topicSample.map(q => ({ ...q, _origin: "topic" })),
+      ...b.curatedQuestions.map(q => ({ ...q, _origin: "curated" })),
+    ];
+    if (!combined.length) {
+      state.error = "Add at least one topic question or curated question to preview.";
+      render();
+      return;
+    }
+    state.preview = {
+      open: true,
+      source: "builder",
+      mode: "student",
+      step: "name",
+      current: 0,
+      showKeys: false,
+      title: b.title.trim() || "Untitled Test",
+      description: b.description.trim(),
+      timerMin: b.timerMin,
+      difficulty: b.difficulty,
+      deliveryMode: b.deliveryMode,
+      questions: combined,
+      answers: combined.map(S.emptyAnswerFor),
+    };
+    document.body.classList.add("exam-open");
+    render();
+  }
+
+  function openSavedTestPreview() {
+    const t = state.activeTest;
+    if (!t) return;
+    const cfg = t.settings || {};
+    let combined = [];
+    if (t.mode === "fixed") {
+      const qs = (state.activeKeyQuestions && state.activeKeyQuestions.length)
+        ? state.activeKeyQuestions
+        : S.hydrateVal(t.questions_public || []);
+      const topicCount = typeof cfg.topicCount === "number" ? cfg.topicCount : qs.length;
+      combined = qs.map((q, i) => ({ ...q, _origin: i < topicCount ? "topic" : "curated" }));
+    } else {
+      const sampleTopic = E.generateExam({
+        topics: Array.isArray(cfg.topics) && cfg.topics.length ? cfg.topics : E.EXAM_TOPICS.map(x => x.id),
+        subtypes: cfg.subtypes || undefined,
+        count: Number(cfg.count) || 5,
+        difficulty: cfg.difficulty || "normal",
+      });
+      const curated = (state.activeKeyQuestions && state.activeKeyQuestions.length)
+        ? state.activeKeyQuestions
+        : S.hydrateVal(t.questions_public || []);
+      combined = [
+        ...sampleTopic.map(q => ({ ...q, _origin: "topic" })),
+        ...curated.map(q => ({ ...q, _origin: "curated" })),
+      ];
+    }
+    if (!combined.length) return;
+    state.preview = {
+      open: true,
+      source: "saved",
+      mode: "student",
+      step: "name",
+      current: 0,
+      showKeys: false,
+      title: t.title,
+      description: t.description || "",
+      timerMin: Number(cfg.timerMin) || 0,
+      difficulty: cfg.difficulty || "normal",
+      deliveryMode: t.mode,
+      questions: combined,
+      answers: combined.map(S.emptyAnswerFor),
+    };
+    document.body.classList.add("exam-open");
+    render();
+  }
+
+  function closePreview() {
+    state.preview.open = false;
+    document.body.classList.remove("exam-open");
+    render();
   }
 
   function renderRulerSlider({ kind, value, min, max, tickStep, majorStep, unit }) {
@@ -172,7 +315,7 @@
 
     if (kind === "count") {
       const genBtn = root.querySelector('[data-action="b-gen-batch"]');
-      if (genBtn) genBtn.textContent = `Generate ${safeVal} from selected topics`;
+      if (genBtn) genBtn.textContent = `${state.builder.topicQuestions.length ? "Regenerate" : "Generate"} ${safeVal} topic questions`;
     }
   }
 
@@ -306,13 +449,17 @@
     }
   }
 
-  // Compute exact BigInt rational grading for a submission (works for BOTH fixed & topic tests)
+  // Compute exact BigInt rational grading for a submission (works for BOTH fixed & topic+curated tests)
   function evaluateSubmission(test, keyQuestions, sub) {
     let questions = [];
     if (test.mode === "fixed" && Array.isArray(keyQuestions) && keyQuestions.length) {
       questions = keyQuestions;
-    } else if (Array.isArray(sub.questions_snapshot) && sub.questions_snapshot.length) {
-      questions = S.hydrateVal(sub.questions_snapshot);
+    } else {
+      const topicPart = Array.isArray(sub.questions_snapshot) && sub.questions_snapshot.length
+        ? S.hydrateVal(sub.questions_snapshot)
+        : [];
+      const curatedPart = Array.isArray(keyQuestions) && keyQuestions.length ? keyQuestions : [];
+      questions = [...topicPart, ...curatedPart];
     }
     const answers = Array.isArray(sub.answers) ? sub.answers : [];
     const grades = questions.map((q, i) => {
@@ -330,25 +477,33 @@
     const title = b.title.trim();
     const slug = S.slugify(b.slug || title || S.randomSlug());
     if (!title) {
+      if (state.preview.open) {
+        state.preview.open = false;
+        document.body.classList.remove("exam-open");
+      }
       state.error = "Please enter a test title.";
       render();
       return;
     }
     if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(slug)) {
+      if (state.preview.open) {
+        state.preview.open = false;
+        document.body.classList.remove("exam-open");
+      }
       state.error = "Slug must be 2–64 lowercase letters, numbers, or hyphens (e.g. det-quiz-1).";
       render();
       return;
     }
 
-    let fixedQuestions = b.questions;
-    if (b.deliveryMode === "fixed" && fixedQuestions.length === 0) {
-      // Auto-generate from selected topics & subtypes if user didn't add individual questions manually
-      fixedQuestions = E.generateExam({
-        topics: b.topics,
-        subtypes: b.subtypes,
-        count: b.count,
-        difficulty: b.difficulty,
-      });
+    if (b.deliveryMode === "fixed") {
+      ensureBuilderTopicQuestions();
+    }
+    // Topic-selected questions ALWAYS come first; curated questions ALWAYS come after them
+    const fixedCombined = [...b.topicQuestions, ...b.curatedQuestions];
+    if (b.deliveryMode === "fixed" && fixedCombined.length === 0) {
+      state.error = "Add at least one topic question or curated question before publishing.";
+      render();
+      return;
     }
 
     state.creating = true;
@@ -360,11 +515,16 @@
       if (!sess || !sess.user || !sess.user.id) throw new Error("Session expired. Sign in again.");
 
       const questionsPublic = b.deliveryMode === "fixed"
-        ? fixedQuestions.map(S.stripQuestionForStudent)
-        : [];
+        ? fixedCombined.map(S.stripQuestionForStudent)
+        : b.curatedQuestions.map(S.stripQuestionForStudent);
+      const questionsFullKey = b.deliveryMode === "fixed"
+        ? fixedCombined
+        : b.curatedQuestions;
       const settings = {
         difficulty: b.difficulty,
-        count: b.deliveryMode === "fixed" ? fixedQuestions.length : b.count,
+        count: b.deliveryMode === "fixed" ? fixedCombined.length : b.count,
+        topicCount: b.deliveryMode === "fixed" ? b.topicQuestions.length : b.count,
+        curatedCount: b.curatedQuestions.length,
         timerMin: b.timerMin,
         topics: [...b.topics],
         subtypes: b.subtypes,
@@ -387,23 +547,31 @@
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
 
-      if (b.deliveryMode === "fixed") {
+      if (questionsFullKey.length > 0) {
         await S.sbRest("matrix_test_keys", {
           method: "POST",
           auth: true,
           body: {
             test_id: created.id,
             owner_id: sess.user.id,
-            questions_full: S.serializeVal(fixedQuestions),
+            questions_full: S.serializeVal(questionsFullKey),
           },
         });
       }
 
+      if (state.preview.open) {
+        state.preview.open = false;
+        document.body.classList.remove("exam-open");
+      }
       state.builder = defaultBuilder();
       await loadTests();
       await openTestDetail(created.id);
       showNotice(`Created "${created.title}" — link is ready to share.`);
     } catch (err) {
+      if (state.preview.open) {
+        state.preview.open = false;
+        document.body.classList.remove("exam-open");
+      }
       if (err.code === "23505" || String(err.message || "").includes("duplicate")) {
         state.error = `The slug "${slug}" is already used. Pick a different slug.`;
       } else {
@@ -483,9 +651,9 @@
         ...qCols,
       ].join(",");
     });
-    const maxQ = state.activeKeyQuestions && state.activeKeyQuestions.length
-      ? state.activeKeyQuestions.length
-      : (test.settings && test.settings.count) || 0;
+    const maxQ = test.mode === "fixed"
+      ? (state.activeKeyQuestions || test.questions_public || []).length
+      : (((test.settings && test.settings.count) || 0) + (state.activeKeyQuestions || test.questions_public || []).length);
     const header = ["Student", "Score", "Total", "Accuracy", "Duration", "Submitted At", ...Array.from({ length: maxQ }, (_, i) => `Q${i + 1}`)].join(",");
     const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -603,7 +771,9 @@
         <tbody>
           ${state.tests.map(t => {
             const count = state.subCounts[t.id] || 0;
-            const qCount = t.mode === "fixed" ? (t.questions_public || []).length : ((t.settings && t.settings.count) || 0);
+            const qCount = t.mode === "fixed"
+              ? (t.questions_public || []).length
+              : (((t.settings && t.settings.count) || 0) + (t.questions_public || []).length);
             return `
               <tr class="admin-test-row" data-open-test="${S.escapeHtml(t.id)}" tabindex="0">
                 <td>
@@ -723,18 +893,65 @@
     const pickTopicObj = E.EXAM_TOPICS.find(t => t.id === b.pickTopic) || E.EXAM_TOPICS[0];
     const effectiveSlug = S.slugify(b.slug || b.title || "my-test");
     const previewUrl = S.buildShareUrl(effectiveSlug || "my-test");
+    const topicStartCount = b.deliveryMode === "fixed"
+      ? (b.topicQuestions.length || b.count)
+      : b.count;
+    const totalPlanned = topicStartCount + b.curatedQuestions.length;
 
-    const curatedHtml = b.deliveryMode === "fixed" ? `
+    const renderQuestionCard = (q, displayNum, listName, listIdx, listLen, originLabel) => `
+      <div class="builder-q-card">
+        <div class="builder-q-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="status-pill ${listName === "curated" ? "pos" : "neutral"}">Q${displayNum} · ${originLabel}</span>
+            <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
+            <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-regen="${listName}:${listIdx}">Regenerate</button>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-up="${listName}:${listIdx}" ${listIdx === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-down="${listName}:${listIdx}" ${listIdx === listLen - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;color:var(--neg);" data-b-remove="${listName}:${listIdx}">Remove</button>
+          </div>
+        </div>
+        <div style="font-size:13.5px;color:var(--text-primary);">${S.formatMathHtml(q.prompt)}</div>
+        ${S.renderGiven(q.given)}
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--hairline);">
+          <span class="stat-label">Answer key (private):</span>
+          ${S.renderExpectedSolution(q)}
+        </div>
+      </div>
+    `;
+
+    const topicSectionHtml = b.deliveryMode === "fixed" ? `
       <section class="card" style="display:flex;flex-direction:column;gap:16px;">
         <div class="card-header" style="margin-bottom:0;">
           <div>
-            <h2 class="card-title">Curated questions (${b.questions.length})</h2>
-            <p class="card-caption">Pick individual questions one-by-one below, or click "Generate from topics" to fill a batch and tweak any question</p>
+            <h2 class="card-title">1. Topic questions (${b.topicQuestions.length || b.count})</h2>
+            <p class="card-caption">Generated from your selected topics &amp; difficulty above — these always come first (Q1–Q${b.topicQuestions.length || b.count})</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary" data-action="b-gen-batch">Generate ${b.count} from selected topics</button>
-            ${b.questions.length ? `<button type="button" class="btn" data-action="b-clear-qs">Clear list</button>` : ""}
+            <button type="button" class="btn btn-primary" data-action="b-gen-batch">${b.topicQuestions.length ? `Regenerate ${b.count} topic questions` : `Generate ${b.count} topic questions`}</button>
+            ${b.topicQuestions.length ? `<button type="button" class="btn" data-action="b-clear-topic-qs">Clear</button>` : ""}
           </div>
+        </div>
+        ${b.topicQuestions.length ? `
+          <div class="builder-q-list">
+            ${b.topicQuestions.map((q, idx) => renderQuestionCard(q, idx + 1, "topic", idx, b.topicQuestions.length, "Topic")).join("")}
+          </div>
+        ` : `
+          <div class="alert-box">Click <strong>Generate ${b.count} topic questions</strong> to inspect or tweak them now — or click <strong>Preview test</strong> / <strong>Create</strong> and MatrixLab will generate ${b.count} verified questions from your selected topics automatically.</div>
+        `}
+      </section>
+    ` : "";
+
+    const curatedHtml = `
+      <section class="card" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <h2 class="card-title">${b.deliveryMode === "fixed" ? "2. " : ""}Curated questions (${b.curatedQuestions.length}) — placed after topic questions</h2>
+            <p class="card-caption">Hand-pick extra questions of any topic &amp; difficulty — they always appear right after all ${topicStartCount} topic question${topicStartCount === 1 ? "" : "s"} (starting at Q${topicStartCount + 1})</p>
+          </div>
+          ${b.curatedQuestions.length ? `<button type="button" class="btn" data-action="b-clear-curated">Clear curated</button>` : ""}
         </div>
 
         <div class="builder-picker-bar">
@@ -756,40 +973,18 @@
               ${["easy", "normal", "hard"].map(df => `<option value="${df}" ${b.pickDiff === df ? "selected" : ""}>${df[0].toUpperCase() + df.slice(1)}</option>`).join("")}
             </select>
           </div>
-          <button type="button" class="btn" style="height:36px;" data-action="b-add-single">+ Add question</button>
+          <button type="button" class="btn btn-primary" style="height:36px;" data-action="b-add-single">+ Add after topic Qs</button>
         </div>
 
-        ${b.questions.length ? `
+        ${b.curatedQuestions.length ? `
           <div class="builder-q-list">
-            ${b.questions.map((q, idx) => `
-              <div class="builder-q-card">
-                <div class="builder-q-head">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <span class="status-pill neutral">Q${idx + 1}</span>
-                    <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(q.title)}</span>
-                    <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
-                  </div>
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-regen="${idx}">Regenerate</button>
-                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
-                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-b-down="${idx}" ${idx === b.questions.length - 1 ? "disabled" : ""}>↓</button>
-                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;color:var(--neg);" data-b-remove="${idx}">Remove</button>
-                  </div>
-                </div>
-                <div style="font-size:13.5px;color:var(--text-primary);">${S.formatMathHtml(q.prompt)}</div>
-                ${S.renderGiven(q.given)}
-                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--hairline);">
-                  <span class="stat-label">Answer key (private):</span>
-                  ${S.renderExpectedSolution(q)}
-                </div>
-              </div>
-            `).join("")}
+            ${b.curatedQuestions.map((q, idx) => renderQuestionCard(q, topicStartCount + idx + 1, "curated", idx, b.curatedQuestions.length, "Curated")).join("")}
           </div>
         ` : `
-          <div class="alert-box">No individual questions added yet. Add specific questions above, click <strong>Generate ${b.count} from selected topics</strong>, or publish directly and MatrixLab will generate ${b.count} verified questions from your selected topics automatically.</div>
+          <div class="alert-box">Optional: add hand-picked questions here. Any curated questions you add will appear at the end of the test, right after all ${topicStartCount} topic-selected questions.</div>
         `}
       </section>
-    ` : "";
+    `;
 
     return `
       <section class="card" style="display:flex;flex-direction:column;gap:18px;">
@@ -846,7 +1041,7 @@
               <button type="button" class="seg-btn ${b.deliveryMode === "fixed" ? "active" : ""}" data-b-mode="fixed">Same questions for everyone</button>
               <button type="button" class="seg-btn ${b.deliveryMode === "topic" ? "active" : ""}" data-b-mode="topic">Unique random set per person</button>
             </div>
-            <span class="config-hint">${b.deliveryMode === "fixed" ? "Everyone gets the exact curated list below (answer keys stay private on server)" : "Each student gets freshly generated questions matching your selected topics"}</span>
+            <span class="config-hint">${b.deliveryMode === "fixed" ? "Everyone gets the exact topic questions followed by any curated questions below (answer keys stay private on server)" : "Each student gets freshly generated topic questions, followed by any curated questions you add below"}</span>
           </div>
 
           <div class="config-group">
@@ -892,13 +1087,18 @@
         </div>
       </section>
 
+      ${topicSectionHtml}
       ${curatedHtml}
 
-      <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
-        <button type="button" class="btn" data-nav="tests">Cancel</button>
-        <button type="button" class="btn btn-primary btn-lg" data-action="b-publish" ${state.creating ? "disabled" : ""}>
-          ${state.creating ? "Publishing test..." : "Create & get shareable link"}
-        </button>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:4px;">
+        <span class="config-hint">Total test order: ${topicStartCount} topic question${topicStartCount === 1 ? "" : "s"}${b.curatedQuestions.length ? ` → then ${b.curatedQuestions.length} curated question${b.curatedQuestions.length === 1 ? "" : "s"}` : ""} (${totalPlanned} total)</span>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn" data-nav="tests">Cancel</button>
+          <button type="button" class="btn btn-lg" data-action="b-preview">Preview test</button>
+          <button type="button" class="btn btn-primary btn-lg" data-action="b-publish" ${state.creating ? "disabled" : ""}>
+            ${state.creating ? "Publishing test..." : "Create & get shareable link"}
+          </button>
+        </div>
       </div>
     `;
   }
@@ -911,7 +1111,9 @@
     const totalSubs = evals.length;
     const avgPct = totalSubs ? Math.round(evals.reduce((a, x) => a + x.ev.pct, 0) / totalSubs) : 0;
     const bestPct = totalSubs ? Math.max(...evals.map(x => x.ev.pct)) : 0;
-    const qCount = t.mode === "fixed" ? (state.activeKeyQuestions || t.questions_public || []).length : ((t.settings && t.settings.count) || 0);
+    const qCount = t.mode === "fixed"
+      ? (state.activeKeyQuestions || t.questions_public || []).length
+      : (((t.settings && t.settings.count) || 0) + (state.activeKeyQuestions || t.questions_public || []).length);
 
     // Per-question accuracy breakdown for fixed tests
     let qAccHtml = "";
@@ -982,6 +1184,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
         <button type="button" class="btn" data-nav="tests">← All created tests</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" data-action="preview-saved">Preview test</button>
           <button type="button" class="btn" data-action="refresh-detail">Refresh</button>
           <button type="button" class="btn" data-action="toggle-active">${t.is_active ? "Close test" : "Reopen test"}</button>
           ${evals.length ? `<button type="button" class="btn" data-action="export-csv">Export CSV</button>` : ""}
@@ -1201,6 +1404,154 @@
     `;
   }
 
+  function renderPreviewOverlay() {
+    const p = state.preview;
+    if (!p.open) return "";
+    const total = p.questions.length;
+    const idx = Math.max(0, Math.min(p.current, total - 1));
+
+    let body = "";
+    if (p.mode === "sheet") {
+      body = `
+        <div class="exam-stage wide panel-enter">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+            <div>
+              <h1 class="exam-heading">${S.escapeHtml(p.title)}</h1>
+              <p class="exam-lead">${total} question${total === 1 ? "" : "s"} · ${S.escapeHtml(p.difficulty)} · ${p.timerMin > 0 ? `${p.timerMin} min timer` : "Untimed"}${p.deliveryMode === "topic" ? " · Sample topic preview (topic Qs randomize per student, curated Qs stay fixed at the end)" : ""}</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Show answer keys">
+              <button type="button" class="seg-btn ${!p.showKeys ? "active" : ""}" data-prev-keys="off">Hide keys</button>
+              <button type="button" class="seg-btn ${p.showKeys ? "active" : ""}" data-prev-keys="on">Show answer keys</button>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            ${p.questions.map((q, i) => `
+              <section class="exam-q-card">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${i + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
+                  <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
+                  <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+                </div>
+                <h2 class="exam-q-prompt">${i + 1}. ${S.formatMathHtml(q.prompt)}</h2>
+                ${S.renderGiven(q.given)}
+                ${p.showKeys ? `
+                  <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--hairline);">
+                    <div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(q)}</div>
+                    ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+                  </div>
+                ` : `
+                  <div class="exam-answer-box">
+                    <span class="stat-label">Student input box</span>
+                    ${S.renderAnswerInputs(q, p.answers[i], true, null)}
+                  </div>
+                `}
+              </section>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    } else if (p.step === "name") {
+      body = `
+        <main class="auth-main">
+          <div class="auth-card panel-enter" style="max-width:480px;">
+            <span class="status-pill neutral" style="align-self:flex-start;">Student screen preview</span>
+            <div>
+              <h1 class="auth-title">${S.escapeHtml(p.title)}</h1>
+              ${p.description ? `<p class="auth-sub">${S.escapeHtml(p.description)}</p>` : ""}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="status-pill neutral">${total} question${total === 1 ? "" : "s"}</span>
+              <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(p.difficulty)}</span>
+              <span class="status-pill neutral">${p.timerMin > 0 ? `${p.timerMin} min limit` : "Untimed"}</span>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Enter your name</label>
+              <input type="text" class="text-input" value="Sample Student" readonly>
+            </div>
+            <button type="button" class="btn btn-primary" style="height:40px;justify-content:center;" data-prev-start="1">Start test preview →</button>
+            <span class="config-hint">This is the exact entry screen students see when opening your link.</span>
+          </div>
+        </main>
+      `;
+    } else {
+      const q = p.questions[idx];
+      const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
+      const pct = Math.round(((idx + 1) / Math.max(1, total)) * 100);
+      const pills = p.questions.map((item, i) => {
+        const cls = ["q-pill"];
+        if (i === idx) cls.push("current");
+        else if (S.hasAnyInput(p.answers[i])) cls.push("answered");
+        return `<button type="button" class="${cls.join(" ")}" data-prev-jump="${i}" title="${item._origin === "curated" ? "Curated" : "Topic"}">${i + 1}</button>`;
+      }).join("");
+
+      body = `
+        <main class="student-main panel-enter">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div class="q-nav-strip">${pills}</div>
+              <button type="button" class="btn" data-prev-step="name">View name screen</button>
+            </div>
+          </div>
+
+          <section class="exam-q-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">${q._origin === "curated" ? "Curated" : "Topic"}</span>
+                <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
+                <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+              </div>
+              <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-keys="${p.showKeys ? "off" : "on"}">${p.showKeys ? "Hide answer key" : "Peek answer key"}</button>
+            </div>
+
+            <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>
+            ${S.renderGiven(q.given)}
+
+            <div class="exam-answer-box">
+              <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+              ${S.renderAnswerInputs(q, p.answers[idx], false, null)}
+            </div>
+
+            ${p.showKeys ? `
+              <div class="info-banner" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="eq-flow"><span class="stat-label">Private key:</span>${S.renderExpectedSolution(q)}</div>
+                ${q.explanation ? `<div><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+              </div>
+            ` : ""}
+
+            <div class="exam-actions-bar">
+              <button type="button" class="btn" data-prev-delta="-1" ${idx === 0 ? "disabled" : ""}>Previous</button>
+              ${idx < total - 1
+                ? `<button type="button" class="btn btn-primary" data-prev-delta="1">Next question</button>`
+                : `<button type="button" class="btn btn-primary" data-action="close-preview">Done previewing</button>`}
+            </div>
+          </section>
+        </main>
+      `;
+    }
+
+    return `
+      <div class="exam-overlay entering" id="admin-preview-overlay" role="dialog" aria-modal="true" aria-label="Test preview">
+        <header class="exam-topbar">
+          <div class="exam-brand">
+            <div class="brand-mark">[A]</div>
+            <span class="page-title">Preview · ${S.escapeHtml(p.title)}</span>
+          </div>
+          <div class="segmented" role="group" aria-label="Preview view mode">
+            <button type="button" class="seg-btn ${p.mode === "student" ? "active" : ""}" data-prev-mode="student">Student view</button>
+            <button type="button" class="seg-btn ${p.mode === "sheet" ? "active" : ""}" data-prev-mode="sheet">All ${total} questions</button>
+          </div>
+          <div class="topbar-actions">
+            ${p.source === "builder" ? `<button type="button" class="btn btn-primary" data-action="b-publish" ${state.creating ? "disabled" : ""}>${state.creating ? "Publishing..." : "Publish & get link"}</button>` : ""}
+            <button type="button" class="btn" data-action="close-preview">${p.source === "builder" ? "Back to editor" : "Close preview"}</button>
+          </div>
+        </header>
+        ${body}
+      </div>
+    `;
+  }
+
   function render(animate = false) {
     const root = document.getElementById("admin-root");
     if (!root) return;
@@ -1208,8 +1559,8 @@
       root.innerHTML = `<div class="auth-shell"><main class="auth-main"><div class="auth-card"><div class="auth-sub">Checking session...</div></div></main></div>`;
       return;
     }
-    root.innerHTML = state.session ? renderAdminShell() : renderLoginView();
-    if (animate) {
+    root.innerHTML = (state.session ? renderAdminShell() : renderLoginView()) + renderPreviewOverlay();
+    if (animate && !state.preview.open) {
       const main = root.querySelector(".content-wrap, .auth-card");
       if (main) main.classList.add("panel-enter");
     }
@@ -1275,6 +1626,14 @@
         const digits = el.value.replace(/\D/g, "");
         if (el.value !== digits) el.value = digits;
         if (digits !== "") updateBuilderRulerDOM(root, el.dataset.bNum, digits, true);
+      } else if (state.preview.open && el.dataset.testCell) {
+        const [r, c] = el.dataset.testCell.split(":").map(Number);
+        const cur = state.preview.answers[state.preview.current];
+        if (cur && cur[r]) cur[r][c] = el.value;
+      } else if (state.preview.open && el.dataset.testMcell) {
+        const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
+        const cur = state.preview.answers[state.preview.current];
+        if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
       }
     });
 
@@ -1430,6 +1789,9 @@
       }
 
       const act = t.dataset.action;
+      if (act === "close-preview") return closePreview();
+      if (act === "b-preview") return openBuilderPreview();
+      if (act === "preview-saved") return openSavedTestPreview();
       if (act === "refresh-tests") return loadTests();
       if (act === "refresh-detail" && state.activeTest) return openTestDetail(state.activeTest.id);
       if (act === "toggle-active" && state.activeTest) return toggleTestActive(state.activeTest);
@@ -1439,6 +1801,42 @@
         state.activeSubmission = null;
         state.view = "detail";
         render();
+        return;
+      }
+
+      // Preview overlay navigation
+      if (t.dataset.prevMode) {
+        state.preview.mode = t.dataset.prevMode;
+        render();
+        return;
+      }
+      if (t.dataset.prevKeys) {
+        state.preview.showKeys = t.dataset.prevKeys === "on";
+        render();
+        return;
+      }
+      if (t.dataset.prevStart) {
+        state.preview.step = "question";
+        state.preview.current = 0;
+        render();
+        return;
+      }
+      if (t.dataset.prevStep) {
+        state.preview.step = t.dataset.prevStep;
+        render();
+        return;
+      }
+      if (t.dataset.prevJump !== undefined) {
+        state.preview.current = Number(t.dataset.prevJump);
+        render();
+        return;
+      }
+      if (t.dataset.prevDelta !== undefined) {
+        const next = state.preview.current + Number(t.dataset.prevDelta);
+        if (next >= 0 && next < state.preview.questions.length) {
+          state.preview.current = next;
+          render();
+        }
         return;
       }
 
@@ -1458,28 +1856,39 @@
         return;
       }
       if (act === "b-add-single") {
+        // Ensure topic questions exist first in fixed mode so curated questions visually stack right after them
+        if (b.deliveryMode === "fixed" && b.topicQuestions.length === 0) {
+          ensureBuilderTopicQuestions();
+        }
         const qs = E.generateExam({
           topics: [b.pickTopic],
           subtypes: { [b.pickTopic]: [b.pickSubtype] },
           count: 1,
           difficulty: b.pickDiff,
         });
-        if (qs[0]) b.questions.push(qs[0]);
+        if (qs[0]) b.curatedQuestions.push(qs[0]);
         render();
         return;
       }
       if (act === "b-gen-batch") {
-        b.questions = E.generateExam({
+        b.topicQuestions = E.generateExam({
           topics: b.topics,
           subtypes: b.subtypes,
           count: b.count,
           difficulty: b.difficulty,
         });
+        b.topicQuestionsAuto = true;
         render();
         return;
       }
-      if (act === "b-clear-qs") {
-        b.questions = [];
+      if (act === "b-clear-topic-qs") {
+        b.topicQuestions = [];
+        b.topicQuestionsAuto = true;
+        render();
+        return;
+      }
+      if (act === "b-clear-curated") {
+        b.curatedQuestions = [];
         render();
         return;
       }
@@ -1536,14 +1945,17 @@
         render();
       } else if (t.dataset.bDiff) {
         b.difficulty = t.dataset.bDiff;
+        refreshAutoTopicQuestionsIfNeeded();
         render();
       } else if (t.dataset.bCount) {
         b.customCountOpen = false;
-        b.count = clampInt(t.dataset.bCount, COUNT_MIN, COUNT_MAX, 6);
+        b.count = clampInt(t.dataset.bCount, COUNT_MIN, COUNT_MAX, 5);
+        refreshAutoTopicQuestionsIfNeeded();
         render();
       } else if (t.dataset.bCountCustom) {
         b.customCountOpen = true;
         b.count = clampInt(b.count, COUNT_MIN, COUNT_MAX, 10);
+        refreshAutoTopicQuestionsIfNeeded();
         render();
       } else if (t.dataset.bTimer !== undefined) {
         b.customTimerOpen = false;
@@ -1554,8 +1966,11 @@
         b.timerMin = b.timerMin > 0 ? clampInt(b.timerMin, TIMER_MIN, TIMER_MAX, 20) : 20;
         render();
       } else if (t.dataset.bRegen !== undefined) {
-        const i = Number(t.dataset.bRegen);
-        const cur = b.questions[i];
+        const [kind, idxStr] = t.dataset.bRegen.split(":");
+        const list = kind === "curated" ? b.curatedQuestions : b.topicQuestions;
+        if (kind !== "curated") b.topicQuestionsAuto = false;
+        const i = Number(idxStr);
+        const cur = list[i];
         if (cur) {
           const next = E.generateExam({
             topics: [cur.topic],
@@ -1563,20 +1978,35 @@
             count: 1,
             difficulty: cur.difficulty,
           });
-          if (next[0]) b.questions[i] = next[0];
+          if (next[0]) list[i] = next[0];
           render();
         }
       } else if (t.dataset.bRemove !== undefined) {
-        b.questions.splice(Number(t.dataset.bRemove), 1);
+        const [kind, idxStr] = t.dataset.bRemove.split(":");
+        const list = kind === "curated" ? b.curatedQuestions : b.topicQuestions;
+        if (kind !== "curated") b.topicQuestionsAuto = false;
+        list.splice(Number(idxStr), 1);
         render();
       } else if (t.dataset.bUp !== undefined) {
-        const i = Number(t.dataset.bUp);
-        if (i > 0) [b.questions[i - 1], b.questions[i]] = [b.questions[i], b.questions[i - 1]];
+        const [kind, idxStr] = t.dataset.bUp.split(":");
+        const list = kind === "curated" ? b.curatedQuestions : b.topicQuestions;
+        if (kind !== "curated") b.topicQuestionsAuto = false;
+        const i = Number(idxStr);
+        if (i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
         render();
       } else if (t.dataset.bDown !== undefined) {
-        const i = Number(t.dataset.bDown);
-        if (i < b.questions.length - 1) [b.questions[i], b.questions[i + 1]] = [b.questions[i + 1], b.questions[i]];
+        const [kind, idxStr] = t.dataset.bDown.split(":");
+        const list = kind === "curated" ? b.curatedQuestions : b.topicQuestions;
+        if (kind !== "curated") b.topicQuestionsAuto = false;
+        const i = Number(idxStr);
+        if (i < list.length - 1) [list[i], list[i + 1]] = [list[i + 1], list[i]];
         render();
+      }
+    });
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && state.preview.open) {
+        closePreview();
       }
     });
   }
