@@ -1626,7 +1626,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   function saveActiveExamState() {
     const ex = state.exam;
     if (!ex || !Array.isArray(ex.questions) || !ex.questions.length) return;
-    if (ex.phase !== "active" && !ex.paused) return;
+    if (!((ex.open && ex.phase === "active") || ex.paused)) return;
     try {
       const elapsedSec = ex.paused
         ? ex.elapsedSec
@@ -1965,8 +1965,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     hideReloadGuardModal();
     state.exam.open = false;
     state.exam.paused = false;
+    state.exam.phase = "setup";
     state.exam.confirmExit = false;
     state.exam.restoredNotice = false;
+    state.exam.questions = [];
+    state.exam.answers = [];
+    state.exam.checked = [];
+    state.exam.grades = [];
+    state.exam.attemptsUsed = [];
+    state.exam.flagged = [];
+    state.exam.hintsOpen = [];
     document.body.classList.remove("exam-open");
     const el = document.getElementById("exam-overlay");
     el.hidden = true;
