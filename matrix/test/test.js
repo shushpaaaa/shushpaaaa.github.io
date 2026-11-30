@@ -544,7 +544,7 @@
           ${S.renderGiven(q.given)}
 
           <div class="exam-answer-box">
-            <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+            <span class="stat-label">${q.answerType === "choice" ? "Select your verdict (test zero, scaling, and addition)" : "Your answer (exact integer or fraction such as -3/2)"}</span>
             ${S.renderAnswerInputs(q, state.answers[idx], isLocked, isRetryMode ? grade : null)}
           </div>
 
@@ -646,6 +646,17 @@
       if (!t) return;
       if (t.dataset.action === "toggle-theme") {
         S.toggleThemeSeamless();
+        return;
+      }
+      if (t.dataset.testChoice && state.phase === "active") {
+        const idx = state.current;
+        if (!(state.locked && state.locked[idx])) {
+          state.answers[idx] = [[t.dataset.testChoice]];
+          if (state.grades) state.grades[idx] = null;
+          state.confirmSubmit = false;
+          saveActiveAttempt();
+          render();
+        }
         return;
       }
       if (t.dataset.jump !== undefined) {

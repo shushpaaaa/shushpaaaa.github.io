@@ -1281,6 +1281,21 @@
         metaDet: d,
       };
     }
+    if (kind === "subspace_check") {
+      const sc = buildVerifiedSubspaceCheck(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: sc.prompt,
+        ruleBadge: sc.ruleBadge,
+        choices: [
+          { id: "yes", label: "Yes, it is a subspace" },
+          { id: "no", label: "No, not a subspace" },
+        ],
+        expectedChoice: sc.expected,
+        hint: sc.hint,
+        explanation: sc.explanation,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1341,6 +1356,7 @@
     {
       id: "subspaces", name: "Column & nullspace", section: "§4.1–4.2",
       subtypes: [
+        { id: "sub_check", label: "Subspace test (Yes / No)" },
         { id: "null_vec", label: "Nullspace special solution s" },
         { id: "rank_null", label: "Rank r and nullity n − r" },
         { id: "rref_find", label: "Reduced row echelon form R" },
@@ -1542,6 +1558,745 @@
     const C = cofactorMatrix(A);
     const d = det(A);
     return { A, C, ACT: mul(A, transpose(C)), det: d };
+  }
+
+  // =========================================================================
+  // PROCEDURAL SUBSPACE CHECK GENERATOR (56 Families · Thousands of Variations)
+  // =========================================================================
+  const _recentSubspaceFams = [];
+
+  function fmtLinExpr(terms) {
+    let out = "";
+    for (const [coef, name] of terms) {
+      if (!coef) continue;
+      const absC = Math.abs(coef);
+      const mag = absC === 1 ? name : `${absC}${name}`;
+      if (!out) out = coef < 0 ? `−${mag}` : mag;
+      else out += coef < 0 ? ` − ${mag}` : ` + ${mag}`;
+    }
+    return out || "0";
+  }
+
+  function buildVerifiedSubspaceCheck(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+
+    const yesEasy = [
+      () => {
+        const a = randNonZero(-5, 5), b = randNonZero(-5, 5);
+        const expr = fmtLinExpr([[a, "x"], [b, "y"]]);
+        return {
+          fam: "y_lin_r2",
+          ruleBadge: "ℝ² · Linear equation",
+          prompt: `Is the set of all vectors (x, y) in ℝ² satisfying ${expr} = 0 a subspace of ℝ²?`,
+          expected: "yes",
+          hint: "Check all 3 rules: does (0, 0) satisfy it, does scaling by c keep it = 0, and does adding two solutions keep it = 0?",
+          explanation: `Yes — ${expr} = 0 is a homogeneous linear equation (a line through the origin). (0, 0) gives 0, scaling gives c·0 = 0, and adding two solutions gives 0 + 0 = 0.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-4, 4), b = randNonZero(-4, 4), c = randNonZero(-4, 4);
+        const expr = fmtLinExpr([[a, "x"], [b, "y"], [c, "z"]]);
+        return {
+          fam: "y_lin_r3",
+          ruleBadge: "ℝ³ · Linear plane",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ satisfying ${expr} = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "Check (0, 0, 0), scaling by any number c, and adding two vectors that both give 0.",
+          explanation: `Yes — ${expr} = 0 defines a flat plane through (0, 0, 0). Zero passes, scaling multiplies 0 by c (still 0), and adding two solutions gives 0 + 0 = 0.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { cond: "z = 0 (all vectors of the form (x, y, 0))", desc: "the flat xy-floor in ℝ³" },
+          { cond: "x = 0 (all vectors of the form (0, y, z))", desc: "the flat yz-wall in ℝ³" },
+          { cond: "y = 0 (all vectors of the form (x, 0, z))", desc: "the flat xz-wall in ℝ³" },
+          { cond: "x = 0 and y = 0 (all vectors of the form (0, 0, z))", desc: "the z-axis line through the origin" },
+          { cond: "y = 0 and z = 0 (all vectors of the form (x, 0, 0))", desc: "the x-axis line through the origin" },
+        ]);
+        return {
+          fam: "y_zero_coord",
+          ruleBadge: "ℝ³ · Coordinate plane / axis",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${variant.cond} a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "If a coordinate is fixed at 0, can adding two such vectors or multiplying by c ever turn that 0 into a nonzero number?",
+          explanation: `Yes — this is ${variant.desc}. It contains (0, 0, 0), and adding or scaling vectors keeps the zero coordinate(s) permanently equal to 0.`,
+        };
+      },
+      () => {
+        const k = pick([-4, -3, -2, 2, 3, 4, 5]);
+        const pair = pick([["y", "x"], ["z", "x"], ["z", "y"], ["x", "y"]]);
+        return {
+          fam: "y_prop_r3",
+          ruleBadge: "ℝ³ · Proportional entries",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${pair[0]} = ${k}${pair[1]} a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `Rewrite ${pair[0]} = ${k}${pair[1]} as ${pair[0]} − (${k})${pair[1]} = 0 and check zero, scaling, and addition.`,
+          explanation: `Yes — ${pair[0]} = ${k}${pair[1]} is a homogeneous linear equation (the third variable is free). Zero satisfies 0 = ${k}(0), scaling preserves the ratio, and adding two valid vectors preserves it too.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { cond: "x = y = z (all three entries are equal)", shape: "the diagonal line through (0, 0, 0)" },
+          { cond: "x = y (first two entries are equal)", shape: "a flat plane through (0, 0, 0)" },
+          { cond: "x = −z (first and third entries are opposites)", shape: "a flat plane through (0, 0, 0)" },
+          { cond: "x = y and z = 0", shape: "a straight line on the xy-floor through (0, 0, 0)" },
+        ]);
+        return {
+          fam: "y_equal_entries",
+          ruleBadge: "ℝ³ · Equal / opposite entries",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${variant.cond} a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "Test (0, 0, 0), multiply a sample vector by c, and add two sample vectors.",
+          explanation: `Yes — this is ${variant.shape}. All three subspace rules (contains 0, closed under scaling, closed under addition) hold.`,
+        };
+      },
+      () => {
+        const isR2 = Math.random() < 0.45;
+        return {
+          fam: "y_zero_only",
+          ruleBadge: isR2 ? "ℝ² · Zero subspace" : "ℝ³ · Zero subspace",
+          prompt: isR2
+            ? "Is the set containing ONLY the single vector {(0, 0)} a subspace of ℝ²?"
+            : "Is the set containing ONLY the single vector {(0, 0, 0)} a subspace of ℝ³?",
+          expected: "yes",
+          hint: "Check all 3 rules on the 1-point set {0}: does it contain 0? What is 0 + 0? What is c · 0?",
+          explanation: `Yes — the zero subspace Z = {0} is the smallest possible subspace: it contains 0, 0 + 0 = 0 stays in Z, and c · 0 = 0 stays in Z.`,
+        };
+      },
+      () => {
+        const dim = pick([2, 3]);
+        return {
+          fam: "y_whole_space",
+          ruleBadge: `ℝ^${dim} · Whole space`,
+          prompt: `Is the entire space ℝ^${dim} (all ${dim}D real vectors with no restrictions) a subspace of ℝ^${dim}?`,
+          expected: "yes",
+          hint: "Every vector space is a subspace of itself if it passes the 3 closure rules.",
+          explanation: `Yes — ℝ^${dim} contains the zero vector, and adding or scaling any ${dim}D real vectors always gives another ${dim}D real vector.`,
+        };
+      },
+    ];
+
+    const noEasy = [
+      () => {
+        const isR2 = Math.random() < 0.35;
+        const a = randNonZero(-4, 4), b = randNonZero(-4, 4), c = randNonZero(-4, 4);
+        const k = randNonZero(-6, 6);
+        const expr = isR2 ? fmtLinExpr([[a, "x"], [b, "y"]]) : fmtLinExpr([[a, "x"], [b, "y"], [c, "z"]]);
+        const zeroVec = isR2 ? "(0, 0)" : "(0, 0, 0)";
+        return {
+          fam: "n_lin_shifted",
+          ruleBadge: isR2 ? "ℝ² · Shifted line" : "ℝ³ · Shifted plane",
+          prompt: `Is the set of all vectors ${isR2 ? "(x, y) in ℝ²" : "(x, y, z) in ℝ³"} satisfying ${expr} = ${k} a subspace?`,
+          expected: "no",
+          hint: `Plug in the zero vector ${zeroVec} first!`,
+          explanation: `No — plug in ${zeroVec}: ${expr} evaluates to 0 ≠ ${k}, so the zero vector is missing (and multiplying any solution by 2 gives ${2 * k} ≠ ${k}).`,
+        };
+      },
+      () => {
+        const k = randNonZero(-5, 5);
+        const coord = pick([
+          { name: "z", vec: `(0, 0, ${k})`, doubled: `(0, 0, ${2 * k})`, form: `(x, y, ${k})` },
+          { name: "x", vec: `(${k}, 0, 0)`, doubled: `(${2 * k}, 0, 0)`, form: `(${k}, y, z)` },
+          { name: "y", vec: `(0, ${k}, 0)`, doubled: `(0, ${2 * k}, 0)`, form: `(x, ${k}, z)` },
+        ]);
+        return {
+          fam: "n_fixed_nonzero",
+          ruleBadge: "ℝ³ · Shifted coordinate",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${coord.name} = ${k} (all vectors ${coord.form}) a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Does (0, 0, 0) belong to this set? What happens if you multiply by 2?",
+          explanation: `No — (0, 0, 0) has ${coord.name} = 0 ≠ ${k}. Also 2 × ${coord.vec} = ${coord.doubled} leaves the set.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-4, 4), b = randInt(-4, 4), c = randInt(-4, 4);
+        return {
+          fam: "n_single_nonzero_pt",
+          ruleBadge: "ℝ³ · Single nonzero point",
+          prompt: `Is the single-vector set {(${a}, ${b}, ${c})} a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Can a subspace contain only one nonzero point?",
+          explanation: `No — it does not contain (0, 0, 0), and scaling by 2 gives (${2 * a}, ${2 * b}, ${2 * c}), which is not in the set.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { cond: "x ≥ 0", dim: 3, pt: "(1, 0, 0)", neg: "(-1, 0, 0)", fail: "x = −1 < 0" },
+          { cond: "y ≤ 0", dim: 3, pt: "(0, -1, 0)", neg: "(0, 1, 0)", fail: "y = 1 > 0" },
+          { cond: "x ≥ 0 and y ≥ 0 (first quadrant)", dim: 2, pt: "(1, 1)", neg: "(-1, -1)", fail: "both coordinates become negative" },
+          { cond: "x + y ≥ 0", dim: 2, pt: "(1, 0)", neg: "(-1, 0)", fail: "x + y = −1 < 0" },
+          { cond: "x ≥ 0, y ≥ 0, and z ≥ 0 (first octant)", dim: 3, pt: "(1, 1, 1)", neg: "(-1, -1, -1)", fail: "all coordinates become negative" },
+          { cond: "z > 0", dim: 3, pt: "(0, 0, 1)", neg: "(0, 0, -1)", fail: "z = −1 ≤ 0 (and (0,0,0) is missing)" },
+        ]);
+        return {
+          fam: "n_ineq_half",
+          ruleBadge: `ℝ^${variant.dim} · Inequality trap`,
+          prompt: `Is the set of all vectors ${variant.dim === 2 ? "(x, y) in ℝ²" : "(x, y, z) in ℝ³"} where ${variant.cond} a subspace?`,
+          expected: "no",
+          hint: "Scaling must work for NEGATIVE numbers too — try multiplying a valid vector by −1!",
+          explanation: `No — scaling fails: ${variant.pt} is in the set, but (−1) × ${variant.pt} = ${variant.neg} breaks the rule (${variant.fail}).`,
+        };
+      },
+      () => {
+        const k = pick([1, 2, 3, -1, -2]);
+        const kStr = k === 1 ? "" : (k === -1 ? "−" : String(k));
+        const variant = pick([
+          { dim: 2, eq: `y = ${kStr}x²`, pt: `(1, ${k})`, sc: `(2, ${2 * k})`, check: `${k}·2² = ${4 * k} ≠ ${2 * k}` },
+          { dim: 3, eq: `z = ${kStr}x²`, pt: `(1, 0, ${k})`, sc: `(2, 0, ${2 * k})`, check: `${k}·2² = ${4 * k} ≠ ${2 * k}` },
+          { dim: 2, eq: `y = x³`, pt: "(1, 1)", sc: "(2, 2)", check: "2³ = 8 ≠ 2" },
+          { dim: 3, eq: `y = x² + z²`, pt: "(1, 1, 0)", sc: "(2, 2, 0)", check: "2² + 0² = 4 ≠ 2" },
+        ]);
+        return {
+          fam: "n_power_curve",
+          ruleBadge: `ℝ^${variant.dim} · Nonlinear curve`,
+          prompt: `Is the set of all vectors ${variant.dim === 2 ? "(x, y) in ℝ²" : "(x, y, z) in ℝ³"} where ${variant.eq} a subspace?`,
+          expected: "no",
+          hint: "Pick a simple nonzero point that works, then multiply it by 2 and re-check the equation.",
+          explanation: `No — scaling fails: ${variant.pt} satisfies ${variant.eq}, but 2 × ${variant.pt} = ${variant.sc} fails because ${variant.check}.`,
+        };
+      },
+      () => {
+        const dim = pick([2, 3]);
+        return {
+          fam: "n_nonzero_only",
+          ruleBadge: `ℝ^${dim} · Missing origin`,
+          prompt: `Is the set of all NONZERO vectors (v ≠ 0) in ℝ^${dim} a subspace of ℝ^${dim}?`,
+          expected: "no",
+          hint: "Check Rule 1: does every subspace have to contain the zero vector?",
+          explanation: `No — the zero vector is explicitly excluded (and scaling by 0 or adding v + (−v) = 0 immediately leaves the set).`,
+        };
+      },
+    ];
+
+    const yesNormal = [
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3);
+        const ay = fmtLinExpr([[a, "y"]]), by = fmtLinExpr([[b, "y"]]);
+        return {
+          fam: "y_two_eq_line",
+          ruleBadge: "ℝ³ · Intersection of 2 planes",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where x = ${ay} AND z = ${by} a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `Every vector has the form (${ay}, y, ${by}) = y·(${a}, 1, ${b}). Does that pass zero, scaling, and addition?`,
+          explanation: `Yes — both equations are homogeneous linear (x − (${ay}) = 0 and z − (${by}) = 0). Geometrically, this is the straight line through (0, 0, 0) spanned by (${a}, 1, ${b}).`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3), d = randNonZero(-3, 3);
+        const e1 = fmtLinExpr([[a, "x"], [b, "y"]]);
+        const e2 = fmtLinExpr([[c, "y"], [d, "z"]]);
+        return {
+          fam: "y_two_lin_planes",
+          ruleBadge: "ℝ³ · Two linear = 0 rules",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ satisfying BOTH ${e1} = 0 AND ${e2} = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "Remember: the intersection (AND) of two subspaces is ALWAYS a subspace!",
+          explanation: `Yes — each equation defines a subspace (plane through 0), and the intersection (AND) of two subspaces is always a subspace. Zero, scaling, and addition keep both equations equal to 0.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-4, 4), b = randNonZero(-4, 4), c = randInt(-4, 4);
+        const t1 = fmtLinExpr([[a, "t"]]), t2 = fmtLinExpr([[b, "t"]]), t3 = c === 0 ? "0" : fmtLinExpr([[c, "t"]]);
+        return {
+          fam: "y_param_line",
+          ruleBadge: "ℝ³ · Parametric line",
+          prompt: `Is the set of all vectors of the form (${t1}, ${t2}, ${t3}) for all real numbers t a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `Factor out t: (${t1}, ${t2}, ${t3}) = t · (${a}, ${b}, ${c}). What shape is all scalar multiples of one vector?`,
+          explanation: `Yes — this is the span of (${a}, ${b}, ${c}): setting t = 0 gives (0, 0, 0), adding t₁v + t₂v = (t₁ + t₂)v stays in the set, and scaling c(tv) = (ct)v stays in the set.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3), d = randNonZero(-3, 3);
+        const e1 = fmtLinExpr([[a, "s"], [b, "t"]]);
+        const e2 = fmtLinExpr([[c, "s"]]);
+        const e3 = fmtLinExpr([[d, "t"]]);
+        return {
+          fam: "y_param_plane",
+          ruleBadge: "ℝ³ · Parametric span",
+          prompt: `Is the set of all vectors of the form (${e1}, ${e2}, ${e3}) for all real numbers s and t a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `Rewrite it as s·(${a}, ${c}, 0) + t·(${b}, 0, ${d}) — all linear combinations of two fixed vectors.`,
+          explanation: `Yes — it is the span of (${a}, ${c}, 0) and (${b}, 0, ${d}). Every span of vectors passes through 0 (s = t = 0) and is closed under addition and scaling.`,
+        };
+      },
+      () => {
+        const k = pick([-3, -2, -1, 1, 2, 3, 4]);
+        const rhs = fmtLinExpr([[k, "z"]]);
+        return {
+          fam: "y_sum_eq_coord",
+          ruleBadge: "ℝ³ · Linear balance",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where x + y = ${rhs} a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `Move everything to one side: x + y − (${rhs}) = 0.`,
+          explanation: `Yes — moving ${rhs} to the left gives a pure homogeneous linear equation equal to 0, so (0, 0, 0), addition, and scaling all pass.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3), d = randNonZero(-3, 3);
+        const expr = fmtLinExpr([[a, "w"], [b, "x"], [c, "y"], [d, "z"]]);
+        return {
+          fam: "y_r4_lin",
+          ruleBadge: "ℝ⁴ · 4D hyperplane",
+          prompt: `Is the set of all 4D vectors (w, x, y, z) in ℝ⁴ satisfying ${expr} = 0 a subspace of ℝ⁴?`,
+          expected: "yes",
+          hint: "Subspace rules work identically in ℝ⁴ — check zero, scaling, and addition.",
+          explanation: `Yes — ${expr} = 0 is a homogeneous linear equation in ℝ⁴: (0,0,0,0) satisfies it, scaling multiplies 0 by c, and adding two solutions gives 0 + 0 = 0.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3);
+        return {
+          fam: "y_orthog_vec",
+          ruleBadge: "ℝ³ · Orthogonal complement",
+          prompt: `Is the set of all vectors v in ℝ³ that are perpendicular to u = (${a}, ${b}, ${c}) (meaning u · v = 0) a subspace of ℝ³?`,
+          expected: "yes",
+          hint: `u · v = 0 is literally the linear equation ${fmtLinExpr([[a, "x"], [b, "y"], [c, "z"]])} = 0!`,
+          explanation: `Yes — u · 0 = 0, u · (cv) = c(u · v) = 0, and u · (v₁ + v₂) = 0 + 0 = 0. All vectors perpendicular to a fixed vector always form a subspace.`,
+        };
+      },
+      () => {
+        const n = pick([2, 3]);
+        const variant = pick([
+          { desc: `symmetric ${n}×${n} matrices (Aᵀ = A)`, proof: "(0)ᵀ = 0, (cA)ᵀ = cAᵀ = cA, and (A + B)ᵀ = Aᵀ + Bᵀ = A + B" },
+          { desc: `skew-symmetric ${n}×${n} matrices (Aᵀ = −A)`, proof: "(0)ᵀ = −0, (cA)ᵀ = c(−A) = −(cA), and (A + B)ᵀ = −A − B = −(A + B)" },
+          { desc: `diagonal ${n}×${n} matrices`, proof: "the zero matrix is diagonal, and scaling or adding diagonal matrices keeps all off-diagonal entries 0" },
+          { desc: `upper triangular ${n}×${n} matrices`, proof: "the zero matrix is upper triangular, and scaling or adding upper triangular matrices keeps all entries below the diagonal 0" },
+          { desc: `${n}×${n} matrices with trace equal to 0 (sum of diagonal entries = 0)`, proof: "tr(0) = 0, tr(cA) = c·tr(A) = 0, and tr(A + B) = tr(A) + tr(B) = 0" },
+          { desc: `${n}×${n} matrices whose every row sums to 0`, proof: "the zero matrix has row sums 0, and scaling or adding keeps every row sum equal to 0" },
+        ]);
+        return {
+          fam: "y_mat_subspace",
+          ruleBadge: `Matrix space M_${n}×${n}`,
+          prompt: `Is the set of all ${variant.desc} a subspace of all ${n}×${n} matrices?`,
+          expected: "yes",
+          hint: "Check the zero matrix 0, scalar multiple cA, and sum A + B.",
+          explanation: `Yes — ${variant.proof}. All three subspace rules hold.`,
+        };
+      },
+      () => {
+        const k = pick([-2, -1, 0, 1, 2]);
+        const variant = pick([
+          { cond: `p(${k}) = 0`, proof: `0(${k}) = 0, (cp)(${k}) = c·0 = 0, and (p+q)(${k}) = 0 + 0 = 0` },
+          { cond: "p'(0) = 0 (zero slope at t = 0)", proof: "the zero polynomial has slope 0, and (cp + dq)'(0) = c·0 + d·0 = 0" },
+          { cond: "p(1) = p(−1)", proof: "this is equivalent to p(1) − p(−1) = 0, which is preserved by 0, scaling, and addition" },
+          { cond: "degree ≤ 2 (including the zero polynomial)", proof: "adding or scaling quadratic-or-lower polynomials never creates a t³ term, and the zero polynomial is included" },
+        ]);
+        return {
+          fam: "y_poly_sub",
+          ruleBadge: "Polynomial space P₂",
+          prompt: `Is the set of all polynomials p(t) = a + bt + ct² with ${variant.cond} a subspace of P₂?`,
+          expected: "yes",
+          hint: "Check the zero polynomial p(t) = 0, a scaled polynomial c·p(t), and a sum p(t) + q(t).",
+          explanation: `Yes — ${variant.proof}.`,
+        };
+      },
+    ];
+
+    const noNormal = [
+      () => {
+        const variant = pick([
+          { dim: 2, eq: "x · y = 0", a: "(1, 0)", b: "(0, 1)", sum: "(1, 1)", fail: "1 · 1 = 1 ≠ 0" },
+          { dim: 3, eq: "x · y = 0", a: "(1, 0, 0)", b: "(0, 1, 0)", sum: "(1, 1, 0)", fail: "1 · 1 = 1 ≠ 0" },
+          { dim: 3, eq: "y · z = 0", a: "(0, 1, 0)", b: "(0, 0, 1)", sum: "(0, 1, 1)", fail: "1 · 1 = 1 ≠ 0" },
+          { dim: 3, eq: "x · z = 0", a: "(1, 0, 0)", b: "(0, 0, 1)", sum: "(1, 0, 1)", fail: "1 · 1 = 1 ≠ 0" },
+          { dim: 3, eq: "x · y · z = 0", a: "(1, 1, 0)", b: "(0, 0, 1)", sum: "(1, 1, 1)", fail: "1 · 1 · 1 = 1 ≠ 0" },
+        ]);
+        return {
+          fam: "n_prod_zero",
+          ruleBadge: `ℝ^${variant.dim} · Union trap`,
+          prompt: `Is the set of all vectors ${variant.dim === 2 ? "(x, y) in ℝ²" : "(x, y, z) in ℝ³"} where ${variant.eq} a subspace?`,
+          expected: "no",
+          hint: "Zero and scaling BOTH pass — now test ADDITION with two different points where different entries are 0!",
+          explanation: `No — addition fails! Both ${variant.a} and ${variant.b} satisfy ${variant.eq}, but their sum ${variant.sum} gives ${variant.fail}.`,
+        };
+      },
+      () => {
+        const k = pick([1, 2, 3]);
+        const kStr = k === 1 ? "" : String(k);
+        const variant = pick([
+          { dim: 2, eq: `|x| = ${kStr}|y|`, why: `addition fails: (${k}, 1) + (${k}, −1) = (${2 * k}, 0) gives |${2 * k}| ≠ ${kStr}|0|` },
+          { dim: 2, eq: `y = ${kStr}|x|`, why: `scaling by −1 fails: (1, ${k}) passes, but (−1)(1, ${k}) = (−1, −${k}) has −${k} ≠ ${kStr}|−1|` },
+          { dim: 3, eq: "z = |x| + |y|", why: "scaling by −1 fails: (1, 0, 1) passes, but (−1, 0, −1) has −1 ≠ |−1| + |0| = 1" },
+          { dim: 3, eq: "|x| = |z|", why: "addition fails: (1, 0, 1) + (1, 0, −1) = (2, 0, 0) gives |2| ≠ |0|" },
+        ]);
+        return {
+          fam: "n_abs_trap",
+          ruleBadge: `ℝ^${variant.dim} · Absolute value trap`,
+          prompt: `Is the set of all vectors ${variant.dim === 2 ? "(x, y) in ℝ²" : "(x, y, z) in ℝ³"} where ${variant.eq} a subspace?`,
+          expected: "no",
+          hint: "Try multiplying by −1, and try adding two vectors with opposite signs!",
+          explanation: `No — ${variant.why}.`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), k = randNonZero(-4, 4);
+        const ay = fmtLinExpr([[a, "y"]]);
+        return {
+          fam: "n_two_eq_shifted",
+          ruleBadge: "ℝ³ · Shifted intersection",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where x = ${ay} AND z = ${k} a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Check BOTH equations at (0, 0, 0).",
+          explanation: `No — even though x = ${ay} passes through 0, the second rule z = ${k} excludes (0, 0, 0) (and doubling any valid vector makes z = ${2 * k} ≠ ${k}).`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { cond: "x, y, and z are all INTEGERS (whole numbers)", fail: "scaling by 1/2 breaks it: (1, 1, 1) is in the set, but (1/2)(1, 1, 1) = (0.5, 0.5, 0.5) is not integers" },
+          { cond: "the first entry x is an INTEGER (whole number)", fail: "scaling by 1/2 breaks it: (1, 0, 0) is in the set, but (0.5, 0, 0) is not" },
+          { cond: "x, y, and z are all RATIONAL numbers (fractions p/q)", fail: "scaling by an irrational real scalar √2 breaks it: √2 · (1, 0, 0) = (√2, 0, 0) is not rational" },
+        ]);
+        return {
+          fam: "n_integers_rationals",
+          ruleBadge: "ℝ³ · Discrete / scalar trap",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${variant.cond} a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Remember: scalar multiplication must work for EVERY real number c (including fractions like 1/2 and irrationals like √2)!",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+      () => {
+        const k = randNonZero(-4, 4), a = randNonZero(-3, 3), b = randNonZero(-3, 3);
+        const first = a < 0 ? `${k} − ${fmtLinExpr([[-a, "t"]])}` : `${k} + ${fmtLinExpr([[a, "t"]])}`;
+        const t2 = fmtLinExpr([[b, "t"]]);
+        return {
+          fam: "n_shifted_param",
+          ruleBadge: "ℝ³ · Shifted parametric line",
+          prompt: `Is the set of all vectors of the form (${first}, ${t2}, ${t2}) for all real numbers t a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Try to find a value of t that produces (0, 0, 0).",
+          explanation: `No — to make the 2nd and 3rd entries 0 you need t = 0, which gives (${k}, 0, 0) ≠ (0, 0, 0). The line misses the origin!`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { cond: "x = 0 OR y = 0", a: "(1, 0, 0)", b: "(0, 1, 0)", sum: "(1, 1, 0)" },
+          { cond: "x = y OR x = −y", a: "(1, 1, 0)", b: "(1, -1, 0)", sum: "(2, 0, 0)" },
+          { cond: "z = 0 OR x = 0", a: "(1, 0, 0)", b: "(0, 0, 1)", sum: "(1, 0, 1)" },
+        ]);
+        return {
+          fam: "n_union_or",
+          ruleBadge: "ℝ³ · Union (OR) trap",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ where ${variant.cond} a subspace of ℝ³?`,
+          expected: "no",
+          hint: "Intersection (AND) of subspaces is a subspace, but what about UNION (OR)? Try adding one vector from each branch!",
+          explanation: `No — union fails addition: ${variant.a} satisfies one branch and ${variant.b} satisfies the other, but ${variant.a} + ${variant.b} = ${variant.sum} satisfies NEITHER.`,
+        };
+      },
+      () => {
+        const r = pick([1, 2, 3]);
+        const variant = pick([
+          { dim: 2, desc: `x² + y² = ${r * r} (circle of radius ${r})`, fail: `(0, 0) fails (0 ≠ ${r * r}), and doubling (${r}, 0) gives (${2 * r}, 0) with radius ${2 * r}` },
+          { dim: 2, desc: `x² + y² ≤ ${r * r} (solid disk of radius ${r})`, fail: `scaling fails: (${r}, 0) is inside, but 2·(${r}, 0) = (${2 * r}, 0) shoots outside the disk` },
+          { dim: 3, desc: "‖v‖ = 1 (all unit vectors of length 1)", fail: "the zero vector has length 0 ≠ 1, and scaling a unit vector by 2 gives length 2" },
+          { dim: 3, desc: "‖v‖ ≤ 1 (all vectors of length at most 1)", fail: "scaling by 2 breaks it: (1, 0, 0) has length 1, but 2·(1, 0, 0) = (2, 0, 0) has length 2 > 1" },
+        ]);
+        return {
+          fam: "n_norm_ball",
+          ruleBadge: `ℝ^${variant.dim} · Bounded / norm set`,
+          prompt: `Is the set of all vectors in ℝ^${variant.dim} with ${variant.desc} a subspace?`,
+          expected: "no",
+          hint: "Try multiplying a vector in the set by 2!",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+      () => {
+        const k = randNonZero(-3, 3);
+        const variant = pick([
+          { desc: "invertible 2×2 matrices (det(A) ≠ 0)", fail: "the zero matrix is not invertible (and I + (−I) = 0 leaves the set)" },
+          { desc: "singular 2×2 matrices (det(A) = 0)", fail: "addition fails: [[1,0],[0,0]] and [[0,0],[0,1]] both have det = 0, but their sum is I with det(I) = 1 ≠ 0" },
+          { desc: "2×2 matrices with det(A) = 1", fail: "the zero matrix has det = 0 ≠ 1 (and det(2I) = 4 ≠ 1)" },
+          { desc: `2×2 matrices with trace equal to ${k} (tr(A) = ${k})`, fail: `the zero matrix has tr(0) = 0 ≠ ${k} (and scaling by 2 doubles the trace to ${2 * k})` },
+          { desc: "2×2 matrices whose entries are all ≥ 0", fail: "scaling by −1 turns positive entries negative and kicks the matrix out of the set" },
+          { desc: "singular 3×3 matrices (det(A) = 0)", fail: "addition fails: diag(1, 0, 0) + diag(0, 1, 1) = I has det = 1 ≠ 0" },
+        ]);
+        return {
+          fam: "n_mat_nonsub",
+          ruleBadge: "Matrix space · Classic trap",
+          prompt: `Is the set of all ${variant.desc} a subspace of all matrices of that size?`,
+          expected: "no",
+          hint: "Test the zero matrix, scaling by −1 or 2, AND adding two simple matrices like [[1,0],[0,0]] + [[0,0],[0,1]]!",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+      () => {
+        const k = randNonZero(-3, 3);
+        const deg = pick([2, 3]);
+        const variant = pick([
+          { desc: `polynomials p(t) of degree ≤ 2 with p(0) = ${k}`, fail: `the zero polynomial gives 0(0) = 0 ≠ ${k}` },
+          { desc: `polynomials p(t) of degree ≤ 2 with p(1) = ${k}`, fail: `the zero polynomial gives 0(1) = 0 ≠ ${k} (and (p+q)(1) = ${2 * k})` },
+          { desc: `polynomials of EXACT degree ${deg} (leading coefficient ≠ 0)`, fail: `the zero polynomial is missing, and t^${deg} + (−t^${deg}) = 0 drops below degree ${deg}` },
+        ]);
+        return {
+          fam: "n_poly_nonsub",
+          ruleBadge: "Polynomial space · Trap",
+          prompt: `Is the set of all ${variant.desc} a subspace of polynomials?`,
+          expected: "no",
+          hint: "Check whether the zero polynomial p(t) = 0 is included and whether adding two polynomials can cancel the top term.",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+    ];
+
+    const yesHard = [
+      () => {
+        const a = pick([1, 2, 3, 4]), b = pick([1, 2, 3, 4]), c = pick([1, 2, 3, 4]);
+        const expr = fmtLinExpr([[a, "x²"], [b, "y²"], [c, "z²"]]);
+        return {
+          fam: "yh_disguised_zero_sq",
+          ruleBadge: "ℝ³ · Boss disguise",
+          prompt: `Is the set of all real vectors (x, y, z) in ℝ³ satisfying ${expr} = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "Squares of real numbers are never negative — which real vector(s) can actually satisfy this?",
+          explanation: `Yes! Since ${a}x², ${b}y², ${c}z² ≥ 0, the ONLY real solution is (0, 0, 0). The zero subspace {(0, 0, 0)} is a valid 0D subspace!`,
+        };
+      },
+      () => {
+        const a = pick([1, 2, 3]), b = pick([1, 2, 3]), c = pick([1, 2, 3]);
+        const expr = fmtLinExpr([[a, "|x|"], [b, "|y|"], [c, "|z|"]]);
+        return {
+          fam: "yh_disguised_zero_abs",
+          ruleBadge: "ℝ³ · Boss disguise",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ satisfying ${expr} = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "Absolute values are ≥ 0 — can any nonzero vector make a sum of positive absolute values equal 0?",
+          explanation: `Yes! A sum of nonnegative terms equals 0 ONLY when x = y = z = 0. That leaves {(0, 0, 0)}, which IS a subspace.`,
+        };
+      },
+      () => {
+        const a = pick([1, 2, 3]), b = pick([1, 2, 3]);
+        const p1 = a === 1 ? "x − y" : `x − ${a}y`;
+        const p2 = b === 1 ? "y − z" : `y − ${b}z`;
+        return {
+          fam: "yh_disguised_line_sq",
+          ruleBadge: "ℝ³ · Sum of squares disguise",
+          prompt: `Is the set of all real vectors (x, y, z) in ℝ³ satisfying (${p1})² + (${p2})² = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "When does A² + B² = 0 for real numbers A and B?",
+          explanation: `Yes! Over ℝ, (${p1})² + (${p2})² = 0 holds if and only if BOTH ${p1} = 0 AND ${p2} = 0 — an intersection of two linear planes through 0 (a 1D line subspace!).`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3);
+        const expr = fmtLinExpr([[a, "x"], [b, "y"], [c, "z"]]);
+        return {
+          fam: "yh_disguised_plane_sq",
+          ruleBadge: "ℝ³ · Squared linear disguise",
+          prompt: `Is the set of all vectors (x, y, z) in ℝ³ satisfying (${expr})² = 0 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "When is u² = 0?",
+          explanation: `Yes! u² = 0 if and only if u = 0, so (${expr})² = 0 is literally the exact same plane ${expr} = 0 through the origin.`,
+        };
+      },
+      () => {
+        const k = pick([-3, -2, -1, 1, 2, 3]);
+        const mid = 2 * k;
+        const expr = fmtLinExpr([[1, "x²"], [mid, "xy"], [k * k, "y²"]]);
+        const lin = fmtLinExpr([[1, "x"], [k, "y"]]);
+        return {
+          fam: "yh_perfect_sq",
+          ruleBadge: "ℝ² · Factorable quadratic",
+          prompt: `Is the set of all real vectors (x, y) in ℝ² satisfying ${expr} = 0 a subspace of ℝ²?`,
+          expected: "yes",
+          hint: `Try factoring ${expr} as a perfect square!`,
+          explanation: `Yes! ${expr} factors as (${lin})² = 0, which holds if and only if ${lin} = 0 — a single straight line through the origin!`,
+        };
+      },
+      () => {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3), c = randNonZero(-3, 3);
+        const expr = fmtLinExpr([[a, "x"], [b, "y"], [c, "z"]]);
+        return {
+          fam: "yh_exp_disguise",
+          ruleBadge: "ℝ³ · Exponential disguise",
+          prompt: `Is the set of all real vectors (x, y, z) in ℝ³ satisfying e^(${expr}) = 1 a subspace of ℝ³?`,
+          expected: "yes",
+          hint: "For a real exponent u, when is e^u = 1?",
+          explanation: `Yes! For real numbers, e^u = 1 if and only if u = 0. So this is just the flat plane ${expr} = 0 through (0, 0, 0).`,
+        };
+      },
+      () => {
+        const k = pick([1, 2, -1, -2]);
+        const rhs = k === 1 ? "y³" : (k === -1 ? "−y³" : `${k * k * k}y³`);
+        const lin = fmtLinExpr([[1, "x"], [-k, "y"]]);
+        return {
+          fam: "yh_cube_r2",
+          ruleBadge: "ℝ² · Cube root disguise",
+          prompt: `Is the set of all real vectors (x, y) in ℝ² satisfying x³ = ${rhs} a subspace of ℝ²?`,
+          expected: "yes",
+          hint: "Take the real cube root of both sides — unlike x² = y², cube roots do NOT split into ±!",
+          explanation: `Yes! Over real numbers, x³ = ${rhs} ⇔ x = ${k === 1 ? "y" : (k === -1 ? "−y" : `${k}y`)} (i.e. ${lin} = 0), which is a single straight line through the origin!`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { desc: "2×2 matrices B that commute with a fixed matrix A (AB = BA)", proof: "A·0 = 0·A, A(cB) = c(AB) = c(BA) = (cB)A, and A(B₁+B₂) = (B₁+B₂)A" },
+          { desc: "2×2 matrices B such that AB = 0 (for a fixed 2×2 matrix A)", proof: "A·0 = 0, A(cB) = c(AB) = 0, and A(B₁+B₂) = 0 + 0 = 0" },
+          { desc: "3×3 matrices M that are BOTH symmetric (Mᵀ = M) AND have trace 0", proof: "the intersection of two subspaces (symmetric matrices and trace-0 matrices) is always a subspace" },
+          { desc: "vectors x in ℝ³ satisfying Ax = 0 (for a fixed 3×3 matrix A)", proof: "this is the nullspace N(A): A·0 = 0, A(cx) = 0, and A(x₁ + x₂) = 0" },
+          { desc: "vectors b in ℝ³ of the form b = Ax for some x in ℝ² (for a fixed 3×2 matrix A)", proof: "this is the column space C(A): 0 = A·0, c(Ax) = A(cx), and Ax₁ + Ax₂ = A(x₁ + x₂)" },
+        ]);
+        return {
+          fam: "yh_mat_commute_null",
+          ruleBadge: "Matrix / Linear map subspace",
+          prompt: `Is the set of all ${variant.desc} a subspace?`,
+          expected: "yes",
+          hint: "Test the zero element, scalar multiple c·(·), and sum of two elements using linearity of matrix multiplication.",
+          explanation: `Yes — ${variant.proof}.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { badge: "ℝ⁴ · Arithmetic progression", desc: "4D vectors (w, x, y, z) in ℝ⁴ whose entries form an arithmetic progression (x − w = y − x = z − y)", proof: "it is defined by two homogeneous linear equations: w − 2x + y = 0 and x − 2y + z = 0" },
+          { badge: "Function space · Parity", desc: "even functions f(t) on ℝ (satisfying f(−t) = f(t) for all t)", proof: "0 is even, c·f(−t) = c·f(t), and (f+g)(−t) = f(t) + g(t)" },
+          { badge: "Function space · Parity", desc: "odd functions f(t) on ℝ (satisfying f(−t) = −f(t) for all t)", proof: "0 is odd, c·f(−t) = −c·f(t), and (f+g)(−t) = −(f+g)(t)" },
+          { badge: "Function space · Homogeneous ODE", desc: "twice-differentiable functions y(t) satisfying y'' + 3y' − 2y = 0", proof: "y = 0 is a solution, and by linearity of differentiation any combination c₁y₁ + c₂y₂ also gives 0" },
+        ]);
+        return {
+          fam: "yh_func_arith",
+          ruleBadge: variant.badge,
+          prompt: `Is the set of all ${variant.desc} a subspace?`,
+          expected: "yes",
+          hint: "Check whether the condition is linear and equals 0 (or preserved identically under c·f + d·g).",
+          explanation: `Yes — ${variant.proof}.`,
+        };
+      },
+    ];
+
+    const noHard = [
+      () => {
+        const k = pick([1, 2, 3]);
+        const rhs = k === 1 ? "y²" : `${k * k}y²`;
+        return {
+          fam: "nh_diff_sq",
+          ruleBadge: "ℝ² · Factorable union trap",
+          prompt: `Is the set of all vectors (x, y) in ℝ² satisfying x² − ${rhs} = 0 a subspace of ℝ²?`,
+          expected: "no",
+          hint: `Factor x² − ${rhs} = 0! Does it split into ONE line or TWO crossing lines?`,
+          explanation: `No — x² − ${rhs} = (x − ${k === 1 ? "" : k}y)(x + ${k === 1 ? "" : k}y) = 0 is the UNION of two crossing lines! (${k}, 1) and (${k}, −1) both pass, but their sum (${2 * k}, 0) fails (${4 * k * k} ≠ 0).`,
+        };
+      },
+      () => {
+        return {
+          fam: "nh_cone",
+          ruleBadge: "ℝ³ · Double cone trap",
+          prompt: "Is the set of all vectors (x, y, z) in ℝ³ satisfying x² + y² = z² a subspace of ℝ³?",
+          expected: "no",
+          hint: "Both (0, 0, 0) AND scaling by any c pass! Try ADDING (1, 0, 1) and (0, 1, 1).",
+          explanation: "No — zero and scaling pass, but addition breaks the cone: (1, 0, 1) and (0, 1, 1) both give 1 = 1, yet their sum (1, 1, 2) gives 1² + 1² = 2 ≠ 4 = 2².",
+        };
+      },
+      () => {
+        return {
+          fam: "nh_cubes_r3",
+          ruleBadge: "ℝ³ · Cubic trap",
+          prompt: "Is the set of all vectors (x, y, z) in ℝ³ satisfying x³ + y³ + z³ = 0 a subspace of ℝ³?",
+          expected: "no",
+          hint: "Zero and scaling pass (since (cx)³ + (cy)³ + (cz)³ = c³·0 = 0) — test ADDITION with (1, −1, 0) and (1, 0, −1)!",
+          explanation: "No — addition fails! Both (1, −1, 0) and (1, 0, −1) satisfy x³ + y³ + z³ = 0, but their sum (2, −1, −1) gives 8 − 1 − 1 = 6 ≠ 0.",
+        };
+      },
+      () => {
+        const variant = pick([
+          { eq: "x·y + z = 0", pt: "(1, 1, −1)", sc: "(2, 2, −2)", fail: "2·2 + (−2) = 2 ≠ 0" },
+          { eq: "x·z = y", pt: "(1, 1, 1)", sc: "(2, 2, 2)", fail: "2·2 = 4 ≠ 2" },
+          { eq: "w·z − x·y = 0 in ℝ⁴", pt: "(1, 0, 0, 0) + (0, 0, 0, 1) = (1, 0, 0, 1)", sc: null, fail: "1·1 − 0·0 = 1 ≠ 0 (addition fails!)" },
+        ]);
+        return {
+          fam: "nh_bilinear",
+          ruleBadge: variant.sc ? "ℝ³ · Product nonlinearity" : "ℝ⁴ · Determinant = 0 disguise",
+          prompt: variant.sc
+            ? `Is the set of all vectors (x, y, z) in ℝ³ satisfying ${variant.eq} a subspace of ℝ³?`
+            : "Is the set of all 4D vectors (w, x, y, z) in ℝ⁴ satisfying w·z − x·y = 0 a subspace of ℝ⁴?",
+          expected: "no",
+          hint: variant.sc ? "Zero passes — try scaling a simple nonzero solution by 2!" : "Notice wz − xy is det([[w,x],[y,z]]) — test ADDITION with (1,0,0,0) and (0,0,0,1)!",
+          explanation: variant.sc
+            ? `No — scaling fails: ${variant.pt} satisfies ${variant.eq}, but 2 × ${variant.pt} = ${variant.sc} gives ${variant.fail}.`
+            : `No — ${variant.pt} gives ${variant.fail}.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { eq: "sin(x) = 0", pt: "(π, 0)", half: "(π/2, 0)", fail: "sin(π/2) = 1 ≠ 0" },
+          { eq: "cos(x) = 1", pt: "(2π, 0)", half: "(π, 0)", fail: "cos(π) = −1 ≠ 1" },
+        ]);
+        return {
+          fam: "nh_trig",
+          ruleBadge: "ℝ² · Periodic trig trap",
+          prompt: `Is the set of all vectors (x, y) in ℝ² satisfying ${variant.eq} a subspace of ℝ²?`,
+          expected: "no",
+          hint: "Zero passes, and integer multiples pass — what happens if you scale a nonzero solution by 1/2?",
+          explanation: `No — scaling by 1/2 fails: ${variant.pt} satisfies ${variant.eq}, but (1/2)·${variant.pt} = ${variant.half} gives ${variant.fail}.`,
+        };
+      },
+      () => {
+        const variant = pick([
+          { desc: "2×2 matrices with rank ≤ 1", fail: "addition fails: [[1,0],[0,0]] and [[0,0],[0,1]] each have rank 1, but their sum I has rank 2" },
+          { desc: "2×2 orthogonal matrices (QᵀQ = I)", fail: "the zero matrix is not orthogonal, and I + I = 2I has (2I)ᵀ(2I) = 4I ≠ I" },
+          { desc: "2×2 idempotent matrices (A² = A)", fail: "scaling fails: I satisfies I² = I, but (2I)² = 4I ≠ 2I" },
+          { desc: "2×2 matrices whose every row sums to 1", fail: "the zero matrix has row sums 0 ≠ 1 (and scaling by 2 gives row sums 2)" },
+          { desc: "2×2 matrices B satisfying AB = I (for a fixed invertible A)", fail: "the zero matrix gives A·0 = 0 ≠ I" },
+        ]);
+        return {
+          fam: "nh_mat_boss",
+          ruleBadge: "Matrix space · Boss trap",
+          prompt: `Is the set of all ${variant.desc} a subspace of all 2×2 matrices?`,
+          expected: "no",
+          hint: "Check the zero matrix 0, scaling by 2, and adding two simple diagonal matrices.",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+      () => {
+        const k = randNonZero(-4, 4);
+        const variant = pick([
+          { badge: "ℝ³ · Inhomogeneous Ax = b", desc: "vectors x in ℝ³ satisfying Ax = b (where b ≠ 0 is a fixed nonzero vector)", fail: "x = 0 gives A·0 = 0 ≠ b, so the origin is missing" },
+          { badge: "Function space · Inhomogeneous ODE", desc: `twice-differentiable functions y(t) satisfying y'' + y = ${k}`, fail: `the zero function y = 0 gives 0 + 0 = 0 ≠ ${k}` },
+          { badge: "Function space · Nonnegative functions", desc: "real functions f(t) satisfying f(t) ≥ 0 for all t", fail: "scaling by −1 turns f(t) = 1 into −1 < 0" },
+        ]);
+        return {
+          fam: "nh_inhomog_func",
+          ruleBadge: variant.badge,
+          prompt: `Is the set of all ${variant.desc} a subspace?`,
+          expected: "no",
+          hint: "Check the zero element first, then scaling by −1.",
+          explanation: `No — ${variant.fail}.`,
+        };
+      },
+      () => {
+        return {
+          fam: "nh_quadrants_1_3",
+          ruleBadge: "ℝ² · Double-quadrant boss trap",
+          prompt: "Is the set of all vectors (x, y) in ℝ² where x · y ≥ 0 (1st and 3rd quadrants together) a subspace of ℝ²?",
+          expected: "no",
+          hint: "Watch out! (0, 0) passes AND scaling by −1 ALSO passes (since (−x)(−y) = xy ≥ 0). Test ADDITION!",
+          explanation: "No — zero AND scaling (even by negatives!) both pass, but ADDITION breaks it: (1, 2) and (−2, −1) both have xy = 2 ≥ 0, yet their sum (−1, 1) has (−1)(1) = −1 < 0!",
+        };
+      },
+    ];
+
+    // Pick 50% YES, 50% NO strictly balanced, pulling from appropriate difficulty pools
+    const wantYes = Math.random() < 0.5;
+    let pool;
+    if (diff === "easy") {
+      pool = wantYes ? yesEasy : noEasy;
+    } else if (diff === "normal") {
+      pool = wantYes ? [...yesEasy.slice(0, 3), ...yesNormal] : [...noEasy.slice(0, 2), ...noNormal];
+    } else {
+      pool = wantYes ? [...yesNormal.slice(5), ...yesHard] : [...noNormal.slice(4), ...noHard];
+    }
+
+    let chosen = null;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const cand = pick(pool)();
+      if (!_recentSubspaceFams.includes(cand.fam)) {
+        chosen = cand;
+        break;
+      }
+      chosen = cand;
+    }
+    _recentSubspaceFams.push(chosen.fam);
+    if (_recentSubspaceFams.length > 6) _recentSubspaceFams.shift();
+    return chosen;
   }
 
   function makeQuestion(genId, difficulty) {
@@ -1989,6 +2744,26 @@
       };
     }
 
+    if (genId === "sub_check") {
+      const sc = buildVerifiedSubspaceCheck(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.1", difficulty: diff,
+        title: "Subspace test",
+        prompt: sc.prompt,
+        ruleBadge: sc.ruleBadge,
+        given: [],
+        answerType: "choice",
+        choices: [
+          { id: "yes", label: "Yes, it is a subspace" },
+          { id: "no", label: "No, not a subspace" },
+        ],
+        expected: sc.expected,
+        hint: sc.hint,
+        explanation: sc.explanation,
+        solverPayload: null,
+      };
+    }
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -2094,6 +2869,12 @@
   }
 
   function gradeExamAnswer(q, rawInput) {
+    if (q.answerType === "choice") {
+      const str = Array.isArray(rawInput) ? (Array.isArray(rawInput[0]) ? rawInput[0][0] : rawInput[0]) : rawInput;
+      const val = String(str || "").trim().toLowerCase();
+      const ok = val === String(q.expected || "").toLowerCase();
+      return { correct: ok, rightCount: ok ? 1 : 0, totalCount: 1, cellStates: [[ok]], note: "" };
+    }
     if (q.answerType === "scalar") {
       const raw = Array.isArray(rawInput) ? (Array.isArray(rawInput[0]) ? rawInput[0][0] : rawInput[0]) : rawInput;
       const parsed = tryParseFrac(raw);

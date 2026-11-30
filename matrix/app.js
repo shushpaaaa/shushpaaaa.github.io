@@ -1432,6 +1432,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       { id: "palu3", label: "PA = LU" },
       { id: "ldl3", label: "S = LDLᵀ" },
       { id: "null2x3", label: "Nullspace" },
+      { id: "subspace_check", label: "Subspace?" },
     ];
 
     const diffs = [
@@ -1445,7 +1446,25 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     let totalCells = 0, rightCells = 0;
     let drillNote = "";
 
-    if (d.expectedMatrices) {
+    if (d.expectedChoice) {
+      totalCells = 1;
+      const picked = (state.drillInputs && state.drillInputs[0] && state.drillInputs[0][0]) || "";
+      const ok = picked === d.expectedChoice;
+      if (ok) rightCells = 1;
+      allCorrect = state.drillChecked && ok;
+      const btns = d.choices.map(c => {
+        const isSel = picked === c.id;
+        const cls = ["choice-btn"];
+        if (state.drillChecked) {
+          if (isSel) cls.push(ok ? "correct" : "wrong");
+          else if (c.id === d.expectedChoice) cls.push("correct");
+        } else if (isSel) {
+          cls.push("selected");
+        }
+        return `<button type="button" class="${cls.join(" ")}" data-drill-choice="${escapeHtml(c.id)}"><span class="choice-radio" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></button>`;
+      }).join("");
+      inputArea = `<div class="choice-grid" role="radiogroup" aria-label="Subspace verdict">${btns}</div>`;
+    } else if (d.expectedMatrices) {
       const grade = state.drillChecked
         ? E.gradeExamAnswer({ kind: d.kind, A: d.A, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
         : null;
@@ -1510,7 +1529,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
 
     let revealHtml = "";
-    if (state.drillReveal) {
+    if (d.expectedChoice && (state.drillChecked || state.drillReveal)) {
+      const verdict = d.expectedChoice === "yes" ? "Yes, it is a subspace" : "No, not a subspace";
+      revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>${verdict}:</strong> ${formatMathHtml(d.explanation)}</div>`;
+    } else if (state.drillReveal) {
       if (d.expectedMatrices) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`;
       } else if (d.expected) {
@@ -1523,15 +1545,23 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
 
     const matLabel = d.kind === "ldl3" ? "S" : "A";
-    const problemLayout = d.expectedMatrices
-      ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
-           <div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>
+    const problemLayout = d.expectedChoice
+      ? `<div style="display:flex;flex-direction:column;gap:16px;margin:16px 0 20px 0;">
+           <div class="subspace-prompt-card">
+             ${d.ruleBadge ? `<span class="status-pill neutral" style="align-self:flex-start;">${escapeHtml(d.ruleBadge)}</span>` : ""}
+             <p class="subspace-prompt-text">${formatMathHtml(d.prompt)}</p>
+           </div>
            ${inputArea}
          </div>`
-      : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
-           ${renderMatrix(d.A, { label: matLabel })}
-           ${inputArea}
-         </div>`;
+      : (d.expectedMatrices
+        ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
+             <div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>
+             ${inputArea}
+           </div>`
+        : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
+             ${renderMatrix(d.A, { label: matLabel })}
+             ${inputArea}
+           </div>`);
 
     return `
       <section class="exam-launch-card">
@@ -1549,7 +1579,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         <div class="card-header">
           <div>
             <h2 class="card-title">No-calculator quick trainer</h2>
-            <p class="card-caption">${formatMathHtml(d.prompt)}</p>
+            <p class="card-caption">${d.expectedChoice ? "Test all 3 subspace rules: contains zero, closed under scaling, and closed under addition" : formatMathHtml(d.prompt)}</p>
           </div>
           <div class="drill-controls">
             <div class="segmented" role="group" aria-label="Drill difficulty">
@@ -1564,15 +1594,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         ${problemLayout}
 
         <div style="margin-bottom: 16px;">
-          ${renderMethodPills(D.getDocsForProblem(d.kind, d.A.length), "Ways to solve this:")}
+          ${renderMethodPills(D.getDocsForProblem(d.kind, d.A ? d.A.length : 3), "Ways to solve this:")}
         </div>
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" data-action="drill-check">Verify answer</button>
-          <button class="btn" data-action="drill-reveal">${state.drillReveal ? "Hide solution" : "Reveal solution"}</button>
+          <button class="btn" data-action="drill-reveal">${state.drillReveal ? "Hide explanation" : (d.expectedChoice ? "Reveal explanation" : "Reveal solution")}</button>
           <button class="btn" data-action="drill-new">New problem</button>
-          <button class="btn" data-action="drill-open-solver">Open in workspace</button>
-          ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? "Exact match" : `${rightCells} of ${totalCells} cells correct`}</span>` : ""}
+          ${d.A ? `<button class="btn" data-action="drill-open-solver">Open in workspace</button>` : ""}
+          ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? (d.expectedChoice ? "Correct" : "Exact match") : (d.expectedChoice ? "Incorrect" : `${rightCells} of ${totalCells} cells correct`)}</span>` : ""}
           ${drillNote ? `<span class="config-hint">${formatMathHtml(drillNote)}</span>` : ""}
         </div>
         ${revealHtml}
@@ -1898,6 +1928,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   function emptyAnswerFor(q) {
+    if (q.answerType === "choice") return [[""]];
     if (q.answerType === "scalar") return [[""]];
     if (q.answerType === "pair") return [["", ""]];
     if (q.answerType === "vector") return [Array(q.expected.length).fill("")];
@@ -2537,6 +2568,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   function renderExpectedSolution(q) {
+    if (q.answerType === "choice") {
+      const match = (q.choices || []).find(c => c.id === q.expected);
+      return `<div class="mono-block">${escapeHtml(match ? match.label : String(q.expected))}</div>`;
+    }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected))}</div>`;
     }
@@ -2555,6 +2590,23 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   function renderExamAnswerInputs(q, raw, checked, grade) {
     const ro = checked ? "readonly" : "";
     const showCellState = Boolean(grade && grade.cellStates);
+    if (q.answerType === "choice") {
+      const picked = (raw && raw[0] && raw[0][0]) || "";
+      const btns = (q.choices || []).map(c => {
+        const isSel = picked === c.id;
+        const cls = ["choice-btn"];
+        if (checked && grade) {
+          if (isSel) cls.push(grade.correct ? "correct" : "wrong");
+          else if (c.id === q.expected) cls.push("correct");
+        } else if (showCellState && isSel && !grade.correct) {
+          cls.push("wrong");
+        } else if (isSel) {
+          cls.push("selected");
+        }
+        return `<button type="button" class="${cls.join(" ")}" data-exam-choice="${escapeHtml(c.id)}" ${checked ? "disabled" : ""}><span class="choice-radio" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></button>`;
+      }).join("");
+      return `<div class="choice-grid" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
+    }
     if (q.answerType === "multi_matrix") {
       const blocks = q.expectedMatrices.map((sp, k) => {
         const m = sp.data.length, n = sp.data[0].length;
@@ -2671,11 +2723,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     let feedbackHtml = "";
     if (isRetryMode && !checked && grade && !grade.correct) {
       // Wrong attempt with extra chances remaining: hide exact answer & derivation, show attempts left
+      const retryMsg = q.answerType === "choice"
+        ? "Re-check all 3 subspace rules (zero, scaling, and addition) and try again"
+        : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`;
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <span class="status-pill neg"><span class="dot"></span>Incorrect · ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} left</span>
-            <span class="config-hint">${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again</span>
+            <span class="config-hint">${retryMsg}</span>
           </div>
           ${grade.note ? `<div class="info-banner">${formatMathHtml(grade.note)}</div>` : ""}
         </div>
@@ -2683,10 +2738,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     } else if (checked && grade) {
       const exhaustedWrong = isRetryMode && !grade.correct;
       const statusText = grade.correct
-        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on try ${usedAtt} of ${totalTries}` : "Exact match")
+        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on try ${usedAtt} of ${totalTries}` : (q.answerType === "choice" ? "Correct" : "Exact match"))
         : (exhaustedWrong
             ? `Totally wrong · No attempts left`
-            : `${grade.rightCount} of ${grade.totalCount} entries correct`);
+            : (q.answerType === "choice" ? "Incorrect" : `${grade.rightCount} of ${grade.totalCount} entries correct`));
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -2744,6 +2799,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(topicObj.name)}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
+              ${q.ruleBadge ? `<span class="status-pill neutral">${escapeHtml(q.ruleBadge)}</span>` : ""}
               ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
@@ -2757,7 +2813,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+            <span class="stat-label">${q.answerType === "choice" ? "Select your verdict (test zero, scaling, and addition)" : "Your answer (exact integer or fraction such as -3/2)"}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -2807,7 +2863,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const raw = ex.answers[i];
       let userText = "No answer entered";
       if (hasAnyInput(raw)) {
-        if (q.answerType === "scalar") userText = raw[0][0];
+        if (q.answerType === "choice") {
+          const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
+          userText = mChoice ? mChoice.label : raw[0][0];
+        } else if (q.answerType === "scalar") userText = raw[0][0];
         else if (q.answerType === "pair") userText = `${q.answerLabels[0]} = ${raw[0][0] || "—"}, ${q.answerLabels[1]} = ${raw[0][1] || "—"}`;
         else if (q.answerType === "vector") userText = `[ ${raw[0].map(v => v || "—").join(", ")} ]ᵀ`;
         else if (q.answerType === "multi_matrix") {
@@ -3566,6 +3625,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.vecU = resizeVec(state.vecU, state.vecDim);
         state.vecV = resizeVec(state.vecV, state.vecDim);
         render();
+      } else if (t.dataset.drillChoice) {
+        state.drillInputs = [[t.dataset.drillChoice]];
+        state.drillChecked = false;
+        render();
       } else if (t.dataset.drillKind) {
         state.drillKind = t.dataset.drillKind;
         ensureDrill(true); render();
@@ -3818,6 +3881,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const [kind, deltaStr] = t.dataset.rulerStep.split(":");
         const cur = kind === "count" ? ex.count : (kind === "timer" ? ex.timerMin : ex.maxAttempts);
         updateRulerDOM(exHost, kind, cur + Number(deltaStr), true);
+        return;
+      }
+
+      if (t.dataset.examChoice) {
+        if (ex.phase === "active" && !ex.checked[ex.current]) {
+          ex.answers[ex.current] = [[t.dataset.examChoice]];
+          saveActiveExamState();
+          renderExamOverlay();
+        }
         return;
       }
 

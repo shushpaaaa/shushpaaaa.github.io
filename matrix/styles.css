@@ -2375,3 +2375,131 @@ body.exam-open {
   from { opacity: 0; transform: scale(0.97) translateY(4px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
+
+/* Binary Choice Selector (Subspace Yes / No checks) */
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 520px;
+}
+
+.choice-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.choice-btn:hover:not(:disabled) {
+  border-color: var(--text-muted);
+  background: var(--bg-raised);
+}
+
+.choice-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.choice-btn:disabled {
+  cursor: default;
+}
+
+.choice-radio {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.choice-radio::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.choice-btn.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.choice-btn.selected .choice-radio {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.choice-btn.selected .choice-radio::after {
+  background: var(--accent-on);
+}
+
+.choice-btn.correct {
+  border-color: var(--pos);
+  background: var(--pos-soft);
+  color: var(--pos);
+}
+
+.choice-btn.correct .choice-radio {
+  border-color: var(--pos);
+  background: var(--pos);
+}
+
+.choice-btn.correct .choice-radio::after {
+  background: #ffffff;
+}
+
+.choice-btn.wrong {
+  border-color: var(--neg);
+  background: var(--neg-soft);
+  color: var(--neg);
+}
+
+.choice-btn.wrong .choice-radio {
+  border-color: var(--neg);
+  background: var(--neg);
+}
+
+.choice-btn.wrong .choice-radio::after {
+  background: #ffffff;
+}
+
+.subspace-prompt-card {
+  padding: 18px 20px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subspace-prompt-text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+@media (max-width: 600px) {
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+}

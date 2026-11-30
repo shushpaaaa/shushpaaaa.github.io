@@ -228,12 +228,18 @@
       difficulty: q.difficulty,
       title: q.title,
       prompt: q.prompt,
+      ruleBadge: q.ruleBadge || null,
       given: serializeVal(q.given || []),
       answerType: q.answerType,
       answerLabel: q.answerLabel || null,
       answerLabels: q.answerLabels || null,
     };
-    if (q.answerType === "vector") {
+    if (q.answerType === "choice") {
+      pub.choices = Array.isArray(q.choices) ? q.choices.map(c => ({ id: c.id, label: c.label })) : [
+        { id: "yes", label: "Yes, it is a subspace" },
+        { id: "no", label: "No, not a subspace" },
+      ];
+    } else if (q.answerType === "vector") {
       pub.answerLen = q.expected.length;
     } else if (q.answerType === "matrix") {
       pub.answerRows = q.expected.length;
@@ -276,6 +282,7 @@
   }
 
   function emptyAnswerFor(q) {
+    if (q.answerType === "choice") return [[""]];
     if (q.answerType === "scalar") return [[""]];
     if (q.answerType === "pair") return [["", ""]];
     if (q.answerType === "vector") {
@@ -353,6 +360,10 @@
   }
 
   function renderExpectedSolution(q, decimal = false) {
+    if (q.answerType === "choice") {
+      const m = (q.choices || []).find(c => c.id === q.expected);
+      return `<div class="mono-block">${escapeHtml(m ? m.label : String(q.expected ?? ""))}</div>`;
+    }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected, decimal))}</div>`;
     }
@@ -370,6 +381,28 @@
 
   function renderAnswerInputs(q, raw, readonly = false, grade = null) {
     const ro = readonly ? "readonly" : "";
+    if (q.answerType === "choice") {
+      const picked = (raw && raw[0] && raw[0][0]) || "";
+      const choices = Array.isArray(q.choices) && q.choices.length
+        ? q.choices
+        : [
+            { id: "yes", label: "Yes, it is a subspace" },
+            { id: "no", label: "No, not a subspace" },
+          ];
+      const dis = readonly ? "disabled" : "";
+      const btns = choices.map(c => {
+        const isSel = picked === c.id;
+        const cls = ["choice-btn"];
+        if (grade) {
+          if (isSel) cls.push(grade.correct ? "correct" : "wrong");
+          else if (readonly && q.expected !== undefined && c.id === q.expected) cls.push("correct");
+        } else if (isSel) {
+          cls.push("selected");
+        }
+        return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(c.id)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></button>`;
+      }).join("");
+      return `<div class="choice-grid" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
+    }
     if (q.answerType === "multi_matrix") {
       const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ label: sp.label, rows: sp.data.length, cols: sp.data[0].length }));
       const blocks = shapes.map((sp, k) => {
@@ -446,6 +479,11 @@
 
   function formatUserAnswerText(q, raw) {
     if (!hasAnyInput(raw)) return "No answer entered";
+    if (q.answerType === "choice") {
+      const val = String((raw && raw[0] && raw[0][0]) || "");
+      const m = (q.choices || []).find(c => c.id === val);
+      return m ? m.label : val;
+    }
     if (q.answerType === "scalar") return String(raw[0][0] || "—");
     if (q.answerType === "pair") {
       const labels = q.answerLabels || ["a", "b"];

@@ -1742,7 +1742,7 @@
           ${S.renderGiven(q.given)}
 
           <div class="exam-answer-box">
-            <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
+            <span class="stat-label">${q.answerType === "choice" ? "Select your verdict (test zero, scaling, and addition)" : "Your answer (exact integer or fraction such as -3/2)"}</span>
             ${S.renderAnswerInputs(q, p.answers[idx], isLocked, grade)}
           </div>
 
@@ -2128,6 +2128,16 @@
         updatePreviewView({ preserveScroll: true });
         return;
       }
+      if (t.dataset.testChoice && state.preview.open && state.preview.mode === "student" && state.preview.step === "question") {
+        const idx = state.preview.current;
+        if (!(state.preview.locked && state.preview.locked[idx])) {
+          state.preview.answers[idx] = [[t.dataset.testChoice]];
+          delete state.preview.checked[idx];
+          updatePreviewView({ preserveScroll: true });
+        }
+        return;
+      }
+
       if (t.dataset.prevCheck) {
         const p = state.preview;
         const idx = p.current;
