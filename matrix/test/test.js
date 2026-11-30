@@ -16,6 +16,9 @@
     studentName: "",
     questions: [],
     answers: [],
+    attemptsUsed: [],
+    locked: [],
+    grades: [],
     current: 0,
     startTime: 0,
     elapsedSec: 0,
@@ -26,6 +29,10 @@
   let timerId = null;
   let allowIntentionalReload = false;
   let lastPersistTs = 0;
+
+  function getMaxAttempts() {
+    return Number((state.test && state.test.settings && state.test.settings.maxAttempts) || 0);
+  }
 
   function storageKeyFor(slug) {
     return `matrixlab-student-attempt-${slug || state.slug || "default"}`;
@@ -43,6 +50,9 @@
         topicGeneratedCount: state.topicGeneratedCount || state.questions.length,
         questions: S.serializeVal(state.questions),
         answers: state.answers,
+        attemptsUsed: state.attemptsUsed,
+        locked: state.locked,
+        grades: S.serializeVal(state.grades),
         current: state.current,
         elapsedSec,
       }));
@@ -69,6 +79,15 @@
       state.answers = Array.isArray(snap.answers) && snap.answers.length === state.questions.length
         ? snap.answers
         : state.questions.map(S.emptyAnswerFor);
+      state.attemptsUsed = Array.isArray(snap.attemptsUsed) && snap.attemptsUsed.length === state.questions.length
+        ? snap.attemptsUsed
+        : state.questions.map(() => 0);
+      state.locked = Array.isArray(snap.locked) && snap.locked.length === state.questions.length
+        ? snap.locked
+        : state.questions.map(() => false);
+      state.grades = Array.isArray(snap.grades) && snap.grades.length === state.questions.length
+        ? S.hydrateVal(snap.grades)
+        : state.questions.map(() => null);
       state.current = Math.max(0, Math.min(Number(snap.current) || 0, state.questions.length - 1));
       state.elapsedSec = Math.max(0, Number(snap.elapsedSec) || 0);
       state.startTime = Date.now() - state.elapsedSec * 1000;
@@ -223,6 +242,9 @@
     }
 
     state.answers = state.questions.map(S.emptyAnswerFor);
+    state.attemptsUsed = state.questions.map(() => 0);
+    state.locked = state.questions.map(() => false);
+    state.grades = state.questions.map(() => null);
     state.current = 0;
     state.startTime = Date.now();
     state.elapsedSec = 0;
@@ -234,6 +256,24 @@
     render(true);
     const first = document.querySelector("input[data-test-cell], input[data-test-mcell]");
     if (first) first.focus();
+  }
+
+  function checkCurrentStudentQuestion() {
+    const maxAtt = getMaxAttempts();
+    if (maxAtt <= 0) return;
+    const i = state.current;
+    if (state.locked[i]) return;
+    const qFull = S.unpackVerifier(state.questions[i]);
+    if (!qFull || (qFull.expected === undefined && !(Array.isArray(qFull.expectedMatrices) && qFull.expectedMatrices.length))) return;
+    const g = E.gradeExamAnswer(qFull, state.answers[i]);
+    state.grades[i] = g;
+    state.attemptsUsed[i] = (state.attemptsUsed[i] || 0) + 1;
+    if (g.correct || state.attemptsUsed[i] >= maxAtt) {
+      state.locked[i] = true;
+    }
+    state.confirmSubmit = false;
+    saveActiveAttempt();
+    render();
   }
 
   async function submitAttempt(force = false) {
@@ -264,6 +304,9 @@
       if (t.mode === "topic") {
         const topicOnly = state.questions.slice(0, state.topicGeneratedCount || state.questions.length);
         payload.questions_snapshot = S.serializeVal(topicOnly);
+      }
+      if (getMaxAttempts() > 0) {
+        payload.grades_snapshot = { attemptsUsed: state.attemptsUsed };
       }
 
       await S.sbRest("matrix_submissions", {
@@ -341,6 +384,7 @@
         ? (t.questions_public || []).length
         : (((t.settings && t.settings.count) || 5) + (t.questions_public || []).length);
       const timerMin = Number((t.settings && t.settings.timerMin) || 0);
+      const maxAtt = getMaxAttempts();
       const diff = (t.settings && t.settings.difficulty) || "normal";
       return `
         <main class="auth-main">
@@ -354,6 +398,7 @@
               <span class="status-pill neutral">${qCount} question${qCount === 1 ? "" : "s"}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(diff)}</span>
               <span class="status-pill neutral">${timerMin > 0 ? `${timerMin} min limit` : "Untimed"}</span>
+              ${maxAtt > 0 ? `<span class="status-pill neutral">${maxAtt} ${maxAtt === 1 ? "attempt" : "attempts"} / question</span>` : ""}
             </div>
 
             <form id="student-name-form" style="display:flex;flex-direction:column;gap:14px;">
@@ -401,27 +446,78 @@
     // Active test screen
     const idx = state.current;
     const q = state.questions[idx];
+    const qFull = S.unpackVerifier(q);
     const total = state.questions.length;
-    const answeredCount = state.answers.filter(S.hasAnyInput).length;
+    const maxAtt = getMaxAttempts();
+    const isRetryMode = maxAtt > 0 && Boolean(qFull && (qFull.expected !== undefined || (Array.isArray(qFull.expectedMatrices) && qFull.expectedMatrices.length)));
+    const usedAtt = (state.attemptsUsed && state.attemptsUsed[idx]) || 0;
+    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
+    const isLocked = Boolean(state.locked && state.locked[idx]);
+    const grade = (state.grades && state.grades[idx]) || null;
+    const answeredCount = isRetryMode
+      ? state.locked.filter(Boolean).length
+      : state.answers.filter(S.hasAnyInput).length;
     const pct = Math.round((answeredCount / Math.max(1, total)) * 100);
     const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
 
     const pills = state.questions.map((_, i) => {
       const cls = ["q-pill"];
       if (i === idx) cls.push("current");
-      else if (S.hasAnyInput(state.answers[i])) cls.push("answered");
+      if (state.locked && state.locked[i] && state.grades && state.grades[i]) {
+        cls.push(state.grades[i].correct ? "correct" : "wrong");
+      } else if (S.hasAnyInput(state.answers[i])) {
+        cls.push("answered");
+      }
       return `<button type="button" class="${cls.join(" ")}" data-jump="${i}" aria-label="Question ${i + 1}">${i + 1}</button>`;
     }).join("");
 
+    let feedbackHtml = "";
+    if (isRetryMode && grade) {
+      if (!isLocked && !grade.correct) {
+        feedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--hairline);">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <span class="status-pill neg"><span class="dot"></span>Incorrect · ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} left</span>
+              <span class="config-hint">${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again</span>
+            </div>
+            ${grade.note ? `<div class="info-banner">${S.formatMathHtml(grade.note)}</div>` : ""}
+          </div>
+        `;
+      } else if (isLocked && grade.correct) {
+        feedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--hairline);">
+            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${usedAtt > 1 ? ` · Solved on attempt ${usedAtt} of ${maxAtt}` : ""}</span>
+            ${qFull.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(qFull.explanation)}</div>` : ""}
+          </div>
+        `;
+      } else if (isLocked && !grade.correct) {
+        feedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:12px;padding-top:14px;border-top:1px solid var(--hairline);">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left (0 of ${maxAtt} remaining)</span>
+              ${grade.note ? `<span class="config-hint">${S.formatMathHtml(grade.note)}</span>` : ""}
+            </div>
+            <div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(qFull)}</div>
+            ${qFull.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(qFull.explanation)}</div>` : ""}
+          </div>
+        `;
+      }
+    }
+
     const submitBlock = state.confirmSubmit
       ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-           <span class="config-hint">${total - answeredCount} unanswered — submit anyway?</span>
+           <span class="config-hint">${total - state.answers.filter(S.hasAnyInput).length} unanswered — submit anyway?</span>
            <button type="button" class="btn" data-action="cancel-submit">Keep editing</button>
            <button type="button" class="btn btn-primary" data-action="confirm-submit">Confirm submit</button>
          </div>`
-      : (idx < total - 1
-          ? `<button type="button" class="btn btn-primary" data-action="next">Next question</button>`
-          : `<button type="button" class="btn btn-primary" data-action="submit">Submit test</button>`);
+      : (isRetryMode && !isLocked
+          ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+               ${idx < total - 1 ? `<button type="button" class="btn" data-action="next">Skip for now</button>` : ""}
+               <button type="button" class="btn btn-primary" data-action="check-q">${usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`}</button>
+             </div>`
+          : (idx < total - 1
+              ? `<button type="button" class="btn btn-primary" data-action="next">Next question</button>`
+              : `<button type="button" class="btn btn-primary" data-action="submit">Submit test</button>`));
 
     return `
       <main class="student-main">
@@ -439,6 +535,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
             <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+            ${isRetryMode ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
           </div>
 
           <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>
@@ -446,8 +543,10 @@
 
           <div class="exam-answer-box">
             <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
-            ${S.renderAnswerInputs(q, state.answers[idx], false, null)}
+            ${S.renderAnswerInputs(q, state.answers[idx], isLocked, isRetryMode ? grade : null)}
           </div>
+
+          ${feedbackHtml}
 
           <div class="exam-actions-bar">
             <button type="button" class="btn" data-action="prev" ${idx === 0 ? "disabled" : ""}>Previous</button>
@@ -487,11 +586,13 @@
         const [r, c] = el.dataset.testCell.split(":").map(Number);
         const cur = state.answers[state.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+        el.classList.remove("correct", "wrong");
         saveActiveAttempt();
       } else if (el.dataset.testMcell) {
         const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
         const cur = state.answers[state.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+        el.classList.remove("correct", "wrong");
         saveActiveAttempt();
       }
     });
@@ -501,9 +602,14 @@
       if (!el.dataset || (!el.dataset.testCell && !el.dataset.testMcell)) return;
       if (e.key === "Enter") {
         e.preventDefault();
+        if (getMaxAttempts() > 0 && !(state.locked && state.locked[state.current])) {
+          checkCurrentStudentQuestion();
+          return;
+        }
         if (state.current < state.questions.length - 1) {
           state.current++;
           state.confirmSubmit = false;
+          saveActiveAttempt();
           render();
           const first = root.querySelector("input[data-test-cell], input[data-test-mcell]");
           if (first) first.focus();
@@ -557,6 +663,8 @@
         state.confirmSubmit = false;
         saveActiveAttempt();
         render(true);
+      } else if (t.dataset.action === "check-q") {
+        checkCurrentStudentQuestion();
       } else if (t.dataset.action === "submit") {
         submitAttempt(false);
       } else if (t.dataset.action === "confirm-submit") {

@@ -92,6 +92,8 @@
       gradingMode: "instant", // "instant" | "end"
       timerMin: 0, // 0 = off, 15, 30, or custom integer 1..120
       customTimerOpen: false,
+      maxAttempts: 0, // 0 = off, 1, 3, 5, or custom integer 1..15 ("done until right" per question)
+      customAttemptsOpen: false,
       allowDocHints: true,
       isPracticeSession: false,
       reviewingHistory: null,
@@ -99,6 +101,7 @@
       answers: [],
       checked: [],
       grades: [],
+      attemptsUsed: [],
       flagged: [],
       hintsOpen: [],
       current: 0,
@@ -1608,6 +1611,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         difficulty: ex.difficulty,
         count: ex.count,
         timerMin: ex.timerMin,
+        maxAttempts: ex.maxAttempts,
         gradingMode: ex.gradingMode,
         allowDocHints: ex.allowDocHints,
         current: ex.current,
@@ -1616,6 +1620,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         answers: ex.answers,
         checked: ex.checked,
         grades: serializeExamVal(ex.grades),
+        attemptsUsed: ex.attemptsUsed,
         flagged: ex.flagged,
         hintsOpen: ex.hintsOpen,
       };
@@ -1654,6 +1659,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       ex.grades = Array.isArray(snap.grades) && snap.grades.length === questions.length
         ? hydrateExamVal(snap.grades)
         : questions.map(() => null);
+      ex.attemptsUsed = Array.isArray(snap.attemptsUsed) && snap.attemptsUsed.length === questions.length
+        ? snap.attemptsUsed
+        : questions.map(() => 0);
       ex.flagged = Array.isArray(snap.flagged) && snap.flagged.length === questions.length
         ? snap.flagged
         : questions.map(() => false);
@@ -1665,6 +1673,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (snap.difficulty) ex.difficulty = snap.difficulty;
       if (typeof snap.count === "number") ex.count = snap.count;
       if (typeof snap.timerMin === "number") ex.timerMin = snap.timerMin;
+      if (typeof snap.maxAttempts === "number") ex.maxAttempts = snap.maxAttempts;
       if (snap.gradingMode) ex.gradingMode = snap.gradingMode;
       if (typeof snap.allowDocHints === "boolean") ex.allowDocHints = snap.allowDocHints;
       ex.isPracticeSession = Boolean(snap.isPracticeSession);
@@ -1935,6 +1944,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   const EXAM_COUNT_MIN = 1, EXAM_COUNT_MAX = 30;
   const EXAM_TIMER_MIN = 1, EXAM_TIMER_MAX = 120;
+  const EXAM_ATTEMPTS_MIN = 1, EXAM_ATTEMPTS_MAX = 15;
 
   function clampInt(raw, lo, hi, fallback) {
     const cleaned = String(raw ?? "").trim().replace(/[^\d-]/g, "");
@@ -1979,6 +1989,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ex.answers = ex.questions.map(emptyAnswerFor);
     ex.checked = ex.questions.map(() => false);
     ex.grades = ex.questions.map(() => null);
+    ex.attemptsUsed = ex.questions.map(() => 0);
     ex.flagged = ex.questions.map(() => false);
     ex.hintsOpen = ex.questions.map(() => false);
     ex.current = 0;
@@ -1995,9 +2006,21 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   function checkCurrentQuestion() {
     const ex = state.exam;
     const i = ex.current;
+    if (ex.checked[i]) return;
     const q = ex.questions[i];
-    ex.grades[i] = E.gradeExamAnswer(q, ex.answers[i]);
-    ex.checked[i] = true;
+    const g = E.gradeExamAnswer(q, ex.answers[i]);
+    ex.grades[i] = g;
+    const maxAtt = Number(ex.maxAttempts) || 0;
+    if (maxAtt > 0) {
+      ex.attemptsUsed[i] = (ex.attemptsUsed[i] || 0) + 1;
+      if (g.correct || ex.attemptsUsed[i] >= maxAtt) {
+        ex.checked[i] = true;
+      } else {
+        ex.checked[i] = false;
+      }
+    } else {
+      ex.checked[i] = true;
+    }
     saveActiveExamState();
     renderExamOverlay();
   }
@@ -2189,14 +2212,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   function updateRulerDOM(exHost, kind, val, pulse = true) {
-    const min = kind === "count" ? EXAM_COUNT_MIN : EXAM_TIMER_MIN;
-    const max = kind === "count" ? EXAM_COUNT_MAX : EXAM_TIMER_MAX;
-    const tickStep = kind === "count" ? 1 : 5;
-    const safeVal = clampInt(val, min, max, kind === "count" ? 8 : 20);
-    const prev = kind === "count" ? state.exam.count : state.exam.timerMin;
+    const min = kind === "count" ? EXAM_COUNT_MIN : (kind === "timer" ? EXAM_TIMER_MIN : EXAM_ATTEMPTS_MIN);
+    const max = kind === "count" ? EXAM_COUNT_MAX : (kind === "timer" ? EXAM_TIMER_MAX : EXAM_ATTEMPTS_MAX);
+    const tickStep = kind === "timer" ? 5 : 1;
+    const fallback = kind === "count" ? 8 : (kind === "timer" ? 20 : 3);
+    const safeVal = clampInt(val, min, max, fallback);
+    const prev = kind === "count" ? state.exam.count : (kind === "timer" ? state.exam.timerMin : state.exam.maxAttempts);
 
     if (kind === "count") state.exam.count = safeVal;
-    else state.exam.timerMin = safeVal;
+    else if (kind === "timer") state.exam.timerMin = safeVal;
+    else state.exam.maxAttempts = safeVal;
 
     const pct = ((safeVal - min) / (max - min)) * 100;
     const fill = exHost.querySelector(`[data-ruler-fill="${kind}"]`);
@@ -2205,12 +2230,18 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const numInput = exHost.querySelector(`input[data-exam-num="${kind}"]`);
     const track = exHost.querySelector(`[data-ruler-track="${kind}"]`);
     const ticksHost = exHost.querySelector(`[data-ruler-ticks="${kind}"]`);
+    const unitEl = exHost.querySelector(`[data-ruler-wrap="${kind}"] .custom-unit`);
 
     if (fill) fill.style.width = `${pct.toFixed(3)}%`;
     if (needle) needle.style.left = `${pct.toFixed(3)}%`;
     if (valEl) valEl.textContent = String(safeVal);
     if (numInput && document.activeElement !== numInput) numInput.value = String(safeVal);
     if (track) track.setAttribute("aria-valuenow", String(safeVal));
+    if (unitEl) {
+      if (kind === "count") unitEl.textContent = safeVal === 1 ? "question" : "questions";
+      else if (kind === "timer") unitEl.textContent = safeVal === 1 ? "minute" : "minutes";
+      else unitEl.textContent = safeVal === 1 ? "attempt" : "attempts";
+    }
 
     if (ticksHost) {
       ticksHost.querySelectorAll(".ruler-tick").forEach(tk => {
@@ -2240,9 +2271,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (kind === "count") {
       const hint = document.getElementById("exam-count-hint");
       if (hint) hint.textContent = `${safeVal} exact integer question${safeVal === 1 ? "" : "s"} balanced across your selected topics`;
-    } else {
+    } else if (kind === "timer") {
       const hint = document.getElementById("exam-timer-hint");
       if (hint) hint.textContent = `Counts down from ${safeVal} minute${safeVal === 1 ? "" : "s"} and submits automatically at 00:00`;
+    } else {
+      const hint = document.getElementById("exam-attempts-hint");
+      if (hint) hint.textContent = `Done until right — ${safeVal} attempt${safeVal === 1 ? "" : "s"} per question. Hides the solution until solved or all ${safeVal} attempts are used.`;
     }
   }
 
@@ -2467,6 +2501,27 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
               </div>
               <span class="config-hint">${ex.allowDocHints ? "Show clickable method guides and Hint button during the exam" : "Closed-book mode — hides Hint, documentation links, and exit controls until you finish the exam"}</span>
             </div>
+
+            <div class="config-group">
+              <span class="config-label">Attempts per question</span>
+              <div class="segmented" role="group" aria-label="Attempts per question">
+                <button type="button" class="seg-btn ${!ex.customAttemptsOpen && ex.maxAttempts === 0 ? "active" : ""}" data-exam-attempts="0">Off</button>
+                ${[1, 3, 5].map(n => `<button type="button" class="seg-btn ${!ex.customAttemptsOpen && ex.maxAttempts === n ? "active" : ""}" data-exam-attempts="${n}">${n}</button>`).join("")}
+                <button type="button" class="seg-btn ${ex.customAttemptsOpen ? "active" : ""}" data-exam-attempts-custom="1">Custom</button>
+              </div>
+              ${ex.customAttemptsOpen ? renderRulerSlider({
+                kind: "attempts",
+                value: ex.maxAttempts || 3,
+                min: EXAM_ATTEMPTS_MIN,
+                max: EXAM_ATTEMPTS_MAX,
+                tickStep: 1,
+                majorStep: 5,
+                unit: (ex.maxAttempts || 3) === 1 ? "attempt" : "attempts",
+              }) : ""}
+              <span class="config-hint" id="exam-attempts-hint">${ex.maxAttempts === 0
+                ? "Off — standard grading without per-question retries"
+                : `Done until right — ${ex.maxAttempts} attempt${ex.maxAttempts === 1 ? "" : "s"} per question. Hides the solution until solved or all ${ex.maxAttempts} attempts are used.`}</span>
+            </div>
           </div>
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);flex-wrap:wrap;">
@@ -2498,6 +2553,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function renderExamAnswerInputs(q, raw, checked, grade) {
     const ro = checked ? "readonly" : "";
+    const showCellState = Boolean(grade && grade.cellStates);
     if (q.answerType === "multi_matrix") {
       const blocks = q.expectedMatrices.map((sp, k) => {
         const m = sp.data.length, n = sp.data[0].length;
@@ -2505,7 +2561,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         for (let i = 0; i < m; i++) {
           for (let j = 0; j < n; j++) {
             const val = (raw && raw[k] && raw[k][i] && raw[k][i][j]) || "";
-            const cls = checked && grade ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            const cls = showCellState ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
             cells.push(`<input type="text" class="${cls}" style="width:48px;" data-exam-mcell="${k}:${i}:${j}" value="${escapeHtml(val)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}" ${ro}>`);
           }
         }
@@ -2515,7 +2571,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     if (q.answerType === "scalar") {
       const val = (raw && raw[0] && raw[0][0]) || "";
-      const cls = checked && grade ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+      const cls = showCellState ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
       return `
         <div class="mat-wrap">
           <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
@@ -2528,7 +2584,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       return `
         <div class="eq-flow">
           ${[0, 1].map(idx => {
-            const cls = checked && grade ? (grade.cellStates[0][idx] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            const cls = showCellState ? (grade.cellStates[0][idx] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
             return `
               <div class="mat-wrap">
                 <span class="mat-label">${formatMathHtml(q.answerLabels[idx])} =</span>
@@ -2544,7 +2600,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const arr = (raw && raw[0]) || Array(n).fill("");
       const cells = [];
       for (let i = 0; i < n; i++) {
-        const cls = checked && grade ? (grade.cellStates[0][i] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const cls = showCellState ? (grade.cellStates[0][i] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
         cells.push(`<input type="text" class="${cls}" data-exam-cell="0:${i}" value="${escapeHtml(arr[i] || "")}" aria-label="Entry ${i + 1}" ${ro}>`);
       }
       return `
@@ -2560,7 +2616,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     for (let i = 0; i < m; i++) {
       for (let j = 0; j < n; j++) {
         const val = (raw && raw[i] && raw[i][j]) || "";
-        const cls = checked && grade ? (grade.cellStates[i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const cls = showCellState ? (grade.cellStates[i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
         cells.push(`<input type="text" class="${cls}" data-exam-cell="${i}:${j}" value="${escapeHtml(val)}" aria-label="Row ${i + 1} col ${j + 1}" ${ro}>`);
       }
     }
@@ -2579,9 +2635,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const total = ex.questions.length;
     const checked = ex.checked[idx];
     const grade = ex.grades[idx];
+    const maxAtt = Number(ex.maxAttempts) || 0;
+    const usedAtt = (ex.attemptsUsed && ex.attemptsUsed[idx]) || 0;
+    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
+    const isRetryMode = maxAtt > 0;
+    const isInstantOrRetry = ex.gradingMode === "instant" || isRetryMode;
     const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
 
-    const completedCount = ex.gradingMode === "instant"
+    const completedCount = isInstantOrRetry
       ? ex.checked.filter(Boolean).length
       : ex.answers.filter(hasAnyInput).length;
     const pct = Math.round((completedCount / Math.max(1, total)) * 100);
@@ -2606,11 +2667,28 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ` : "";
 
     let feedbackHtml = "";
-    if (checked && grade) {
+    if (isRetryMode && !checked && grade && !grade.correct) {
+      // Wrong attempt with chances remaining: hide exact answer & derivation, show attempts left
+      feedbackHtml = `
+        <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span class="status-pill neg"><span class="dot"></span>Incorrect · ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} left</span>
+            <span class="config-hint">${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again</span>
+          </div>
+          ${grade.note ? `<div class="info-banner">${formatMathHtml(grade.note)}</div>` : ""}
+        </div>
+      `;
+    } else if (checked && grade) {
+      const exhaustedWrong = isRetryMode && !grade.correct;
+      const statusText = grade.correct
+        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on attempt ${usedAtt} of ${maxAtt}` : "Exact match")
+        : (exhaustedWrong
+            ? `Totally wrong · No attempts left (0 of ${maxAtt} remaining)`
+            : `${grade.rightCount} of ${grade.totalCount} entries correct`);
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <span class="status-pill ${grade.correct ? "pos" : "neg"}"><span class="dot"></span>${grade.correct ? "Exact match" : `${grade.rightCount} of ${grade.totalCount} entries correct`}</span>
+            <span class="status-pill ${grade.correct ? "pos" : "neg"}"><span class="dot"></span>${statusText}</span>
             ${grade.note ? `<span class="config-hint">${formatMathHtml(grade.note)}</span>` : ""}
           </div>
           ${!grade.correct ? `<div class="eq-flow"><span class="stat-label">Exact answer:</span>${renderExpectedSolution(q)}</div>` : ""}
@@ -2621,9 +2699,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
 
     let primaryCta = "";
-    if (ex.gradingMode === "instant") {
+    if (isInstantOrRetry) {
       if (!checked) {
-        primaryCta = `<button class="btn btn-primary" data-exam-action="check-q">Check answer</button>`;
+        const checkLabel = isRetryMode
+          ? (usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`)
+          : "Check answer";
+        primaryCta = `<button class="btn btn-primary" data-exam-action="check-q">${checkLabel}</button>`;
       } else if (idx < total - 1) {
         primaryCta = `<button class="btn btn-primary" data-exam-action="next-q">Next question</button>`;
       } else {
@@ -2661,6 +2742,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(topicObj.name)}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
+              ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               ${ex.allowDocHints ? `<button class="btn" data-exam-action="toggle-hint">${ex.hintsOpen[idx] ? "Hide hint" : "Hint"}</button>` : ""}
@@ -2683,7 +2765,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           <div class="exam-actions-bar">
             <button class="btn" data-exam-action="prev-q" ${idx === 0 ? "disabled" : ""}>Previous</button>
             <div style="display:flex;align-items:center;gap:8px;">
-              ${ex.gradingMode === "instant" && !checked && idx < total - 1 ? `<button class="btn" data-exam-action="next-q">Skip for now</button>` : ""}
+              ${isInstantOrRetry && !checked && idx < total - 1 ? `<button class="btn" data-exam-action="next-q">Skip for now</button>` : ""}
               ${primaryCta}
             </div>
           </div>
@@ -3616,13 +3698,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const [r, c] = el.dataset.examCell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+        el.classList.remove("correct", "wrong");
         saveActiveExamState();
       } else if (el.dataset.examMcell) {
         const [k, r, c] = el.dataset.examMcell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+        el.classList.remove("correct", "wrong");
         saveActiveExamState();
-      } else if (el.dataset.examNum === "count" || el.dataset.examNum === "timer") {
+      } else if (el.dataset.examNum === "count" || el.dataset.examNum === "timer" || el.dataset.examNum === "attempts") {
         // Strip decimals and non-digits live so floats like 5.1 can never be entered
         const digits = el.value.replace(/\D/g, "");
         if (el.value !== digits) el.value = digits;
@@ -3632,9 +3716,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     exHost.addEventListener("change", e => {
       const el = e.target;
-      if (el.dataset.examNum === "count" || el.dataset.examNum === "timer") {
+      if (el.dataset.examNum === "count" || el.dataset.examNum === "timer" || el.dataset.examNum === "attempts") {
         updateRulerDOM(exHost, el.dataset.examNum, el.value, true);
-        el.value = String(el.dataset.examNum === "count" ? state.exam.count : state.exam.timerMin);
+        el.value = String(el.dataset.examNum === "count" ? state.exam.count : (el.dataset.examNum === "timer" ? state.exam.timerMin : state.exam.maxAttempts));
       }
     });
 
@@ -3648,7 +3732,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (el.dataset && el.dataset.rulerTrack) {
         const kind = el.dataset.rulerTrack;
         const step = e.shiftKey ? 5 : 1;
-        const cur = kind === "count" ? state.exam.count : state.exam.timerMin;
+        const cur = kind === "count" ? state.exam.count : (kind === "timer" ? state.exam.timerMin : state.exam.maxAttempts);
         if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
           updateRulerDOM(exHost, kind, cur + step, true);
@@ -3663,7 +3747,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         e.preventDefault();
         const ex = state.exam;
         if (ex.phase !== "active") return;
-        if (ex.gradingMode === "instant") {
+        if (ex.gradingMode === "instant" || (Number(ex.maxAttempts) || 0) > 0) {
           if (!ex.checked[ex.current]) checkCurrentQuestion();
           else if (ex.current < ex.questions.length - 1) {
             ex.current++;
@@ -3730,7 +3814,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
       if (t.dataset.rulerStep) {
         const [kind, deltaStr] = t.dataset.rulerStep.split(":");
-        const cur = kind === "count" ? ex.count : ex.timerMin;
+        const cur = kind === "count" ? ex.count : (kind === "timer" ? ex.timerMin : ex.maxAttempts);
         updateRulerDOM(exHost, kind, cur + Number(deltaStr), true);
         return;
       }
@@ -3806,6 +3890,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examTimerCustom) {
         ex.customTimerOpen = true;
         ex.timerMin = ex.timerMin > 0 ? clampInt(ex.timerMin, EXAM_TIMER_MIN, EXAM_TIMER_MAX, 20) : 20;
+        renderExamOverlay();
+      } else if (t.dataset.examAttempts !== undefined) {
+        ex.customAttemptsOpen = false;
+        ex.maxAttempts = Number(t.dataset.examAttempts) === 0 ? 0 : clampInt(t.dataset.examAttempts, EXAM_ATTEMPTS_MIN, EXAM_ATTEMPTS_MAX, 3);
+        renderExamOverlay();
+      } else if (t.dataset.examAttemptsCustom) {
+        ex.customAttemptsOpen = true;
+        ex.maxAttempts = ex.maxAttempts > 0 ? clampInt(ex.maxAttempts, EXAM_ATTEMPTS_MIN, EXAM_ATTEMPTS_MAX, 3) : 3;
         renderExamOverlay();
       } else if (t.dataset.examFmt) {
         state.decimal = t.dataset.examFmt === "dec";

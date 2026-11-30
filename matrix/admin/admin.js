@@ -44,9 +44,12 @@
       current: 0,
       showKeys: false,
       checked: {},       // { [idx]: grade }
+      locked: {},        // { [idx]: true } when maxAttempts > 0 and solved or exhausted
+      attemptsUsed: {},  // { [idx]: number }
       title: "",
       description: "",
       timerMin: 0,
+      maxAttempts: 0,
       difficulty: "normal",
       deliveryMode: "fixed",
       questions: [],     // [{ ...q, _origin: "topic" | "curated" }]
@@ -58,6 +61,7 @@
   const CHEV_SVG = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   const COUNT_MIN = 1, COUNT_MAX = 30;
   const TIMER_MIN = 1, TIMER_MAX = 120;
+  const ATTEMPTS_MIN = 1, ATTEMPTS_MAX = 15;
 
   function clampInt(raw, lo, hi, fallback) {
     const cleaned = String(raw ?? "").trim().replace(/[^\d-]/g, "");
@@ -80,6 +84,8 @@
       customCountOpen: false,
       timerMin: 0,
       customTimerOpen: false,
+      maxAttempts: 0, // 0 = off, 1, 3, 5, or custom 1..15 ("done until right" per question)
+      customAttemptsOpen: false,
       topics: allTopics,
       subtypes: allSubtypes,
       openTopicMenu: null,
@@ -157,9 +163,12 @@
       current: 0,
       showKeys: false,
       checked: {},
+      locked: {},
+      attemptsUsed: {},
       title: b.title.trim() || "Untitled Test",
       description: b.description.trim(),
       timerMin: b.timerMin,
+      maxAttempts: Number(b.maxAttempts) || 0,
       difficulty: b.difficulty,
       deliveryMode: b.deliveryMode,
       questions: combined,
@@ -205,9 +214,12 @@
       current: 0,
       showKeys: false,
       checked: {},
+      locked: {},
+      attemptsUsed: {},
       title: t.title,
       description: t.description || "",
       timerMin: Number(cfg.timerMin) || 0,
+      maxAttempts: Number(cfg.maxAttempts) || 0,
       difficulty: cfg.difficulty || "normal",
       deliveryMode: t.mode,
       questions: combined,
@@ -270,14 +282,16 @@
   }
 
   function updateBuilderRulerDOM(root, kind, val, pulse = true) {
-    const min = kind === "count" ? COUNT_MIN : TIMER_MIN;
-    const max = kind === "count" ? COUNT_MAX : TIMER_MAX;
-    const tickStep = kind === "count" ? 1 : 5;
-    const safeVal = clampInt(val, min, max, kind === "count" ? 6 : 20);
-    const prev = kind === "count" ? state.builder.count : state.builder.timerMin;
+    const min = kind === "count" ? COUNT_MIN : (kind === "timer" ? TIMER_MIN : ATTEMPTS_MIN);
+    const max = kind === "count" ? COUNT_MAX : (kind === "timer" ? TIMER_MAX : ATTEMPTS_MAX);
+    const tickStep = kind === "timer" ? 5 : 1;
+    const fallback = kind === "count" ? 5 : (kind === "timer" ? 20 : 3);
+    const safeVal = clampInt(val, min, max, fallback);
+    const prev = kind === "count" ? state.builder.count : (kind === "timer" ? state.builder.timerMin : state.builder.maxAttempts);
 
     if (kind === "count") state.builder.count = safeVal;
-    else state.builder.timerMin = safeVal;
+    else if (kind === "timer") state.builder.timerMin = safeVal;
+    else state.builder.maxAttempts = safeVal;
 
     const pct = ((safeVal - min) / (max - min)) * 100;
     const fill = root.querySelector(`[data-ruler-fill="${kind}"]`);
@@ -286,12 +300,18 @@
     const numInput = root.querySelector(`input[data-b-num="${kind}"]`);
     const track = root.querySelector(`[data-ruler-track="${kind}"]`);
     const ticksHost = root.querySelector(`[data-ruler-ticks="${kind}"]`);
+    const unitEl = root.querySelector(`[data-ruler-wrap="${kind}"] .custom-unit`);
 
     if (fill) fill.style.width = `${pct.toFixed(3)}%`;
     if (needle) needle.style.left = `${pct.toFixed(3)}%`;
     if (valEl) valEl.textContent = String(safeVal);
     if (numInput && document.activeElement !== numInput) numInput.value = String(safeVal);
     if (track) track.setAttribute("aria-valuenow", String(safeVal));
+    if (unitEl) {
+      if (kind === "count") unitEl.textContent = safeVal === 1 ? "question" : "questions";
+      else if (kind === "timer") unitEl.textContent = "min";
+      else unitEl.textContent = safeVal === 1 ? "attempt" : "attempts";
+    }
 
     if (ticksHost) {
       ticksHost.querySelectorAll(".ruler-tick").forEach(tk => {
@@ -321,6 +341,9 @@
     if (kind === "count") {
       const genBtn = root.querySelector('[data-action="b-gen-batch"]');
       if (genBtn) genBtn.textContent = `${state.builder.topicQuestions.length ? "Regenerate" : "Generate"} ${safeVal} topic questions`;
+    } else if (kind === "attempts") {
+      const hint = root.querySelector("#b-attempts-hint");
+      if (hint) hint.textContent = `Done until right — ${safeVal} attempt${safeVal === 1 ? "" : "s"} per question. Students see remaining attempts on wrong answers and only see the solution once solved or out of attempts.`;
     }
   }
 
@@ -617,9 +640,10 @@
       const sess = await S.ensureValidSession();
       if (!sess || !sess.user || !sess.user.id) throw new Error("Session expired. Sign in again.");
 
+      const includeVerifier = (Number(b.maxAttempts) || 0) > 0;
       const questionsPublic = b.deliveryMode === "fixed"
-        ? fixedCombined.map(S.stripQuestionForStudent)
-        : b.curatedQuestions.map(S.stripQuestionForStudent);
+        ? fixedCombined.map(q => S.stripQuestionForStudent(q, { includeVerifier }))
+        : b.curatedQuestions.map(q => S.stripQuestionForStudent(q, { includeVerifier }));
       const questionsFullKey = b.deliveryMode === "fixed"
         ? fixedCombined
         : b.curatedQuestions;
@@ -629,6 +653,7 @@
         topicCount: b.deliveryMode === "fixed" ? b.topicQuestions.length : b.count,
         curatedCount: b.curatedQuestions.length,
         timerMin: b.timerMin,
+        maxAttempts: Number(b.maxAttempts) || 0,
         topics: [...b.topics],
         subtypes: b.subtypes,
       };
@@ -1196,6 +1221,27 @@
               unit: "min",
             }) : ""}
           </div>
+
+          <div class="config-group">
+            <span class="config-label">Attempts per question</span>
+            <div class="segmented">
+              <button type="button" class="seg-btn ${!b.customAttemptsOpen && b.maxAttempts === 0 ? "active" : ""}" data-b-attempts="0">Off</button>
+              ${[1, 3, 5].map(n => `<button type="button" class="seg-btn ${!b.customAttemptsOpen && b.maxAttempts === n ? "active" : ""}" data-b-attempts="${n}">${n}</button>`).join("")}
+              <button type="button" class="seg-btn ${b.customAttemptsOpen ? "active" : ""}" data-b-attempts-custom="1">Custom</button>
+            </div>
+            ${b.customAttemptsOpen ? renderRulerSlider({
+              kind: "attempts",
+              value: b.maxAttempts || 3,
+              min: ATTEMPTS_MIN,
+              max: ATTEMPTS_MAX,
+              tickStep: 1,
+              majorStep: 5,
+              unit: (b.maxAttempts || 3) === 1 ? "attempt" : "attempts",
+            }) : ""}
+            <span class="config-hint" id="b-attempts-hint">${b.maxAttempts === 0
+              ? "Off — students submit all answers at the end without per-question retries"
+              : `Done until right — ${b.maxAttempts} attempt${b.maxAttempts === 1 ? "" : "s"} per question. Students see remaining attempts on wrong answers and only see the solution once solved or out of attempts.`}</span>
+          </div>
         </div>
       </section>
 
@@ -1339,7 +1385,7 @@
         <div class="stat-card">
           <span class="stat-label">Questions</span>
           <span class="stat-value">${qCount}</span>
-          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}</span>
+          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}${t.settings && Number(t.settings.maxAttempts) > 0 ? ` · ${t.settings.maxAttempts} attempts/Q` : ""}</span>
         </div>
       </div>
 
@@ -1393,12 +1439,15 @@
           const g = ev.grades[i];
           const ok = g && g.correct;
           const userText = S.formatUserAnswerText(q, ev.answers[i]);
+          const maxAtt = Number((t.settings && t.settings.maxAttempts) || 0);
+          const usedAtt = sub.grades_snapshot && Array.isArray(sub.grades_snapshot.attemptsUsed) ? Number(sub.grades_snapshot.attemptsUsed[i] || 0) : 0;
           return `
             <div class="review-item ${ok ? "is-correct" : "is-wrong"}">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
                   <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
+                  ${maxAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${maxAtt} ${usedAtt === 1 ? "attempt" : "attempts"}</span>` : ""}
                 </div>
                 ${g && !ok ? `<span class="config-hint">${g.rightCount} of ${g.totalCount} cells right${g.note ? ` · ${S.formatMathHtml(g.note)}` : ""}</span>` : ""}
               </div>
@@ -1587,6 +1636,7 @@
               <span class="status-pill neutral">${total} question${total === 1 ? "" : "s"}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(p.difficulty)}</span>
               <span class="status-pill neutral">${p.timerMin > 0 ? `${p.timerMin} min limit` : "Untimed"}</span>
+              ${p.maxAttempts > 0 ? `<span class="status-pill neutral">${p.maxAttempts} ${p.maxAttempts === 1 ? "attempt" : "attempts"} / question</span>` : ""}
             </div>
             <div class="field-group">
               <label class="field-label">Enter your name</label>
@@ -1606,14 +1656,59 @@
     const pct = Math.round(((idx + 1) / Math.max(1, total)) * 100);
     const hasKey = questionHasKey(q);
     const grade = p.checked[idx] || null;
+    const maxAtt = Number(p.maxAttempts) || 0;
+    const usedAtt = Number((p.attemptsUsed && p.attemptsUsed[idx]) || 0);
+    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
+    const isLocked = Boolean(p.locked && p.locked[idx]);
+    const isExhaustedWrong = maxAtt > 0 && isLocked && grade && !grade.correct;
 
     const pills = p.questions.map((item, i) => {
       const cls = ["q-pill"];
       if (i === idx) cls.push("current");
-      else if (p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
+      else if (p.locked && p.locked[i] && p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
+      else if (!maxAtt && p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
       else if (S.hasAnyInput(p.answers[i])) cls.push("answered");
       return `<button type="button" class="${cls.join(" ")}" data-prev-jump="${i}" title="Q${i + 1} (${item._origin === "curated" ? "Curated" : "Topic"})">${i + 1}</button>`;
     }).join("");
+
+    let previewFeedbackHtml = "";
+    if (grade) {
+      if (maxAtt > 0 && !isLocked && !grade.correct) {
+        previewFeedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--hairline);">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="status-pill neg"><span class="dot"></span>Incorrect · ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} left</span>
+              <span class="config-hint">${grade.rightCount} of ${grade.totalCount} cells match — fix highlighted cells and try again</span>
+            </div>
+            ${grade.note ? `<div class="info-banner">${S.formatMathHtml(grade.note)}</div>` : ""}
+          </div>
+        `;
+      } else if (isExhaustedWrong) {
+        previewFeedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--hairline);">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left (0 of ${maxAtt} remaining)</span>
+              ${grade.note ? `<span class="config-hint">${S.formatMathHtml(grade.note)}</span>` : ""}
+            </div>
+            ${hasKey ? `<div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(q)}</div>` : ""}
+            ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+          </div>
+        `;
+      } else if (grade.correct) {
+        previewFeedbackHtml = `
+          <div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--hairline);">
+            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${maxAtt > 0 && usedAtt > 1 ? ` · Solved on attempt ${usedAtt} of ${maxAtt}` : ""}</span>
+            ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
+          </div>
+        `;
+      } else {
+        previewFeedbackHtml = `
+          <div class="alert-box err">
+            ${grade.note ? S.formatMathHtml(grade.note) : `Not quite — ${grade.rightCount} of ${grade.totalCount} cells match the exact rational answer.`}
+          </div>
+        `;
+      }
+    }
 
     return `
       <div class="preview-stage student">
@@ -1634,9 +1729,10 @@
               <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${idx + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
               <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
+              ${maxAtt > 0 ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${hasKey ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-check="1">Check answer</button>` : ""}
+              ${hasKey && !isLocked ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-check="1">${maxAtt > 0 ? (usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`) : "Check answer"}</button>` : ""}
               ${hasKey ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-keys="${p.showKeys ? "off" : "on"}">${p.showKeys ? "Hide answer key" : "Peek answer key"}</button>` : ""}
             </div>
           </div>
@@ -1646,18 +1742,12 @@
 
           <div class="exam-answer-box">
             <span class="stat-label">Your answer (exact integer or fraction such as -3/2)</span>
-            ${S.renderAnswerInputs(q, p.answers[idx], false, grade)}
+            ${S.renderAnswerInputs(q, p.answers[idx], isLocked, grade)}
           </div>
 
-          ${grade ? `
-            <div class="alert-box ${grade.correct ? "ok" : "err"}">
-              ${grade.correct
-                ? "Exact match — graded correct."
-                : (grade.note ? S.formatMathHtml(grade.note) : `Not quite — ${grade.rightCount} of ${grade.totalCount} cells match the exact rational answer.`)}
-            </div>
-          ` : ""}
+          ${previewFeedbackHtml}
 
-          ${p.showKeys && hasKey ? `
+          ${p.showKeys && hasKey && !isExhaustedWrong ? `
             <div class="info-banner" style="display:flex;flex-direction:column;gap:8px;">
               <div class="eq-flow"><span class="stat-label">Private key:</span>${S.renderExpectedSolution(q)}</div>
               ${q.explanation ? `<div><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
@@ -1820,7 +1910,7 @@
         if (prev) prev.textContent = S.buildShareUrl(b.slug || "my-test");
       } else if (el.id === "b-desc") {
         b.description = el.value;
-      } else if (el.dataset.bNum === "count" || el.dataset.bNum === "timer") {
+      } else if (el.dataset.bNum === "count" || el.dataset.bNum === "timer" || el.dataset.bNum === "attempts") {
         const digits = el.value.replace(/\D/g, "");
         if (el.value !== digits) el.value = digits;
         if (digits !== "") updateBuilderRulerDOM(root, el.dataset.bNum, digits, true);
@@ -1885,7 +1975,7 @@
       if (el.dataset && el.dataset.rulerTrack) {
         const kind = el.dataset.rulerTrack;
         const step = e.shiftKey ? 5 : 1;
-        const cur = kind === "count" ? state.builder.count : state.builder.timerMin;
+        const cur = kind === "count" ? state.builder.count : (kind === "timer" ? state.builder.timerMin : state.builder.maxAttempts);
         if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
           updateBuilderRulerDOM(root, kind, cur + step, true);
@@ -1899,9 +1989,9 @@
     root.addEventListener("change", e => {
       const el = e.target;
       const b = state.builder;
-      if (el.dataset.bNum === "count" || el.dataset.bNum === "timer") {
+      if (el.dataset.bNum === "count" || el.dataset.bNum === "timer" || el.dataset.bNum === "attempts") {
         updateBuilderRulerDOM(root, el.dataset.bNum, el.value, true);
-        el.value = String(el.dataset.bNum === "count" ? b.count : b.timerMin);
+        el.value = String(el.dataset.bNum === "count" ? b.count : (el.dataset.bNum === "timer" ? b.timerMin : b.maxAttempts));
       }
     });
 
@@ -1944,7 +2034,7 @@
 
       if (t.dataset.rulerStep) {
         const [kind, deltaStr] = t.dataset.rulerStep.split(":");
-        const cur = kind === "count" ? state.builder.count : state.builder.timerMin;
+        const cur = kind === "count" ? state.builder.count : (kind === "timer" ? state.builder.timerMin : state.builder.maxAttempts);
         updateBuilderRulerDOM(root, kind, cur + Number(deltaStr), true);
         return;
       }
@@ -2038,10 +2128,19 @@
         return;
       }
       if (t.dataset.prevCheck) {
-        const idx = state.preview.current;
-        const q = state.preview.questions[idx];
-        if (q && questionHasKey(q)) {
-          state.preview.checked[idx] = E.gradeExamAnswer(q, state.preview.answers[idx]);
+        const p = state.preview;
+        const idx = p.current;
+        const q = p.questions[idx];
+        if (q && questionHasKey(q) && !(p.locked && p.locked[idx])) {
+          const g = E.gradeExamAnswer(q, p.answers[idx]);
+          p.checked[idx] = g;
+          const maxAtt = Number(p.maxAttempts) || 0;
+          if (maxAtt > 0) {
+            p.attemptsUsed[idx] = (p.attemptsUsed[idx] || 0) + 1;
+            if (g.correct || p.attemptsUsed[idx] >= maxAtt) {
+              p.locked[idx] = true;
+            }
+          }
           updatePreviewView({ preserveScroll: true });
         }
         return;
@@ -2207,6 +2306,14 @@
       } else if (t.dataset.bTimerCustom) {
         b.customTimerOpen = true;
         b.timerMin = b.timerMin > 0 ? clampInt(b.timerMin, TIMER_MIN, TIMER_MAX, 20) : 20;
+        render();
+      } else if (t.dataset.bAttempts !== undefined) {
+        b.customAttemptsOpen = false;
+        b.maxAttempts = Number(t.dataset.bAttempts) === 0 ? 0 : clampInt(t.dataset.bAttempts, ATTEMPTS_MIN, ATTEMPTS_MAX, 3);
+        render();
+      } else if (t.dataset.bAttemptsCustom) {
+        b.customAttemptsOpen = true;
+        b.maxAttempts = b.maxAttempts > 0 ? clampInt(b.maxAttempts, ATTEMPTS_MIN, ATTEMPTS_MAX, 3) : 3;
         render();
       } else if (t.dataset.bRegen !== undefined) {
         const [kind, idxStr] = t.dataset.bRegen.split(":");

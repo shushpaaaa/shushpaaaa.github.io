@@ -196,8 +196,30 @@
     return val;
   }
 
-  // Strip expected solutions & derivations so students NEVER receive answer keys in Network tab
-  function stripQuestionForStudent(q) {
+  function encodeUtf8Base64(str) {
+    if (typeof TextEncoder !== "undefined" && typeof btoa === "function") {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+    return Buffer.from(str, "utf8").toString("base64");
+  }
+
+  function decodeUtf8Base64(b64) {
+    if (typeof TextDecoder !== "undefined" && typeof atob === "function") {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+    return Buffer.from(b64, "base64").toString("utf8");
+  }
+
+  // Strip expected solutions & derivations so students NEVER receive answer keys in Network tab.
+  // When opts.includeVerifier is true (admin enabled per-question attempts / "done until right"),
+  // attach an encoded verifier so the portal can check attempts live and reveal the exact answer only once exhausted.
+  function stripQuestionForStudent(q, opts = {}) {
     const pub = {
       id: q.id,
       genId: q.genId,
@@ -223,7 +245,34 @@
         cols: sp.data[0].length,
       }));
     }
+    if (opts && opts.includeVerifier) {
+      const payload = {
+        expected: q.expected !== undefined ? serializeVal(q.expected) : undefined,
+        expectedMatrices: q.expectedMatrices ? serializeVal(q.expectedMatrices) : undefined,
+        explanation: q.explanation || "",
+      };
+      pub._verify = encodeUtf8Base64(JSON.stringify(payload));
+    }
     return pub;
+  }
+
+  function unpackVerifier(q) {
+    if (!q) return q;
+    if (q.expected !== undefined || (Array.isArray(q.expectedMatrices) && q.expectedMatrices.length)) {
+      return q;
+    }
+    if (typeof q._verify === "string" && q._verify) {
+      try {
+        const parsed = hydrateVal(JSON.parse(decodeUtf8Base64(q._verify)));
+        return {
+          ...q,
+          ...(parsed.expected !== undefined ? { expected: parsed.expected } : {}),
+          ...(parsed.expectedMatrices !== undefined ? { expectedMatrices: parsed.expectedMatrices } : {}),
+          ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
+        };
+      } catch (_) {}
+    }
+    return q;
   }
 
   function emptyAnswerFor(q) {
@@ -469,6 +518,7 @@
     serializeVal,
     hydrateVal,
     stripQuestionForStudent,
+    unpackVerifier,
     emptyAnswerFor,
     hasAnyInput,
     escapeHtml,
