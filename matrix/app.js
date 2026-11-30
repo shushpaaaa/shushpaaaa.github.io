@@ -245,8 +245,10 @@
       if (state.exam.phase === "active") {
         // Pause exam cleanly without losing a single typed answer!
         stopExamTimer();
+        state.exam.elapsedSec = Math.floor((Date.now() - state.exam.startTime) / 1000);
         state.exam.paused = true;
         state.exam.open = false;
+        saveActiveExamState();
         document.body.classList.remove("exam-open");
         const el = document.getElementById("exam-overlay");
         el.hidden = true;
@@ -270,6 +272,7 @@
     if (!state.exam.paused) return;
     state.exam.paused = false;
     state.exam.startTime = Date.now() - state.exam.elapsedSec * 1000;
+    saveActiveExamState();
     openExamOverlay("active");
     startExamTimer();
   }
@@ -1578,6 +1581,158 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   // FULL-SCREEN DEDICATED EXAM OVERLAY
   // =========================================================================
   let examTimerId = null;
+  let allowIntentionalReload = false;
+  let lastExamPersistTs = 0;
+  const ACTIVE_EXAM_STORAGE_KEY = "matrixlab-active-exam-v1";
+
+  function shouldGuardExamReload() {
+    const ex = state.exam;
+    return Boolean(ex && (ex.open || (ex.paused && ex.questions.length > 0)));
+  }
+
+  function saveActiveExamState() {
+    const ex = state.exam;
+    if (!ex || !Array.isArray(ex.questions) || !ex.questions.length) return;
+    if (ex.phase !== "active" && !ex.paused) return;
+    try {
+      const elapsedSec = ex.paused
+        ? ex.elapsedSec
+        : Math.max(ex.elapsedSec || 0, Math.floor((Date.now() - (ex.startTime || Date.now())) / 1000));
+      const payload = {
+        v: 1,
+        savedAt: Date.now(),
+        paused: Boolean(ex.paused),
+        isPracticeSession: Boolean(ex.isPracticeSession),
+        topics: ex.topics,
+        subtypes: ex.subtypes,
+        difficulty: ex.difficulty,
+        count: ex.count,
+        timerMin: ex.timerMin,
+        gradingMode: ex.gradingMode,
+        allowDocHints: ex.allowDocHints,
+        current: ex.current,
+        elapsedSec,
+        questions: serializeExamVal(ex.questions),
+        answers: ex.answers,
+        checked: ex.checked,
+        grades: serializeExamVal(ex.grades),
+        flagged: ex.flagged,
+        hintsOpen: ex.hintsOpen,
+      };
+      localStorage.setItem(ACTIVE_EXAM_STORAGE_KEY, JSON.stringify(payload));
+      lastExamPersistTs = Date.now();
+    } catch (_) {}
+  }
+
+  function clearActiveExamState() {
+    try { localStorage.removeItem(ACTIVE_EXAM_STORAGE_KEY); } catch (_) {}
+  }
+
+  function restoreActiveExamState() {
+    try {
+      const raw = localStorage.getItem(ACTIVE_EXAM_STORAGE_KEY);
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || snap.v !== 1 || !Array.isArray(snap.questions) || !snap.questions.length) {
+        clearActiveExamState();
+        return false;
+      }
+      // Expire abandoned snapshots older than 24 hours
+      if (snap.savedAt && Date.now() - snap.savedAt > 24 * 60 * 60 * 1000) {
+        clearActiveExamState();
+        return false;
+      }
+      const ex = state.exam;
+      const questions = hydrateExamVal(snap.questions);
+      ex.questions = questions;
+      ex.answers = Array.isArray(snap.answers) && snap.answers.length === questions.length
+        ? snap.answers
+        : questions.map(emptyAnswerFor);
+      ex.checked = Array.isArray(snap.checked) && snap.checked.length === questions.length
+        ? snap.checked
+        : questions.map(() => false);
+      ex.grades = Array.isArray(snap.grades) && snap.grades.length === questions.length
+        ? hydrateExamVal(snap.grades)
+        : questions.map(() => null);
+      ex.flagged = Array.isArray(snap.flagged) && snap.flagged.length === questions.length
+        ? snap.flagged
+        : questions.map(() => false);
+      ex.hintsOpen = Array.isArray(snap.hintsOpen) && snap.hintsOpen.length === questions.length
+        ? snap.hintsOpen
+        : questions.map(() => false);
+      if (Array.isArray(snap.topics) && snap.topics.length) ex.topics = snap.topics;
+      if (snap.subtypes && typeof snap.subtypes === "object") ex.subtypes = snap.subtypes;
+      if (snap.difficulty) ex.difficulty = snap.difficulty;
+      if (typeof snap.count === "number") ex.count = snap.count;
+      if (typeof snap.timerMin === "number") ex.timerMin = snap.timerMin;
+      if (snap.gradingMode) ex.gradingMode = snap.gradingMode;
+      if (typeof snap.allowDocHints === "boolean") ex.allowDocHints = snap.allowDocHints;
+      ex.isPracticeSession = Boolean(snap.isPracticeSession);
+      ex.reviewingHistory = null;
+      ex.confirmExit = false;
+      ex.current = Math.max(0, Math.min(Number(snap.current) || 0, questions.length - 1));
+      ex.elapsedSec = Math.max(0, Number(snap.elapsedSec) || 0);
+      ex.startTime = Date.now() - ex.elapsedSec * 1000;
+      ex.restoredNotice = true;
+      if (snap.paused) {
+        ex.paused = true;
+        ex.open = false;
+        ex.phase = "active";
+        return true;
+      }
+      ex.paused = false;
+      openExamOverlay("active");
+      startExamTimer();
+      return true;
+    } catch (_) {
+      clearActiveExamState();
+      return false;
+    }
+  }
+
+  function hideReloadGuardModal() {
+    const existing = document.getElementById("reload-guard-backdrop");
+    if (existing) existing.remove();
+  }
+
+  function showReloadGuardModal() {
+    if (document.getElementById("reload-guard-backdrop")) return;
+    const ex = state.exam;
+    const isInProgress = (ex.phase === "active" || ex.paused) && ex.questions.length > 0;
+    const desc = isInProgress
+      ? `You have an exam in progress on Question ${ex.current + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted, and your typed answers are auto-saved if you choose to reload.`
+      : `You are currently in the MatrixLab Exam menu. Reloading will close this screen and return to the workbench.`;
+
+    const wrap = document.createElement("div");
+    wrap.id = "reload-guard-backdrop";
+    wrap.className = "reload-guard-backdrop";
+    wrap.setAttribute("role", "alertdialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-labelledby", "reload-guard-title");
+    wrap.innerHTML = `
+      <div class="reload-guard-dialog">
+        <h2 class="reload-guard-title" id="reload-guard-title">Are you sure you want to reload?</h2>
+        <p class="reload-guard-desc">${escapeHtml(desc)}</p>
+        <div class="reload-guard-actions">
+          <button type="button" class="btn" id="reload-guard-confirm">Reload page</button>
+          <button type="button" class="btn btn-primary" id="reload-guard-stay">Stay in exam</button>
+        </div>
+      </div>
+    `;
+    wrap.addEventListener("click", ev => {
+      if (ev.target === wrap || ev.target.closest("#reload-guard-stay")) {
+        hideReloadGuardModal();
+      } else if (ev.target.closest("#reload-guard-confirm")) {
+        saveActiveExamState();
+        allowIntentionalReload = true;
+        hideReloadGuardModal();
+        window.location.reload();
+      }
+    });
+    document.body.appendChild(wrap);
+    const stayBtn = document.getElementById("reload-guard-stay");
+    if (stayBtn) stayBtn.focus();
+  }
 
   function serializeExamVal(val) {
     if (val instanceof Frac) return { __frac: val.toStr() };
@@ -1716,6 +1871,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const ex = state.exam;
       if (!ex.open || ex.phase !== "active") { stopExamTimer(); return; }
       ex.elapsedSec = Math.floor((Date.now() - ex.startTime) / 1000);
+      if (Date.now() - lastExamPersistTs >= 2000) saveActiveExamState();
       const timerEl = document.getElementById("exam-timer-val");
       if (ex.timerMin > 0) {
         const rem = ex.timerMin * 60 - ex.elapsedSec;
@@ -1765,9 +1921,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function closeExamOverlay() {
     stopExamTimer();
+    clearActiveExamState();
+    hideReloadGuardModal();
     state.exam.open = false;
     state.exam.paused = false;
     state.exam.confirmExit = false;
+    state.exam.restoredNotice = false;
     document.body.classList.remove("exam-open");
     const el = document.getElementById("exam-overlay");
     el.hidden = true;
@@ -1826,7 +1985,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ex.startTime = Date.now();
     ex.elapsedSec = 0;
     ex.confirmExit = false;
+    ex.restoredNotice = false;
     ex.phase = "active";
+    saveActiveExamState();
     startExamTimer();
     renderExamOverlay({ animateStage: true });
   }
@@ -1837,12 +1998,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const q = ex.questions[i];
     ex.grades[i] = E.gradeExamAnswer(q, ex.answers[i]);
     ex.checked[i] = true;
+    saveActiveExamState();
     renderExamOverlay();
   }
 
   function finishExam() {
     const ex = state.exam;
     stopExamTimer();
+    clearActiveExamState();
+    hideReloadGuardModal();
     ex.elapsedSec = Math.floor((Date.now() - ex.startTime) / 1000);
     for (let i = 0; i < ex.questions.length; i++) {
       if (!ex.checked[i]) {
@@ -2474,8 +2638,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const qMatSize = (q.given && q.given[0] && q.given[0].type === "matrix") ? q.given[0].data.length : 3;
     const qMethodDocs = D.getDocsForProblem(q.genId, qMatSize);
 
+    const restoredBannerHtml = ex.restoredNotice ? `
+      <div class="exam-restored-banner">
+        <span>Exam restored after reload — all your typed answers and timer were preserved.</span>
+        <button type="button" class="btn" style="height:26px;padding:0 10px;font-size:12px;" data-exam-action="dismiss-restored">Dismiss</button>
+      </div>
+    ` : "";
+
     return `
       <div class="exam-stage">
+        ${restoredBannerHtml}
         <div style="display:flex;flex-direction:column;gap:12px;">
           <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -3180,6 +3352,36 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }
     });
 
+    // Capture-phase reload shortcut guard (blocks accidental Cmd+R / Ctrl+R / F5 in Exam menu or active exam)
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape" && document.getElementById("reload-guard-backdrop")) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideReloadGuardModal();
+        return;
+      }
+      const isReloadKey = ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "r" || e.key === "R")) || e.key === "F5";
+      if (isReloadKey && shouldGuardExamReload()) {
+        e.preventDefault();
+        e.stopPropagation();
+        showReloadGuardModal();
+      }
+    }, true);
+
+    // Native browser reload / close / navigation confirmation + instant state snapshot
+    window.addEventListener("beforeunload", e => {
+      saveActiveExamState();
+      if (shouldGuardExamReload() && !allowIntentionalReload) {
+        e.preventDefault();
+        e.returnValue = "";
+        return "";
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      saveActiveExamState();
+    });
+
     // Global [ and ] keyboard stepping for elimination & Gauss-Jordan
     document.addEventListener("keydown", e => {
       if (e.key === "Escape" && state.exam.open && state.exam.openTopicMenu) {
@@ -3414,10 +3616,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const [r, c] = el.dataset.examCell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+        saveActiveExamState();
       } else if (el.dataset.examMcell) {
         const [k, r, c] = el.dataset.examMcell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+        saveActiveExamState();
       } else if (el.dataset.examNum === "count" || el.dataset.examNum === "timer") {
         // Strip decimals and non-digits live so floats like 5.1 can never be entered
         const digits = el.value.replace(/\D/g, "");
@@ -3463,12 +3667,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           if (!ex.checked[ex.current]) checkCurrentQuestion();
           else if (ex.current < ex.questions.length - 1) {
             ex.current++;
+            saveActiveExamState();
             renderExamOverlay({ animateStage: true });
           } else {
             finishExam();
           }
         } else if (ex.current < ex.questions.length - 1) {
           ex.current++;
+          saveActiveExamState();
           renderExamOverlay({ animateStage: true });
         }
         return;
@@ -3608,6 +3814,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         renderExamOverlay();
       } else if (t.dataset.examJump !== undefined) {
         ex.current = Number(t.dataset.examJump);
+        saveActiveExamState();
         renderExamOverlay({ animateStage: true });
       } else if (t.dataset.examOpenSolver !== undefined) {
         openExamQuestionInWorkspace(ex.questions[Number(t.dataset.examOpenSolver)]);
@@ -3639,19 +3846,26 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.examAction === "next-q") {
         if (ex.current < ex.questions.length - 1) {
           ex.current++;
+          saveActiveExamState();
           renderExamOverlay({ animateStage: true });
         }
       } else if (t.dataset.examAction === "prev-q") {
         if (ex.current > 0) {
           ex.current--;
+          saveActiveExamState();
           renderExamOverlay({ animateStage: true });
         }
       } else if (t.dataset.examAction === "toggle-hint") {
         if (!ex.allowDocHints) return;
         ex.hintsOpen[ex.current] = !ex.hintsOpen[ex.current];
+        saveActiveExamState();
         renderExamOverlay();
       } else if (t.dataset.examAction === "toggle-flag") {
         ex.flagged[ex.current] = !ex.flagged[ex.current];
+        saveActiveExamState();
+        renderExamOverlay();
+      } else if (t.dataset.examAction === "dismiss-restored") {
+        ex.restoredNotice = false;
         renderExamOverlay();
       } else if (t.dataset.examAction === "finish") {
         finishExam();
@@ -3752,6 +3966,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   document.addEventListener("DOMContentLoaded", () => {
     syncFromHash();
+    if (!state.exam.open) restoreActiveExamState();
     renderSavedMatrices();
     attachEvents();
     render();

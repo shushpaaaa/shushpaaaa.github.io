@@ -24,6 +24,102 @@
   };
 
   let timerId = null;
+  let allowIntentionalReload = false;
+  let lastPersistTs = 0;
+
+  function storageKeyFor(slug) {
+    return `matrixlab-student-attempt-${slug || state.slug || "default"}`;
+  }
+
+  function saveActiveAttempt() {
+    if (state.phase !== "active" || !state.test || !state.questions.length) return;
+    try {
+      const elapsedSec = Math.max(state.elapsedSec || 0, Math.floor((Date.now() - (state.startTime || Date.now())) / 1000));
+      sessionStorage.setItem(storageKeyFor(state.test.slug), JSON.stringify({
+        v: 1,
+        savedAt: Date.now(),
+        testId: state.test.id,
+        studentName: state.studentName,
+        topicGeneratedCount: state.topicGeneratedCount || state.questions.length,
+        questions: S.serializeVal(state.questions),
+        answers: state.answers,
+        current: state.current,
+        elapsedSec,
+      }));
+      lastPersistTs = Date.now();
+    } catch (_) {}
+  }
+
+  function clearActiveAttempt() {
+    try { sessionStorage.removeItem(storageKeyFor(state.test && state.test.slug)); } catch (_) {}
+  }
+
+  function restoreActiveAttempt(testRow) {
+    try {
+      const raw = sessionStorage.getItem(storageKeyFor(testRow.slug));
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || snap.v !== 1 || snap.testId !== testRow.id || !Array.isArray(snap.questions) || !snap.questions.length) {
+        clearActiveAttempt();
+        return false;
+      }
+      state.studentName = String(snap.studentName || "").trim();
+      state.questions = S.hydrateVal(snap.questions);
+      state.topicGeneratedCount = Number(snap.topicGeneratedCount) || state.questions.length;
+      state.answers = Array.isArray(snap.answers) && snap.answers.length === state.questions.length
+        ? snap.answers
+        : state.questions.map(S.emptyAnswerFor);
+      state.current = Math.max(0, Math.min(Number(snap.current) || 0, state.questions.length - 1));
+      state.elapsedSec = Math.max(0, Number(snap.elapsedSec) || 0);
+      state.startTime = Date.now() - state.elapsedSec * 1000;
+      state.confirmSubmit = false;
+      state.submitError = "";
+      state.phase = "active";
+      startTimer();
+      render();
+      return true;
+    } catch (_) {
+      clearActiveAttempt();
+      return false;
+    }
+  }
+
+  function hideReloadModal() {
+    const el = document.getElementById("reload-guard-backdrop");
+    if (el) el.remove();
+  }
+
+  function showReloadModal() {
+    if (document.getElementById("reload-guard-backdrop")) return;
+    const wrap = document.createElement("div");
+    wrap.id = "reload-guard-backdrop";
+    wrap.className = "reload-guard-backdrop";
+    wrap.setAttribute("role", "alertdialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.innerHTML = `
+      <div class="reload-guard-dialog">
+        <h2 class="reload-guard-title">Are you sure you want to reload?</h2>
+        <p class="reload-guard-desc">You are currently taking this test (Question ${state.current + 1} of ${state.questions.length}). Your typed answers are auto-saved, or you can stay right here.</p>
+        <div class="reload-guard-actions">
+          <button type="button" class="btn" id="reload-guard-confirm">Reload page</button>
+          <button type="button" class="btn btn-primary" id="reload-guard-stay">Stay in test</button>
+        </div>
+      </div>
+    `;
+    wrap.addEventListener("click", ev => {
+      if (ev.target === wrap || ev.target.closest("#reload-guard-stay")) {
+        hideReloadModal();
+      } else if (ev.target.closest("#reload-guard-confirm")) {
+        saveActiveAttempt();
+        allowIntentionalReload = true;
+        hideReloadModal();
+        window.location.reload();
+      }
+    });
+    document.body.appendChild(wrap);
+    const stay = document.getElementById("reload-guard-stay");
+    if (stay) stay.focus();
+  }
 
   function getSlugFromUrl() {
     const params = new URLSearchParams(window.location.search);
@@ -46,6 +142,7 @@
     timerId = window.setInterval(() => {
       if (state.phase !== "active") { stopTimer(); return; }
       state.elapsedSec = Math.floor((Date.now() - state.startTime) / 1000);
+      if (Date.now() - lastPersistTs >= 2000) saveActiveAttempt();
       const el = document.getElementById("student-timer-val");
       if (timerMin > 0) {
         const rem = timerMin * 60 - state.elapsedSec;
@@ -90,8 +187,10 @@
       }
       state.test = rows[0];
       document.title = `${state.test.title} — MatrixLab Test`;
-      state.phase = "name";
-      render();
+      if (!restoreActiveAttempt(state.test)) {
+        state.phase = "name";
+        render();
+      }
     } catch (err) {
       state.phase = "error";
       state.errorMsg = err.message || "Could not load this test.";
@@ -130,6 +229,7 @@
     state.confirmSubmit = false;
     state.submitError = "";
     state.phase = "active";
+    saveActiveAttempt();
     startTimer();
     render(true);
     const first = document.querySelector("input[data-test-cell], input[data-test-mcell]");
@@ -173,6 +273,8 @@
         body: payload,
       });
 
+      clearActiveAttempt();
+      hideReloadModal();
       state.phase = "done";
       render();
     } catch (err) {
@@ -385,10 +487,12 @@
         const [r, c] = el.dataset.testCell.split(":").map(Number);
         const cur = state.answers[state.current];
         if (cur && cur[r]) cur[r][c] = el.value;
+        saveActiveAttempt();
       } else if (el.dataset.testMcell) {
         const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
         const cur = state.answers[state.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
+        saveActiveAttempt();
       }
     });
 
@@ -439,16 +543,19 @@
       if (t.dataset.jump !== undefined) {
         state.current = Number(t.dataset.jump);
         state.confirmSubmit = false;
+        saveActiveAttempt();
         render(true);
         return;
       }
       if (t.dataset.action === "prev" && state.current > 0) {
         state.current--;
         state.confirmSubmit = false;
+        saveActiveAttempt();
         render(true);
       } else if (t.dataset.action === "next" && state.current < state.questions.length - 1) {
         state.current++;
         state.confirmSubmit = false;
+        saveActiveAttempt();
         render(true);
       } else if (t.dataset.action === "submit") {
         submitAttempt(false);
@@ -458,6 +565,34 @@
         state.confirmSubmit = false;
         render();
       }
+    });
+
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape" && document.getElementById("reload-guard-backdrop")) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideReloadModal();
+        return;
+      }
+      const isReloadKey = ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "r" || e.key === "R")) || e.key === "F5";
+      if (isReloadKey && state.phase === "active") {
+        e.preventDefault();
+        e.stopPropagation();
+        showReloadModal();
+      }
+    }, true);
+
+    window.addEventListener("beforeunload", e => {
+      saveActiveAttempt();
+      if (state.phase === "active" && !allowIntentionalReload) {
+        e.preventDefault();
+        e.returnValue = "";
+        return "";
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      saveActiveAttempt();
     });
   }
 
