@@ -2010,10 +2010,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const q = ex.questions[i];
     const g = E.gradeExamAnswer(q, ex.answers[i]);
     ex.grades[i] = g;
-    const maxAtt = Number(ex.maxAttempts) || 0;
-    if (maxAtt > 0) {
+    const extraAtt = Number(ex.maxAttempts) || 0;
+    if (extraAtt > 0) {
+      const totalTries = extraAtt + 1;
       ex.attemptsUsed[i] = (ex.attemptsUsed[i] || 0) + 1;
-      if (g.correct || ex.attemptsUsed[i] >= maxAtt) {
+      if (g.correct || ex.attemptsUsed[i] >= totalTries) {
         ex.checked[i] = true;
       } else {
         ex.checked[i] = false;
@@ -2240,7 +2241,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (unitEl) {
       if (kind === "count") unitEl.textContent = safeVal === 1 ? "question" : "questions";
       else if (kind === "timer") unitEl.textContent = safeVal === 1 ? "minute" : "minutes";
-      else unitEl.textContent = safeVal === 1 ? "attempt" : "attempts";
+      else unitEl.textContent = safeVal === 1 ? "extra attempt" : "extra attempts";
     }
 
     if (ticksHost) {
@@ -2276,7 +2277,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (hint) hint.textContent = `Counts down from ${safeVal} minute${safeVal === 1 ? "" : "s"} and submits automatically at 00:00`;
     } else {
       const hint = document.getElementById("exam-attempts-hint");
-      if (hint) hint.textContent = `Done until right — ${safeVal} attempt${safeVal === 1 ? "" : "s"} per question. Hides the solution until solved or all ${safeVal} attempts are used.`;
+      if (hint) hint.textContent = `Done until right — 1 initial check + ${safeVal} extra attempt${safeVal === 1 ? "" : "s"} (${safeVal + 1} total tries). Hides the solution until solved or all retries are used.`;
     }
   }
 
@@ -2503,8 +2504,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             </div>
 
             <div class="config-group">
-              <span class="config-label">Attempts per question</span>
-              <div class="segmented" role="group" aria-label="Attempts per question">
+              <span class="config-label">Extra attempts per question</span>
+              <div class="segmented" role="group" aria-label="Extra attempts per question">
                 <button type="button" class="seg-btn ${!ex.customAttemptsOpen && ex.maxAttempts === 0 ? "active" : ""}" data-exam-attempts="0">Off</button>
                 ${[1, 3, 5].map(n => `<button type="button" class="seg-btn ${!ex.customAttemptsOpen && ex.maxAttempts === n ? "active" : ""}" data-exam-attempts="${n}">${n}</button>`).join("")}
                 <button type="button" class="seg-btn ${ex.customAttemptsOpen ? "active" : ""}" data-exam-attempts-custom="1">Custom</button>
@@ -2516,11 +2517,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
                 max: EXAM_ATTEMPTS_MAX,
                 tickStep: 1,
                 majorStep: 5,
-                unit: (ex.maxAttempts || 3) === 1 ? "attempt" : "attempts",
+                unit: (ex.maxAttempts || 3) === 1 ? "extra attempt" : "extra attempts",
               }) : ""}
               <span class="config-hint" id="exam-attempts-hint">${ex.maxAttempts === 0
-                ? "Off — standard grading without per-question retries"
-                : `Done until right — ${ex.maxAttempts} attempt${ex.maxAttempts === 1 ? "" : "s"} per question. Hides the solution until solved or all ${ex.maxAttempts} attempts are used.`}</span>
+                ? "Off — 1 try per question (shows answer immediately on wrong check)"
+                : `Done until right — 1 initial check + ${ex.maxAttempts} extra attempt${ex.maxAttempts === 1 ? "" : "s"} (${ex.maxAttempts + 1} total tries). Hides the solution until solved or all retries are used.`}</span>
             </div>
           </div>
 
@@ -2635,10 +2636,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const total = ex.questions.length;
     const checked = ex.checked[idx];
     const grade = ex.grades[idx];
-    const maxAtt = Number(ex.maxAttempts) || 0;
+    const extraAtt = Number(ex.maxAttempts) || 0;
+    const totalTries = extraAtt > 0 ? extraAtt + 1 : 1;
     const usedAtt = (ex.attemptsUsed && ex.attemptsUsed[idx]) || 0;
-    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
-    const isRetryMode = maxAtt > 0;
+    const leftAtt = extraAtt > 0 ? Math.max(0, totalTries - usedAtt) : 0;
+    const isRetryMode = extraAtt > 0;
     const isInstantOrRetry = ex.gradingMode === "instant" || isRetryMode;
     const topicObj = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
 
@@ -2668,7 +2670,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     let feedbackHtml = "";
     if (isRetryMode && !checked && grade && !grade.correct) {
-      // Wrong attempt with chances remaining: hide exact answer & derivation, show attempts left
+      // Wrong attempt with extra chances remaining: hide exact answer & derivation, show attempts left
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -2681,9 +2683,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     } else if (checked && grade) {
       const exhaustedWrong = isRetryMode && !grade.correct;
       const statusText = grade.correct
-        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on attempt ${usedAtt} of ${maxAtt}` : "Exact match")
+        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on try ${usedAtt} of ${totalTries}` : "Exact match")
         : (exhaustedWrong
-            ? `Totally wrong · No attempts left (0 of ${maxAtt} remaining)`
+            ? `Totally wrong · No attempts left`
             : `${grade.rightCount} of ${grade.totalCount} entries correct`);
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);">
@@ -2702,7 +2704,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (isInstantOrRetry) {
       if (!checked) {
         const checkLabel = isRetryMode
-          ? (usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`)
+          ? (usedAtt > 0 ? `Try again (${leftAtt} left)` : "Check answer")
           : "Check answer";
         primaryCta = `<button class="btn btn-primary" data-exam-action="check-q">${checkLabel}</button>`;
       } else if (idx < total - 1) {
@@ -2742,7 +2744,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(topicObj.name)}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
-              ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
+              ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               ${ex.allowDocHints ? `<button class="btn" data-exam-action="toggle-hint">${ex.hintsOpen[idx] ? "Hide hint" : "Hint"}</button>` : ""}

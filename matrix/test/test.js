@@ -259,8 +259,9 @@
   }
 
   function checkCurrentStudentQuestion() {
-    const maxAtt = getMaxAttempts();
-    if (maxAtt <= 0) return;
+    const extraAtt = getMaxAttempts();
+    if (extraAtt <= 0) return;
+    const totalTries = extraAtt + 1;
     const i = state.current;
     if (state.locked[i]) return;
     const qFull = S.unpackVerifier(state.questions[i]);
@@ -268,7 +269,7 @@
     const g = E.gradeExamAnswer(qFull, state.answers[i]);
     state.grades[i] = g;
     state.attemptsUsed[i] = (state.attemptsUsed[i] || 0) + 1;
-    if (g.correct || state.attemptsUsed[i] >= maxAtt) {
+    if (g.correct || state.attemptsUsed[i] >= totalTries) {
       state.locked[i] = true;
     }
     state.confirmSubmit = false;
@@ -398,7 +399,7 @@
               <span class="status-pill neutral">${qCount} question${qCount === 1 ? "" : "s"}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(diff)}</span>
               <span class="status-pill neutral">${timerMin > 0 ? `${timerMin} min limit` : "Untimed"}</span>
-              ${maxAtt > 0 ? `<span class="status-pill neutral">${maxAtt} ${maxAtt === 1 ? "attempt" : "attempts"} / question</span>` : ""}
+              ${maxAtt > 0 ? `<span class="status-pill neutral">+${maxAtt} extra ${maxAtt === 1 ? "attempt" : "attempts"} / question</span>` : ""}
             </div>
 
             <form id="student-name-form" style="display:flex;flex-direction:column;gap:14px;">
@@ -448,10 +449,11 @@
     const q = state.questions[idx];
     const qFull = S.unpackVerifier(q);
     const total = state.questions.length;
-    const maxAtt = getMaxAttempts();
-    const isRetryMode = maxAtt > 0 && Boolean(qFull && (qFull.expected !== undefined || (Array.isArray(qFull.expectedMatrices) && qFull.expectedMatrices.length)));
+    const extraAtt = getMaxAttempts();
+    const totalTries = extraAtt > 0 ? extraAtt + 1 : 1;
+    const isRetryMode = extraAtt > 0 && Boolean(qFull && (qFull.expected !== undefined || (Array.isArray(qFull.expectedMatrices) && qFull.expectedMatrices.length)));
     const usedAtt = (state.attemptsUsed && state.attemptsUsed[idx]) || 0;
-    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
+    const leftAtt = extraAtt > 0 ? Math.max(0, totalTries - usedAtt) : 0;
     const isLocked = Boolean(state.locked && state.locked[idx]);
     const grade = (state.grades && state.grades[idx]) || null;
     const answeredCount = isRetryMode
@@ -486,7 +488,7 @@
       } else if (isLocked && grade.correct) {
         feedbackHtml = `
           <div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--hairline);">
-            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${usedAtt > 1 ? ` · Solved on attempt ${usedAtt} of ${maxAtt}` : ""}</span>
+            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${usedAtt > 1 ? ` · Solved on try ${usedAtt} of ${totalTries}` : ""}</span>
             ${qFull.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(qFull.explanation)}</div>` : ""}
           </div>
         `;
@@ -494,7 +496,7 @@
         feedbackHtml = `
           <div style="display:flex;flex-direction:column;gap:12px;padding-top:14px;border-top:1px solid var(--hairline);">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left (0 of ${maxAtt} remaining)</span>
+              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left</span>
               ${grade.note ? `<span class="config-hint">${S.formatMathHtml(grade.note)}</span>` : ""}
             </div>
             <div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(qFull)}</div>
@@ -513,7 +515,7 @@
       : (isRetryMode && !isLocked
           ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                ${idx < total - 1 ? `<button type="button" class="btn" data-action="next">Skip for now</button>` : ""}
-               <button type="button" class="btn btn-primary" data-action="check-q">${usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`}</button>
+               <button type="button" class="btn btn-primary" data-action="check-q">${usedAtt > 0 ? `Try again (${leftAtt} left)` : "Check answer"}</button>
              </div>`
           : (idx < total - 1
               ? `<button type="button" class="btn btn-primary" data-action="next">Next question</button>`
@@ -535,7 +537,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
             <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
-            ${isRetryMode ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
+            ${isRetryMode ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
           </div>
 
           <h2 class="exam-q-prompt">${idx + 1}. ${S.formatMathHtml(q.prompt)}</h2>

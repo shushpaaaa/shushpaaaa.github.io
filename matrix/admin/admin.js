@@ -310,7 +310,7 @@
     if (unitEl) {
       if (kind === "count") unitEl.textContent = safeVal === 1 ? "question" : "questions";
       else if (kind === "timer") unitEl.textContent = "min";
-      else unitEl.textContent = safeVal === 1 ? "attempt" : "attempts";
+      else unitEl.textContent = safeVal === 1 ? "extra attempt" : "extra attempts";
     }
 
     if (ticksHost) {
@@ -343,7 +343,7 @@
       if (genBtn) genBtn.textContent = `${state.builder.topicQuestions.length ? "Regenerate" : "Generate"} ${safeVal} topic questions`;
     } else if (kind === "attempts") {
       const hint = root.querySelector("#b-attempts-hint");
-      if (hint) hint.textContent = `Done until right — ${safeVal} attempt${safeVal === 1 ? "" : "s"} per question. Students see remaining attempts on wrong answers and only see the solution once solved or out of attempts.`;
+      if (hint) hint.textContent = `Done until right — 1 initial check + ${safeVal} extra attempt${safeVal === 1 ? "" : "s"} (${safeVal + 1} total tries). Students see remaining attempts on wrong answers and only see the solution once solved or out of retries.`;
     }
   }
 
@@ -1223,7 +1223,7 @@
           </div>
 
           <div class="config-group">
-            <span class="config-label">Attempts per question</span>
+            <span class="config-label">Extra attempts per question</span>
             <div class="segmented">
               <button type="button" class="seg-btn ${!b.customAttemptsOpen && b.maxAttempts === 0 ? "active" : ""}" data-b-attempts="0">Off</button>
               ${[1, 3, 5].map(n => `<button type="button" class="seg-btn ${!b.customAttemptsOpen && b.maxAttempts === n ? "active" : ""}" data-b-attempts="${n}">${n}</button>`).join("")}
@@ -1236,11 +1236,11 @@
               max: ATTEMPTS_MAX,
               tickStep: 1,
               majorStep: 5,
-              unit: (b.maxAttempts || 3) === 1 ? "attempt" : "attempts",
+              unit: (b.maxAttempts || 3) === 1 ? "extra attempt" : "extra attempts",
             }) : ""}
             <span class="config-hint" id="b-attempts-hint">${b.maxAttempts === 0
-              ? "Off — students submit all answers at the end without per-question retries"
-              : `Done until right — ${b.maxAttempts} attempt${b.maxAttempts === 1 ? "" : "s"} per question. Students see remaining attempts on wrong answers and only see the solution once solved or out of attempts.`}</span>
+              ? "Off — 1 try per question (students submit all answers at the end)"
+              : `Done until right — 1 initial check + ${b.maxAttempts} extra attempt${b.maxAttempts === 1 ? "" : "s"} (${b.maxAttempts + 1} total tries). Students see remaining attempts on wrong answers and only see the solution once solved or out of retries.`}</span>
           </div>
         </div>
       </section>
@@ -1385,7 +1385,7 @@
         <div class="stat-card">
           <span class="stat-label">Questions</span>
           <span class="stat-value">${qCount}</span>
-          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}${t.settings && Number(t.settings.maxAttempts) > 0 ? ` · ${t.settings.maxAttempts} attempts/Q` : ""}</span>
+          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}${t.settings && Number(t.settings.maxAttempts) > 0 ? ` · +${t.settings.maxAttempts} extra/Q` : ""}</span>
         </div>
       </div>
 
@@ -1447,7 +1447,7 @@
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
                   <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.formatMathHtml(q.title)}</span>
-                  ${maxAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${maxAtt} ${usedAtt === 1 ? "attempt" : "attempts"}</span>` : ""}
+                  ${maxAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${maxAtt + 1} ${usedAtt === 1 ? "try" : "tries"}</span>` : ""}
                 </div>
                 ${g && !ok ? `<span class="config-hint">${g.rightCount} of ${g.totalCount} cells right${g.note ? ` · ${S.formatMathHtml(g.note)}` : ""}</span>` : ""}
               </div>
@@ -1636,7 +1636,7 @@
               <span class="status-pill neutral">${total} question${total === 1 ? "" : "s"}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(p.difficulty)}</span>
               <span class="status-pill neutral">${p.timerMin > 0 ? `${p.timerMin} min limit` : "Untimed"}</span>
-              ${p.maxAttempts > 0 ? `<span class="status-pill neutral">${p.maxAttempts} ${p.maxAttempts === 1 ? "attempt" : "attempts"} / question</span>` : ""}
+              ${p.maxAttempts > 0 ? `<span class="status-pill neutral">+${p.maxAttempts} extra ${p.maxAttempts === 1 ? "attempt" : "attempts"} / question</span>` : ""}
             </div>
             <div class="field-group">
               <label class="field-label">Enter your name</label>
@@ -1656,24 +1656,25 @@
     const pct = Math.round(((idx + 1) / Math.max(1, total)) * 100);
     const hasKey = questionHasKey(q);
     const grade = p.checked[idx] || null;
-    const maxAtt = Number(p.maxAttempts) || 0;
+    const extraAtt = Number(p.maxAttempts) || 0;
+    const totalTries = extraAtt > 0 ? extraAtt + 1 : 1;
     const usedAtt = Number((p.attemptsUsed && p.attemptsUsed[idx]) || 0);
-    const leftAtt = maxAtt > 0 ? Math.max(0, maxAtt - usedAtt) : 0;
+    const leftAtt = extraAtt > 0 ? Math.max(0, totalTries - usedAtt) : 0;
     const isLocked = Boolean(p.locked && p.locked[idx]);
-    const isExhaustedWrong = maxAtt > 0 && isLocked && grade && !grade.correct;
+    const isExhaustedWrong = extraAtt > 0 && isLocked && grade && !grade.correct;
 
     const pills = p.questions.map((item, i) => {
       const cls = ["q-pill"];
       if (i === idx) cls.push("current");
       else if (p.locked && p.locked[i] && p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
-      else if (!maxAtt && p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
+      else if (!extraAtt && p.checked[i]) cls.push(p.checked[i].correct ? "correct" : "wrong");
       else if (S.hasAnyInput(p.answers[i])) cls.push("answered");
       return `<button type="button" class="${cls.join(" ")}" data-prev-jump="${i}" title="Q${i + 1} (${item._origin === "curated" ? "Curated" : "Topic"})">${i + 1}</button>`;
     }).join("");
 
     let previewFeedbackHtml = "";
     if (grade) {
-      if (maxAtt > 0 && !isLocked && !grade.correct) {
+      if (extraAtt > 0 && !isLocked && !grade.correct) {
         previewFeedbackHtml = `
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--hairline);">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -1687,7 +1688,7 @@
         previewFeedbackHtml = `
           <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--hairline);">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left (0 of ${maxAtt} remaining)</span>
+              <span class="status-pill neg"><span class="dot"></span>Totally wrong · No attempts left</span>
               ${grade.note ? `<span class="config-hint">${S.formatMathHtml(grade.note)}</span>` : ""}
             </div>
             ${hasKey ? `<div class="eq-flow"><span class="stat-label">Exact answer:</span>${S.renderExpectedSolution(q)}</div>` : ""}
@@ -1697,7 +1698,7 @@
       } else if (grade.correct) {
         previewFeedbackHtml = `
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--hairline);">
-            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${maxAtt > 0 && usedAtt > 1 ? ` · Solved on attempt ${usedAtt} of ${maxAtt}` : ""}</span>
+            <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Exact match${extraAtt > 0 && usedAtt > 1 ? ` · Solved on try ${usedAtt} of ${totalTries}` : ""}</span>
             ${q.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(q.explanation)}</div>` : ""}
           </div>
         `;
@@ -1729,10 +1730,10 @@
               <span class="status-pill ${q._origin === "curated" ? "pos" : "neutral"}">Q${idx + 1} · ${q._origin === "curated" ? "Curated" : "Topic"}</span>
               <span class="status-pill neutral">${S.escapeHtml(q.section)} · ${S.escapeHtml(topicObj.name)}</span>
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(q.difficulty)}</span>
-              ${maxAtt > 0 ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${maxAtt})` : "0 attempts left") : `${leftAtt} of ${maxAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`}</span>` : ""}
+              ${extraAtt > 0 ? `<span class="status-pill ${isLocked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${isLocked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${hasKey && !isLocked ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-check="1">${maxAtt > 0 ? (usedAtt > 0 ? `Try again (${leftAtt} left)` : `Check answer (${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"})`) : "Check answer"}</button>` : ""}
+              ${hasKey && !isLocked ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-check="1">${extraAtt > 0 && usedAtt > 0 ? `Try again (${leftAtt} left)` : "Check answer"}</button>` : ""}
               ${hasKey ? `<button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-prev-keys="${p.showKeys ? "off" : "on"}">${p.showKeys ? "Hide answer key" : "Peek answer key"}</button>` : ""}
             </div>
           </div>
@@ -2134,10 +2135,11 @@
         if (q && questionHasKey(q) && !(p.locked && p.locked[idx])) {
           const g = E.gradeExamAnswer(q, p.answers[idx]);
           p.checked[idx] = g;
-          const maxAtt = Number(p.maxAttempts) || 0;
-          if (maxAtt > 0) {
+          const extraAtt = Number(p.maxAttempts) || 0;
+          if (extraAtt > 0) {
+            const totalTries = extraAtt + 1;
             p.attemptsUsed[idx] = (p.attemptsUsed[idx] || 0) + 1;
-            if (g.correct || p.attemptsUsed[idx] >= maxAtt) {
+            if (g.correct || p.attemptsUsed[idx] >= totalTries) {
               p.locked[idx] = true;
             }
           }
