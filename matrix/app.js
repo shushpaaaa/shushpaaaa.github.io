@@ -97,6 +97,11 @@
       allowDocHints: true,
       isPracticeSession: false,
       reviewingHistory: null,
+      sharedView: null,
+      shareUrl: "",
+      shareCopied: false,
+      shareBusy: false,
+      lastCompletedMeta: null,
       questions: [],
       answers: [],
       checked: [],
@@ -1620,7 +1625,231 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function shouldGuardExamReload() {
     const ex = state.exam;
+    if (ex && ex.sharedView) return false;
     return Boolean(ex && (ex.open || (ex.paused && ex.questions.length > 0)));
+  }
+
+  // -------------------------------------------------------------------------
+  // Completed Exam Results Sharing (Self-Contained Compressed URL #share=...)
+  // Encodes ONLY the single completed exam (questions, answers, exact key) —
+  // never touches or includes the user's exam history/log.
+  // -------------------------------------------------------------------------
+  function bytesToBase64Url(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function base64UrlToBytes(b64u) {
+    const padLen = (4 - (b64u.length % 4)) % 4;
+    const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(padLen);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function compressBytesDeflateRaw(bytes) {
+    const cs = new CompressionStream("deflate-raw");
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(cs.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  async function decompressBytesDeflateRaw(bytes) {
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(ds.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  function compactQuestionForShare(q) {
+    const out = {
+      genId: q.genId,
+      topic: q.topic,
+      section: q.section,
+      difficulty: q.difficulty,
+      title: q.title,
+      prompt: q.prompt,
+      given: serializeExamVal(q.given || []),
+      answerType: q.answerType,
+      explanation: q.explanation || "",
+    };
+    if (q.ruleBadge) out.ruleBadge = q.ruleBadge;
+    if (q.answerLabel) out.answerLabel = q.answerLabel;
+    if (q.answerLabels) out.answerLabels = q.answerLabels;
+    if (q.choices) out.choices = q.choices;
+    if (q.expected !== undefined) out.expected = serializeExamVal(q.expected);
+    if (q.expectedMatrices) out.expectedMatrices = serializeExamVal(q.expectedMatrices);
+    if (q.solverPayload) out.solverPayload = serializeExamVal(q.solverPayload);
+    return out;
+  }
+
+  async function buildSharedExamUrl(ex) {
+    const meta = ex.reviewingHistory || ex.lastCompletedMeta || {};
+    const extraAtt = Number(ex.maxAttempts) || 0;
+    const payload = {
+      v: 1,
+      dt: meta.date || new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      tm: meta.time || new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+      df: ex.difficulty || "normal",
+      el: Math.max(0, Math.floor(Number(ex.elapsedSec) || 0)),
+      q: ex.questions.map(compactQuestionForShare),
+      a: ex.answers,
+    };
+    if (extraAtt > 0) {
+      payload.ma = extraAtt;
+      if (Array.isArray(ex.attemptsUsed)) payload.u = ex.attemptsUsed;
+    }
+    const json = JSON.stringify(payload);
+    const rawBytes = new TextEncoder().encode(json);
+    let token;
+    if (typeof CompressionStream === "function") {
+      try {
+        const compressed = await compressBytesDeflateRaw(rawBytes);
+        token = "z." + bytesToBase64Url(compressed);
+      } catch (_) {
+        token = "j." + bytesToBase64Url(rawBytes);
+      }
+    } else {
+      token = "j." + bytesToBase64Url(rawBytes);
+    }
+    const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://olzhas.app";
+    const path = window.location.pathname || "/matrix/";
+    return `${origin}${path}#share=${token}`;
+  }
+
+  async function decodeSharedExamToken(token) {
+    const clean = String(token || "").trim();
+    if (!clean || clean.length < 4) throw new Error("Empty share token");
+    let rawBytes;
+    if (clean.startsWith("z.")) {
+      if (typeof DecompressionStream !== "function") throw new Error("Browser does not support DecompressionStream");
+      rawBytes = await decompressBytesDeflateRaw(base64UrlToBytes(clean.slice(2)));
+    } else if (clean.startsWith("j.")) {
+      rawBytes = base64UrlToBytes(clean.slice(2));
+    } else {
+      rawBytes = base64UrlToBytes(clean);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.q) || !parsed.q.length || parsed.q.length > 50) {
+      throw new Error("Invalid shared exam payload");
+    }
+    const questions = hydrateExamVal(parsed.q);
+    const answers = Array.isArray(parsed.a) && parsed.a.length === questions.length
+      ? parsed.a
+      : questions.map(emptyAnswerFor);
+    const grades = questions.map((q, i) => E.gradeExamAnswer(q, answers[i]));
+    return {
+      date: typeof parsed.dt === "string" ? parsed.dt : "",
+      time: typeof parsed.tm === "string" ? parsed.tm : "",
+      difficulty: typeof parsed.df === "string" ? parsed.df : "normal",
+      elapsedSec: Math.max(0, Math.floor(Number(parsed.el) || 0)),
+      maxAttempts: Math.max(0, Math.floor(Number(parsed.ma) || 0)),
+      attemptsUsed: Array.isArray(parsed.u) && parsed.u.length === questions.length ? parsed.u : questions.map(() => 0),
+      questions,
+      answers,
+      grades,
+    };
+  }
+
+  function clearShareHash() {
+    if ((window.location.hash || "").startsWith("#share=")) {
+      try {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      } catch (_) {}
+    }
+  }
+
+  async function copyShareText(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function openSharedExamFromToken(token) {
+    const ex = state.exam;
+    stopExamTimer();
+    ex.openTopicMenu = null;
+    ex.confirmExit = false;
+    ex.paused = false;
+    ex.isPracticeSession = false;
+    ex.reviewingHistory = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    ex.shareBusy = false;
+    try {
+      const data = await decodeSharedExamToken(token);
+      ex.questions = data.questions;
+      ex.answers = data.answers;
+      ex.grades = data.grades;
+      ex.checked = data.questions.map(() => true);
+      ex.attemptsUsed = data.attemptsUsed;
+      ex.flagged = data.questions.map(() => false);
+      ex.hintsOpen = data.questions.map(() => false);
+      ex.difficulty = data.difficulty;
+      ex.elapsedSec = data.elapsedSec;
+      ex.maxAttempts = data.maxAttempts;
+      ex.sharedView = { date: data.date, time: data.time };
+      openExamOverlay("summary");
+      const overlay = document.getElementById("exam-overlay");
+      if (overlay) overlay.scrollTop = 0;
+    } catch (_) {
+      ex.questions = [];
+      ex.answers = [];
+      ex.grades = [];
+      ex.sharedView = { error: "This shared exam link is incomplete or invalid. Ask the sender to copy the full link again." };
+      openExamOverlay("summary");
+    }
+  }
+
+  async function triggerShareExamResults() {
+    const ex = state.exam;
+    if (ex.phase !== "summary" || !ex.questions.length || ex.sharedView) return;
+    ex.shareBusy = true;
+    renderExamOverlay();
+    try {
+      const url = await buildSharedExamUrl(ex);
+      ex.shareUrl = url;
+      ex.shareCopied = await copyShareText(url);
+    } finally {
+      ex.shareBusy = false;
+      renderExamOverlay();
+    }
+    if (ex.shareCopied) {
+      clearTimeout(triggerShareExamResults._t);
+      triggerShareExamResults._t = setTimeout(() => {
+        if (state.exam.shareCopied) {
+          state.exam.shareCopied = false;
+          const btn = document.querySelector('[data-exam-action="copy-share-url"]');
+          if (btn) btn.textContent = "Copy link";
+        }
+      }, 2200);
+    }
   }
 
   function saveActiveExamState() {
@@ -1830,6 +2059,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ex.confirmExit = false;
     ex.paused = false;
     ex.isPracticeSession = false;
+    ex.sharedView = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
     ex.questions = snap.questions;
     ex.answers = Array.isArray(snap.answers) ? snap.answers : snap.questions.map(emptyAnswerFor);
     ex.grades = Array.isArray(snap.grades) ? snap.grades : snap.questions.map((q, i) => E.gradeExamAnswer(q, ex.answers[i]));
@@ -1960,14 +2192,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   function closeExamOverlay() {
+    const wasShared = Boolean(state.exam.sharedView);
     stopExamTimer();
-    clearActiveExamState();
+    if (!wasShared) clearActiveExamState();
+    clearShareHash();
     hideReloadGuardModal();
     state.exam.open = false;
     state.exam.paused = false;
     state.exam.phase = "setup";
     state.exam.confirmExit = false;
     state.exam.restoredNotice = false;
+    state.exam.sharedView = null;
+    state.exam.shareUrl = "";
+    state.exam.shareCopied = false;
     state.exam.questions = [];
     state.exam.answers = [];
     state.exam.checked = [];
@@ -2018,6 +2255,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     ex.isPracticeSession = isPractice;
     ex.reviewingHistory = null;
+    ex.sharedView = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    clearShareHash();
     ex.openTopicMenu = null;
     ex.questions = E.generateExam({
       topics: runTopics,
@@ -2083,10 +2324,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const topicLabel = usedTopics.length === E.EXAM_TOPICS.length
       ? "Mixed (all topics)"
       : usedTopics.map(id => (E.EXAM_TOPICS.find(t => t.id === id) || {}).name || id).join(", ");
+    const completedDate = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const completedTime = new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     saveExamAttempt({
       id: `ex_${Date.now()}`,
-      date: new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-      time: new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+      date: completedDate,
+      time: completedTime,
       topics: topicLabel,
       difficulty: ex.difficulty,
       score: right,
@@ -2103,7 +2346,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         elapsedSec: ex.elapsedSec,
       },
     });
+    ex.lastCompletedMeta = { date: completedDate, time: completedTime };
     ex.reviewingHistory = null;
+    ex.sharedView = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
     ex.phase = "summary";
     ex.confirmExit = false;
     renderExamOverlay({ animateStage: true });
@@ -2842,6 +3089,24 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function renderExamSummary() {
     const ex = state.exam;
+    const isSharedView = Boolean(ex.sharedView);
+
+    if (isSharedView && ex.sharedView.error) {
+      return `
+        <div class="exam-stage">
+          <section class="card" style="display:flex;flex-direction:column;gap:14px;">
+            <span class="status-pill neg" style="align-self:flex-start;"><span class="dot"></span>Link unavailable</span>
+            <h1 class="exam-heading">Could not load shared exam</h1>
+            <p class="exam-lead">${escapeHtml(ex.sharedView.error)}</p>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;">
+              <button class="btn btn-primary" data-exam-action="new-setup">Take an exam</button>
+              <button class="btn" data-exam-action="force-exit">Open MatrixLab</button>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
     const total = ex.questions.length;
     const right = ex.grades.filter(g => g && g.correct).length;
     const pct = Math.round((right / Math.max(1, total)) * 100);
@@ -2884,12 +3149,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         } else userText = raw.map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
       }
 
+      const extraAtt = Number(ex.maxAttempts) || 0;
+      const usedAtt = Array.isArray(ex.attemptsUsed) ? Number(ex.attemptsUsed[i] || 0) : 0;
+
       return `
         <div class="review-item ${ok ? "is-correct" : "is-wrong"}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(meta.name)}</span>
+              ${extraAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${extraAtt + 1} ${usedAtt === 1 ? "try" : "tries"}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <button class="btn" data-exam-train-q="${i}">Train this question</button>
@@ -2900,7 +3169,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${q.given && q.given.length ? `<div class="eq-flow">${q.given.map(item => item.type === "vector" ? renderVector(item.data, item.label) : renderMatrix(item.data, { label: item.label })).join("")}</div>` : ""}
           <div class="grid-2">
             <div>
-              <div class="stat-label" style="margin-bottom:6px;">Your answer</div>
+              <div class="stat-label" style="margin-bottom:6px;">${isSharedView ? "Submitted answer" : "Your answer"}</div>
               <div class="mono-block">${formatMathHtml(userText)}</div>
             </div>
             <div>
@@ -2917,24 +3186,53 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const diffCap = ex.difficulty.charAt(0).toUpperCase() + ex.difficulty.slice(1);
     const hasStrong = strongest && strongest.right > 0;
     const isHistReview = Boolean(ex.reviewingHistory);
-    const headingText = isHistReview ? "Exam review" : "Exam complete";
-    const leadText = isHistReview
-      ? `${diffCap} difficulty · ${total} questions · ${formatDuration(ex.elapsedSec)}${ex.reviewingHistory.date ? ` · Taken ${ex.reviewingHistory.date}${ex.reviewingHistory.time ? " at " + ex.reviewingHistory.time : ""}` : ""}`
-      : `${diffCap} difficulty · ${total} questions · ${formatDuration(ex.elapsedSec)}`;
+    const headingText = isSharedView ? "Shared exam results" : (isHistReview ? "Exam review" : "Exam complete");
+    const dateMeta = isSharedView ? ex.sharedView : (isHistReview ? ex.reviewingHistory : ex.lastCompletedMeta);
+    const dateSuffix = dateMeta && dateMeta.date
+      ? ` · Taken ${dateMeta.date}${dateMeta.time ? " at " + dateMeta.time : ""}`
+      : "";
+    const leadText = `${diffCap} difficulty · ${total} question${total === 1 ? "" : "s"} · ${formatDuration(ex.elapsedSec)}${dateSuffix}`;
+
+    const shareIconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+
+    const actionsHtml = isSharedView
+      ? `
+          <button class="btn btn-primary" data-exam-action="new-setup">Take your own exam</button>
+          <button class="btn" data-exam-action="force-exit">Open MatrixLab</button>
+        `
+      : `
+          <button class="btn" data-exam-action="share-results" ${ex.shareBusy ? "disabled" : ""}>${shareIconSvg}<span>${ex.shareBusy ? "Preparing link..." : "Share results"}</span></button>
+          ${missedTopics.length ? `<button class="btn btn-primary" data-exam-action="retake-missed">Practice missed topics</button>` : ""}
+          <button class="btn ${missedTopics.length ? "" : "btn-primary"}" data-exam-action="new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
+          <button class="btn" data-exam-action="force-exit">Return to MatrixLab</button>
+        `;
+
+    const shareBarHtml = !isSharedView && ex.shareUrl ? `
+      <div class="exam-share-bar">
+        <div class="exam-share-row">
+          <span class="stat-label">Shareable results link</span>
+          <input type="text" class="exam-share-input" id="exam-share-url-input" value="${escapeHtml(ex.shareUrl)}" readonly aria-label="Shareable exam results link">
+          <button type="button" class="btn btn-primary" data-exam-action="copy-share-url">${ex.shareCopied ? "Copied" : "Copy link"}</button>
+          <button type="button" class="btn" data-exam-action="close-share-bar">Hide</button>
+        </div>
+        <span class="config-hint">Anyone with this link sees only this exam's score, topic breakdown, your answers, and exact solutions — never your exam log.</span>
+      </div>
+    ` : "";
 
     return `
       <div class="exam-stage wide">
         <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;">
           <div>
+            ${isSharedView ? `<span class="status-pill neutral" style="margin-bottom:8px;">Shared snapshot · Single exam only</span>` : ""}
             <h1 class="exam-heading">${headingText}</h1>
             <p class="exam-lead">${escapeHtml(leadText)}</p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${missedTopics.length ? `<button class="btn btn-primary" data-exam-action="retake-missed">Practice missed topics</button>` : ""}
-            <button class="btn ${missedTopics.length ? "" : "btn-primary"}" data-exam-action="new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
-            <button class="btn" data-exam-action="force-exit">Return to MatrixLab</button>
+            ${actionsHtml}
           </div>
         </div>
+
+        ${shareBarHtml}
 
         <div class="stat-row">
           <div class="stat-card">
@@ -2985,7 +3283,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${reviewCards}
         </div>
 
-        ${renderRecentExamsCard(loadExamHistory(), ex.reviewingHistory ? ex.reviewingHistory.id : 0)}
+        ${isSharedView ? "" : renderRecentExamsCard(loadExamHistory(), ex.reviewingHistory ? ex.reviewingHistory.id : 0)}
       </div>
     `;
   }
@@ -3877,6 +4175,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         syncTopicSetupUI();
         if (!t) return;
       }
+      if (e.target && e.target.id === "exam-share-url-input") {
+        e.target.select();
+        return;
+      }
       if (!t) return;
 
       if (t.dataset.openDoc) {
@@ -4061,10 +4363,35 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           allowDocHints: true,
           isPracticeSession: true,
         });
+      } else if (t.dataset.examAction === "share-results") {
+        triggerShareExamResults();
+      } else if (t.dataset.examAction === "copy-share-url") {
+        if (ex.shareUrl) {
+          copyShareText(ex.shareUrl).then(ok => {
+            if (!ok) return;
+            ex.shareCopied = true;
+            const btn = document.querySelector('[data-exam-action="copy-share-url"]');
+            if (btn) btn.textContent = "Copied";
+            clearTimeout(triggerShareExamResults._t);
+            triggerShareExamResults._t = setTimeout(() => {
+              state.exam.shareCopied = false;
+              const b = document.querySelector('[data-exam-action="copy-share-url"]');
+              if (b) b.textContent = "Copy link";
+            }, 2200);
+          });
+        }
+      } else if (t.dataset.examAction === "close-share-bar") {
+        ex.shareUrl = "";
+        ex.shareCopied = false;
+        renderExamOverlay();
       } else if (t.dataset.examAction === "new-setup") {
         ex.phase = "setup";
         ex.isPracticeSession = false;
         ex.reviewingHistory = null;
+        ex.sharedView = null;
+        ex.shareUrl = "";
+        ex.shareCopied = false;
+        clearShareHash();
         ex.confirmExit = false;
         renderExamOverlay({ animateStage: true });
       } else if (t.dataset.examAction === "clear-history") {
@@ -4096,6 +4423,21 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function syncFromHash() {
     const raw = (window.location.hash || "").replace(/^#/, "");
+    if (window.location.search.includes("theme=dark")) state.theme = "dark";
+    else {
+      try {
+        const saved = localStorage.getItem("matrixlab-theme");
+        if (saved === "dark" || saved === "light") state.theme = saved;
+      } catch (_) {}
+    }
+    document.documentElement.setAttribute("data-theme", state.theme);
+
+    if (raw.startsWith("share=")) {
+      state.mode = "drills";
+      openSharedExamFromToken(raw.slice(6));
+      return true;
+    }
+
     const [modePart, subPart] = raw.split(":");
     if (modePart === "exam") {
       state.mode = "drills";
@@ -4108,14 +4450,6 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (state.mode === "operations" && ["AB", "BA", "sym", "sum", "pow"].includes(subPart)) state.opTab = subPart;
       if (state.mode === "docs" && D.getDocById(subPart)) state.docActiveId = subPart;
     }
-    if (window.location.search.includes("theme=dark")) state.theme = "dark";
-    else {
-      try {
-        const saved = localStorage.getItem("matrixlab-theme");
-        if (saved === "dark" || saved === "light") state.theme = saved;
-      } catch (_) {}
-    }
-    document.documentElement.setAttribute("data-theme", state.theme);
     if (modePart === "exam") {
       if (subPart === "custom") {
         state.exam.customCountOpen = true;
@@ -4136,11 +4470,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (subPart === "active" || subPart === "palu" || subPart === "ldl") startExamSession();
       else if (subPart === "summary") { startExamSession(); finishExam(); }
     }
+    return false;
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    syncFromHash();
-    if (!state.exam.open) restoreActiveExamState();
+    const openedShare = syncFromHash();
+    if (!openedShare && !state.exam.open) restoreActiveExamState();
     renderSavedMatrices();
     attachEvents();
     render();

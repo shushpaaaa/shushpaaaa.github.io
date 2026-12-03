@@ -2503,3 +2503,40 @@ body.exam-open {
     grid-template-columns: 1fr;
   }
 }
+
+/* Completed Exam Share Results Bar */
+.exam-share-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.exam-share-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exam-share-input {
+  flex: 1;
+  min-width: 220px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.exam-share-input:focus {
+  border-color: var(--accent);
+}
