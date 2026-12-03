@@ -1692,53 +1692,25 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     return out;
   }
 
-  async function buildSharedExamUrl(ex) {
-    const meta = ex.reviewingHistory || ex.lastCompletedMeta || {};
-    const extraAtt = Number(ex.maxAttempts) || 0;
-    const payload = {
-      v: 1,
-      dt: meta.date || new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-      tm: meta.time || new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
-      df: ex.difficulty || "normal",
-      el: Math.max(0, Math.floor(Number(ex.elapsedSec) || 0)),
-      q: ex.questions.map(compactQuestionForShare),
-      a: ex.answers,
-    };
-    if (extraAtt > 0) {
-      payload.ma = extraAtt;
-      if (Array.isArray(ex.attemptsUsed)) payload.u = ex.attemptsUsed;
-    }
-    const json = JSON.stringify(payload);
-    const rawBytes = new TextEncoder().encode(json);
-    let token;
-    if (typeof CompressionStream === "function") {
-      try {
-        const compressed = await compressBytesDeflateRaw(rawBytes);
-        token = "z." + bytesToBase64Url(compressed);
-      } catch (_) {
-        token = "j." + bytesToBase64Url(rawBytes);
-      }
-    } else {
-      token = "j." + bytesToBase64Url(rawBytes);
-    }
-    const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://olzhas.app";
-    const path = window.location.pathname || "/matrix/";
-    return `${origin}${path}#share=${token}`;
+  function randomShareSlug() {
+    const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+    let out = "";
+    for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
   }
 
-  async function decodeSharedExamToken(token) {
-    const clean = String(token || "").trim();
-    if (!clean || clean.length < 4) throw new Error("Empty share token");
-    let rawBytes;
-    if (clean.startsWith("z.")) {
-      if (typeof DecompressionStream !== "function") throw new Error("Browser does not support DecompressionStream");
-      rawBytes = await decompressBytesDeflateRaw(base64UrlToBytes(clean.slice(2)));
-    } else if (clean.startsWith("j.")) {
-      rawBytes = base64UrlToBytes(clean.slice(2));
-    } else {
-      rawBytes = base64UrlToBytes(clean);
+  function getShareSupabaseConfig() {
+    const cfg = window.MATRIX_ADMIN_CONFIG;
+    if (cfg && cfg.supabaseUrl && cfg.supabaseAnonKey) {
+      return {
+        url: String(cfg.supabaseUrl).replace(/\/+$/, ""),
+        key: String(cfg.supabaseAnonKey),
+      };
     }
-    const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+    return null;
+  }
+
+  function hydrateSharedPayload(parsed) {
     if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.q) || !parsed.q.length || parsed.q.length > 50) {
       throw new Error("Invalid shared exam payload");
     }
@@ -1760,11 +1732,136 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     };
   }
 
+  async function buildSharedExamUrl(ex) {
+    const meta = ex.reviewingHistory || ex.lastCompletedMeta || {};
+    const extraAtt = Number(ex.maxAttempts) || 0;
+    const payload = {
+      v: 1,
+      dt: meta.date || new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      tm: meta.time || new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+      df: ex.difficulty || "normal",
+      el: Math.max(0, Math.floor(Number(ex.elapsedSec) || 0)),
+      q: ex.questions.map(compactQuestionForShare),
+      a: ex.answers,
+    };
+    if (extraAtt > 0) {
+      payload.ma = extraAtt;
+      if (Array.isArray(ex.attemptsUsed)) payload.u = ex.attemptsUsed;
+    }
+
+    const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://olzhas.app";
+    const path = window.location.pathname || "/matrix/";
+
+    // Prefer ultra-short Supabase link (#r=k7m3x9p2) when connected
+    const sb = getShareSupabaseConfig();
+    if (sb) {
+      try {
+        const slug = randomShareSlug();
+        const headers = {
+          "Content-Type": "application/json",
+          "apikey": sb.key,
+          "Prefer": "return=minimal",
+        };
+        if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+        const res = await fetch(`${sb.url}/rest/v1/matrix_shared_results`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slug, payload }),
+        });
+        if (res.ok) {
+          return `${origin}${path}#r=${slug}`;
+        }
+      } catch (_) {}
+    }
+
+    // Fallback to self-contained compressed URL if offline or short-link table not yet created
+    const json = JSON.stringify(payload);
+    const rawBytes = new TextEncoder().encode(json);
+    let token;
+    if (typeof CompressionStream === "function") {
+      try {
+        const compressed = await compressBytesDeflateRaw(rawBytes);
+        token = "z." + bytesToBase64Url(compressed);
+      } catch (_) {
+        token = "j." + bytesToBase64Url(rawBytes);
+      }
+    } else {
+      token = "j." + bytesToBase64Url(rawBytes);
+    }
+    return `${origin}${path}#share=${token}`;
+  }
+
+  async function decodeSharedExamToken(token) {
+    const clean = String(token || "").trim();
+    if (!clean || clean.length < 4) throw new Error("Empty share token");
+    let rawBytes;
+    if (clean.startsWith("z.")) {
+      if (typeof DecompressionStream !== "function") throw new Error("Browser does not support DecompressionStream");
+      rawBytes = await decompressBytesDeflateRaw(base64UrlToBytes(clean.slice(2)));
+    } else if (clean.startsWith("j.")) {
+      rawBytes = base64UrlToBytes(clean.slice(2));
+    } else {
+      rawBytes = base64UrlToBytes(clean);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+    return hydrateSharedPayload(parsed);
+  }
+
   function clearShareHash() {
-    if ((window.location.hash || "").startsWith("#share=")) {
+    const h = window.location.hash || "";
+    if (h.startsWith("#share=") || h.startsWith("#r=")) {
       try {
         history.replaceState(null, "", window.location.pathname + window.location.search);
       } catch (_) {}
+    }
+  }
+
+  async function openSharedExamBySlug(slug) {
+    const ex = state.exam;
+    const clean = String(slug || "").trim().toLowerCase();
+    stopExamTimer();
+    ex.openTopicMenu = null;
+    ex.confirmExit = false;
+    ex.paused = false;
+    ex.isPracticeSession = false;
+    ex.reviewingHistory = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    ex.shareBusy = false;
+    ex.questions = [];
+    ex.answers = [];
+    ex.grades = [];
+    ex.sharedView = { loading: true };
+    openExamOverlay("summary");
+
+    try {
+      if (!/^[a-z0-9]{6,12}$/.test(clean)) throw new Error("Invalid share code");
+      const sb = getShareSupabaseConfig();
+      if (!sb) throw new Error("Short share links require Supabase configuration.");
+      const headers = { "apikey": sb.key };
+      if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+      const res = await fetch(`${sb.url}/rest/v1/matrix_shared_results?slug=eq.${encodeURIComponent(clean)}&select=payload`, { headers });
+      if (!res.ok) throw new Error("Could not fetch shared exam.");
+      const rows = await res.json();
+      if (!Array.isArray(rows) || !rows.length || !rows[0].payload) throw new Error("Shared exam link not found.");
+      const data = hydrateSharedPayload(rows[0].payload);
+      ex.questions = data.questions;
+      ex.answers = data.answers;
+      ex.grades = data.grades;
+      ex.checked = data.questions.map(() => true);
+      ex.attemptsUsed = data.attemptsUsed;
+      ex.flagged = data.questions.map(() => false);
+      ex.hintsOpen = data.questions.map(() => false);
+      ex.difficulty = data.difficulty;
+      ex.elapsedSec = data.elapsedSec;
+      ex.maxAttempts = data.maxAttempts;
+      ex.sharedView = { date: data.date, time: data.time };
+      renderExamOverlay({ animateStage: true });
+      const overlay = document.getElementById("exam-overlay");
+      if (overlay) overlay.scrollTop = 0;
+    } catch (_) {
+      ex.sharedView = { error: "This shared exam link was not found or is no longer available." };
+      renderExamOverlay();
     }
   }
 
@@ -3090,6 +3187,18 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   function renderExamSummary() {
     const ex = state.exam;
     const isSharedView = Boolean(ex.sharedView);
+
+    if (isSharedView && ex.sharedView.loading) {
+      return `
+        <div class="exam-stage">
+          <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <span class="status-pill neutral" style="align-self:flex-start;">Shared snapshot</span>
+            <h1 class="exam-heading">Loading shared exam results...</h1>
+            <p class="exam-lead">Fetching the saved questions, answers, and exact rational solutions.</p>
+          </section>
+        </div>
+      `;
+    }
 
     if (isSharedView && ex.sharedView.error) {
       return `
@@ -4432,6 +4541,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     document.documentElement.setAttribute("data-theme", state.theme);
 
+    if (raw.startsWith("r=")) {
+      state.mode = "drills";
+      openSharedExamBySlug(raw.slice(2));
+      return true;
+    }
     if (raw.startsWith("share=")) {
       state.mode = "drills";
       openSharedExamFromToken(raw.slice(6));

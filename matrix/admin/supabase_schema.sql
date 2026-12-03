@@ -124,3 +124,33 @@ create policy "Admin owner can delete submissions for own tests"
         and t.owner_id = auth.uid()
     )
   );
+
+-- ----------------------------------------------------------------------------
+-- 4. Public single-exam shared results (short #r=<slug> links for /matrix)
+--    Immutable snapshots: anyone can create a single result or view by slug;
+--    no UPDATE or DELETE allowed for anon.
+-- ----------------------------------------------------------------------------
+create table if not exists public.matrix_shared_results (
+  slug text primary key check (slug ~ '^[a-z0-9]{6,12}$'),
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.matrix_shared_results enable row level security;
+
+drop policy if exists "Anyone can read shared exam results" on public.matrix_shared_results;
+create policy "Anyone can read shared exam results"
+  on public.matrix_shared_results
+  for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Anyone can create shared exam results" on public.matrix_shared_results;
+create policy "Anyone can create shared exam results"
+  on public.matrix_shared_results
+  for insert
+  to anon, authenticated
+  with check (
+    slug ~ '^[a-z0-9]{6,12}$'
+    and pg_column_size(payload) < 120000
+  );
