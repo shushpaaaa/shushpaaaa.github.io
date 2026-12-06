@@ -1296,6 +1296,20 @@
         explanation: sc.explanation,
       };
     }
+    if (kind === "colspace_check") {
+      const cs = buildVerifiedColSpaceCheck(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: cs.prompt,
+        ruleBadge: cs.ruleBadge,
+        A: cs.A || null,
+        given: cs.given || [],
+        choices: cs.choices,
+        expectedChoice: cs.expected,
+        hint: cs.hint,
+        explanation: cs.explanation,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1357,6 +1371,7 @@
       id: "subspaces", name: "Column & nullspace", section: "§4.1–4.2",
       subtypes: [
         { id: "sub_check", label: "Subspace test (Yes / No)" },
+        { id: "col_space_q", label: "Column space C(A) mastery" },
         { id: "null_vec", label: "Nullspace special solution s" },
         { id: "rank_null", label: "Rank r and nullity n − r" },
         { id: "rref_find", label: "Reduced row echelon form R" },
@@ -2299,6 +2314,307 @@
     return chosen;
   }
 
+  // =========================================================================
+  // PROCEDURAL COLUMN SPACE C(A) GENERATOR (L 25 — Ambient, Shape, b ∈ C(A), Full C(A))
+  // =========================================================================
+  const _recentColSpaceFams = [];
+
+  function isInColumnSpace(A, b) {
+    const aug = A.map((row, i) => [...row, b[i]]);
+    return analyzeSubspaces(aug).rank === analyzeSubspaces(A).rank;
+  }
+
+  function buildVerifiedColSpaceCheck(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+
+    // 1. Which space R^m does C(A) live in?
+    const makeAmbientQ = () => {
+      const dims = diff === "easy"
+        ? [[2, 3], [3, 2], [3, 4], [4, 3], [2, 4], [4, 2]]
+        : [[2, 5], [5, 2], [3, 5], [5, 3], [4, 2], [3, 4], [4, 5], [5, 4]];
+      const [m, n] = pick(dims);
+      const showMat = m <= 4 && n <= 4 && Math.random() < 0.65;
+      const A = showMat ? Array.from({ length: m }, () => Array.from({ length: n }, () => Frac.of(randInt(-3, 3)))) : null;
+      return {
+        fam: "cs_ambient",
+        ruleBadge: `C(A) · Ambient space (${m}×${n})`,
+        prompt: `If A is a ${m}×${n} matrix (${m} rows, ${n} columns), which space does its column space C(A) live inside?`,
+        A,
+        given: A ? [{ type: "matrix", label: "A", data: A }] : [],
+        choices: [
+          { id: "rm", label: `Subspace of ℝ^${m}` },
+          { id: "rn", label: `Subspace of ℝ^${n}` },
+        ],
+        expected: "rm",
+        hint: "Look at the height of each column (how many numbers are inside one column of A) — that equals the number of rows m!",
+        explanation: `Each column of a ${m}×${n} matrix has ${m} entries, so every linear combination of the columns is a vector in ℝ^${m}. (The nullspace N(A) lives in ℝ^${n}, while C(A) lives in ℝ^${m}.)`,
+      };
+    };
+
+    // 2. Geometric shape of C(A) in R^2 (point / line / all of R^2)
+    const makeShapeR2 = () => {
+      const targetRank = pick([1, 1, 2, 2, 0]);
+      let A;
+      if (targetRank === 0) {
+        A = fromRaw([[0, 0], [0, 0]]);
+      } else if (targetRank === 1) {
+        const v1 = randNonZero(-3, 3), v2 = randNonZero(-3, 3);
+        const k = pick([-3, -2, -1, 2, 3, 0]);
+        const cols = Math.random() < 0.5 ? 2 : 3;
+        if (cols === 2) {
+          A = fromRaw([[v1, k * v1], [v2, k * v2]]);
+        } else {
+          const k2 = pick([-2, -1, 1, 2]);
+          A = fromRaw([[v1, k * v1, k2 * v1], [v2, k * v2, k2 * v2]]);
+        }
+      } else {
+        for (let t = 0; t < 40; t++) {
+          const cols = diff === "easy" ? 2 : pick([2, 3]);
+          const cand = Array.from({ length: 2 }, () => Array.from({ length: cols }, () => Frac.of(randInt(-3, 3))));
+          if (analyzeSubspaces(cand).rank === 2) { A = cand; break; }
+        }
+        if (!A) A = fromRaw([[1, 0], [0, 2]]);
+      }
+      const sub = analyzeSubspaces(A);
+      const expected = sub.rank === 0 ? "point" : (sub.rank === 1 ? "line" : "all");
+      const why = sub.rank === 0
+        ? "All columns are zero, so C(A) = {(0, 0)} is just the single origin point."
+        : (sub.rank === 1
+          ? `Rank r = 1: all columns lie on the same line (multiples of (${A[0][sub.pivotCols[0]].toStr()}, ${A[1][sub.pivotCols[0]].toStr()})ᵀ), so C(A) is a straight line through (0, 0).`
+          : "Rank r = 2: there are 2 independent columns in ℝ², so their combinations reach every vector in ℝ².");
+      return {
+        fam: `cs_shape_r2_${expected}`,
+        ruleBadge: "C(A) · Geometric shape in ℝ²",
+        prompt: "What is the geometric shape of the column space C(A) inside ℝ²?",
+        A,
+        given: [{ type: "matrix", label: "A", data: A }],
+        choices: [
+          { id: "point", label: "Just the origin {(0, 0)}" },
+          { id: "line", label: "A straight line through (0, 0)" },
+          { id: "all", label: "All of ℝ²" },
+        ],
+        expected,
+        hint: "Count how many independent (pivot) columns A has: 0 → origin point, 1 → line, 2 → all of ℝ².",
+        explanation: why,
+      };
+    };
+
+    // 3. Geometric shape of C(A) in R^3 (line / plane / all of R^3)
+    const makeShapeR3 = () => {
+      const targetRank = pick([1, 2, 2, 3]);
+      let A;
+      if (targetRank === 1) {
+        const u = [randNonZero(-2, 2), randNonZero(-2, 2), randInt(-2, 2)];
+        const k1 = pick([-2, 2, 3, -1]);
+        const cols = pick([2, 3]);
+        if (cols === 2) {
+          A = fromRaw(u.map(v => [v, k1 * v]));
+        } else {
+          const k2 = pick([-3, -1, 0, 2]);
+          A = fromRaw(u.map(v => [v, k1 * v, k2 * v]));
+        }
+      } else if (targetRank === 2) {
+        for (let t = 0; t < 60; t++) {
+          const cols = diff === "easy" ? 2 : pick([2, 3]);
+          if (cols === 2) {
+            const cand = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-2, 3))));
+            if (Math.random() < 0.45) { cand[2][0] = Frac.ZERO; cand[2][1] = Frac.ZERO; }
+            if (analyzeSubspaces(cand).rank === 2) { A = cand; break; }
+          } else {
+            const c1 = [randNonZero(-2, 2), randInt(-2, 2), randInt(-2, 2)];
+            const c2 = [randInt(-2, 2), randNonZero(-2, 2), randInt(-2, 2)];
+            const a = pick([-1, 1, 2]), b = pick([-1, 1, 2]);
+            const c3 = [a * c1[0] + b * c2[0], a * c1[1] + b * c2[1], a * c1[2] + b * c2[2]];
+            const cand = fromRaw([[c1[0], c2[0], c3[0]], [c1[1], c2[1], c3[1]], [c1[2], c2[2], c3[2]]]);
+            if (analyzeSubspaces(cand).rank === 2) { A = cand; break; }
+          }
+        }
+        if (!A) A = fromRaw([[1, 0], [0, 2], [0, 0]]);
+      } else {
+        const { A: invA } = buildVerifiedInverse(3, "easy");
+        A = invA;
+      }
+      const sub = analyzeSubspaces(A);
+      const expected = sub.rank === 1 ? "line" : (sub.rank === 2 ? "plane" : "all");
+      const why = sub.rank === 1
+        ? "Rank r = 1: every column is a multiple of one single vector, so C(A) is a 1D straight line through (0, 0, 0)."
+        : (sub.rank === 2
+          ? `Rank r = 2: A has 2 independent pivot columns (Cols ${sub.pivotCols.map(c => c + 1).join(" & ")}) in ℝ³, so their combinations fill a flat 2D plane through (0, 0, 0).`
+          : "Rank r = 3: A has 3 independent pivot columns in ℝ³, so C(A) fills all of ℝ³.");
+      return {
+        fam: `cs_shape_r3_${expected}`,
+        ruleBadge: "C(A) · Geometric shape in ℝ³",
+        prompt: "What is the geometric shape of the column space C(A) inside ℝ³?",
+        A,
+        given: [{ type: "matrix", label: "A", data: A }],
+        choices: [
+          { id: "line", label: "A straight line through (0, 0, 0)" },
+          { id: "plane", label: "A flat plane through (0, 0, 0)" },
+          { id: "all", label: "All of ℝ³" },
+        ],
+        expected,
+        hint: "Reduce A to U and count the pivots r: 1 pivot → line, 2 pivots → plane, 3 pivots → all of ℝ³.",
+        explanation: why,
+      };
+    };
+
+    // 4. Is b in C(A)? (50% YES, 50% NO — exact augmented rank verification!)
+    const makeBInCA = () => {
+      const wantIn = Math.random() < 0.5;
+      let A, b, witnessX = null;
+
+      if (diff === "easy") {
+        const style = pick(["zero_row", "prop_2x2", "simple_3x2"]);
+        if (style === "zero_row") {
+          const d1 = randNonZero(-3, 3), d2 = randNonZero(-3, 3);
+          const zRow = pick([0, 1, 2]);
+          const rows = [[d1, 0], [0, d2]];
+          rows.splice(zRow, 0, [0, 0]);
+          A = fromRaw(rows);
+          const x1 = randNonZero(-3, 3), x2 = randNonZero(-3, 3);
+          witnessX = [Frac.of(x1), Frac.of(x2)];
+          b = mulVec(A, witnessX);
+          if (!wantIn) b[zRow] = Frac.of(randNonZero(-3, 3));
+        } else if (style === "prop_2x2") {
+          const v1 = randNonZero(-2, 3), v2 = randNonZero(-2, 3), k = pick([-2, 2, 3]);
+          A = fromRaw([[v1, k * v1], [v2, k * v2]]);
+          const s = randNonZero(-3, 3);
+          witnessX = [Frac.of(s), Frac.ZERO];
+          b = mulVec(A, witnessX);
+          if (!wantIn) b[1] = b[1].add(Frac.of(randNonZero(-2, 2)));
+        } else {
+          const a = randNonZero(-2, 2), c = randNonZero(-2, 2), d = randNonZero(-2, 2);
+          A = fromRaw([[a, 0], [c, d], [a + c, d]]);
+          witnessX = [Frac.of(randNonZero(-2, 2)), Frac.of(randNonZero(-2, 2))];
+          b = mulVec(A, witnessX);
+          if (!wantIn) b[2] = b[2].add(Frac.of(randNonZero(-2, 2)));
+        }
+      } else {
+        // Normal / Hard: general 3x2 or rank-2 3x3 matrix where row 3 = alpha*row1 + beta*row2
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const cols = diff === "hard" ? 3 : pick([2, 3]);
+          const r1 = Array.from({ length: cols }, () => randInt(-2, 3));
+          const r2 = Array.from({ length: cols }, () => randInt(-2, 3));
+          const alpha = pick([-2, -1, 1, 2]), beta = pick([-1, 1, 2]);
+          const r3 = r1.map((v, j) => alpha * v + beta * r2[j]);
+          const cand = fromRaw([r1, r2, r3]);
+          const sub = analyzeSubspaces(cand);
+          if (sub.rank !== 2 || maxAbsNumDen(cand).maxP > 8) continue;
+          const x = Array.from({ length: cols }, () => Frac.of(randInt(-2, 2)));
+          if (x.every(v => v.isZero())) x[0] = Frac.ONE;
+          const candB = mulVec(cand, x);
+          if (!wantIn) {
+            candB[2] = candB[2].add(Frac.of(randNonZero(-3, 3)));
+          }
+          if (isInColumnSpace(cand, candB) === wantIn && candB.every(v => Number(v.abs().n) <= 12)) {
+            A = cand;
+            b = candB;
+            witnessX = x;
+            break;
+          }
+        }
+        if (!A) {
+          A = fromRaw([[1, 0], [4, 3], [2, 3]]);
+          witnessX = [Frac.ONE, Frac.ONE];
+          b = wantIn ? fromRaw([[1], [7], [5]]).map(r => r[0]) : fromRaw([[1], [0], [0]]).map(r => r[0]);
+        }
+      }
+
+      const actualIn = isInColumnSpace(A, b);
+      const xStr = witnessX ? `(${witnessX.map(v => v.toStr()).join(", ")})ᵀ` : "";
+      const explanation = actualIn
+        ? `Yes — b IS in C(A)! It is a linear combination of the columns of A: A·x = b works with x = ${xStr}.`
+        : "No — b is NOT in C(A). Eliminating the augmented matrix [A | b] produces an inconsistent zero row (0 = c ≠ 0), so no combination of the columns of A can equal b.";
+
+      return {
+        fam: actualIn ? "cs_b_in_yes" : "cs_b_in_no",
+        ruleBadge: "C(A) · Membership test (b ∈ C(A))",
+        prompt: "Is the vector b in the column space C(A) (meaning Ax = b has at least one solution)?",
+        A,
+        given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
+        choices: [
+          { id: "yes", label: "Yes, b is in C(A)" },
+          { id: "no", label: "No, b is not in C(A)" },
+        ],
+        expected: actualIn ? "yes" : "no",
+        hint: "Check whether b can be built as x₁(Col 1) + x₂(Col 2) + ... (or eliminate [A | b] and watch for an impossible 0 = nonzero row!).",
+        explanation,
+      };
+    };
+
+    // 5. Does C(A) fill ALL of R^m? (50% YES, 50% NO)
+    const makeFillsAll = () => {
+      const wantYes = Math.random() < 0.5;
+      let A;
+      if (wantYes) {
+        const shape = diff === "easy" ? pick(["2x2", "2x3"]) : pick(["2x3", "3x3", "3x4"]);
+        if (shape === "2x2") A = buildVerifiedInverse(2, "easy").A;
+        else if (shape === "3x3") A = buildVerifiedInverse(3, "easy").A;
+        else {
+          const [m, n] = shape === "2x3" ? [2, 3] : [3, 4];
+          for (let t = 0; t < 60; t++) {
+            const cand = Array.from({ length: m }, () => Array.from({ length: n }, () => Frac.of(randInt(-2, 3))));
+            if (analyzeSubspaces(cand).rank === m) { A = cand; break; }
+          }
+          if (!A) A = fromRaw([[1, 0, 2], [0, 1, -1]]);
+        }
+      } else {
+        const trap = pick(["tall_3x2", "tall_4x3", "sing_2x2", "sing_3x3"]);
+        if (trap === "tall_3x2") {
+          A = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-2, 3))));
+        } else if (trap === "tall_4x3") {
+          A = Array.from({ length: 4 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-2, 2))));
+        } else if (trap === "sing_2x2") {
+          const a = randNonZero(-3, 3), b = randNonZero(-3, 3), k = pick([-2, 2, 3]);
+          A = fromRaw([[a, k * a], [b, k * b]]);
+        } else {
+          const r1 = [randNonZero(-2, 2), randInt(-2, 2), randNonZero(-2, 2)];
+          const r2 = [randInt(-2, 2), randNonZero(-2, 2), randInt(-2, 2)];
+          const r3 = r1.map((v, j) => v + r2[j]);
+          A = fromRaw([r1, r2, r3]);
+        }
+      }
+      const sub = analyzeSubspaces(A);
+      const fills = sub.rank === sub.m;
+      const why = fills
+        ? `Yes — A has rank r = ${sub.rank} = m (a pivot in every row), so C(A) fills ALL of ℝ^${sub.m} and Ax = b is solvable for every b.`
+        : (sub.n < sub.m
+          ? `No — A is tall (${sub.m}×${sub.n} with only ${sub.n} columns), so its rank r = ${sub.rank} can NEVER reach m = ${sub.m}. C(A) is strictly smaller than ℝ^${sub.m}.`
+          : `No — A only has rank r = ${sub.rank} < ${sub.m} (row reduction leaves a zero row), so C(A) does not fill all of ℝ^${sub.m}.`);
+      return {
+        fam: fills ? "cs_fills_yes" : "cs_fills_no",
+        ruleBadge: `C(A) · Full row rank check (${sub.m}×${sub.n})`,
+        prompt: `Does the column space C(A) fill ALL of ℝ^${sub.m} (so that Ax = b is solvable for EVERY vector b in ℝ^${sub.m})?`,
+        A,
+        given: [{ type: "matrix", label: "A", data: A }],
+        choices: [
+          { id: "yes", label: `Yes, C(A) = ℝ^${sub.m}` },
+          { id: "no", label: `No, C(A) is smaller than ℝ^${sub.m}` },
+        ],
+        expected: fills ? "yes" : "no",
+        hint: `C(A) = ℝ^${sub.m} if and only if A has a pivot in EVERY row (rank r = ${sub.m}). Watch out for tall matrices with fewer than ${sub.m} columns!`,
+        explanation: why,
+      };
+    };
+
+    const generators = diff === "easy"
+      ? [makeAmbientQ, makeShapeR2, makeShapeR3, makeBInCA, makeBInCA, makeFillsAll]
+      : [makeAmbientQ, makeShapeR2, makeShapeR3, makeShapeR3, makeBInCA, makeBInCA, makeBInCA, makeFillsAll, makeFillsAll];
+
+    let chosen = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const cand = pick(generators)();
+      if (!_recentColSpaceFams.includes(cand.fam)) {
+        chosen = cand;
+        break;
+      }
+      chosen = cand;
+    }
+    _recentColSpaceFams.push(chosen.fam);
+    if (_recentColSpaceFams.length > 4) _recentColSpaceFams.shift();
+    return chosen;
+  }
+
   function makeQuestion(genId, difficulty) {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
 
@@ -2761,6 +3077,23 @@
         hint: sc.hint,
         explanation: sc.explanation,
         solverPayload: null,
+      };
+    }
+
+    if (genId === "col_space_q") {
+      const cs = buildVerifiedColSpaceCheck(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.1", difficulty: diff,
+        title: "Column space C(A)",
+        prompt: cs.prompt,
+        ruleBadge: cs.ruleBadge,
+        given: cs.given || [],
+        answerType: "choice",
+        choices: cs.choices,
+        expected: cs.expected,
+        hint: cs.hint,
+        explanation: cs.explanation,
+        solverPayload: cs.A ? { mode: "subspaces", subA: cs.A } : null,
       };
     }
 

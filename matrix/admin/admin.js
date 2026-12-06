@@ -1742,7 +1742,7 @@
           ${S.renderGiven(q.given)}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "choice" ? "Select your verdict (test zero, scaling, and addition)" : "Your answer (exact integer or fraction such as -3/2)"}</span>
+            <span class="stat-label">${q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : "Select your verdict (test zero, scaling, and addition)") : "Your answer (exact integer or fraction such as -3/2)"}</span>
             ${S.renderAnswerInputs(q, p.answers[idx], isLocked, grade)}
           </div>
 

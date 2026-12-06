@@ -362,7 +362,7 @@
   function renderExpectedSolution(q, decimal = false) {
     if (q.answerType === "choice") {
       const m = (q.choices || []).find(c => c.id === q.expected);
-      return `<div class="mono-block">${escapeHtml(m ? m.label : String(q.expected ?? ""))}</div>`;
+      return `<div class="mono-block">${formatMathHtml(m ? m.label : String(q.expected ?? ""))}</div>`;
     }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected, decimal))}</div>`;
@@ -399,9 +399,10 @@
         } else if (isSel) {
           cls.push("selected");
         }
-        return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(c.id)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></button>`;
+        return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(c.id)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
       }).join("");
-      return `<div class="choice-grid" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
+      const gridCls = choices.length >= 3 ? "choice-grid cols-3" : "choice-grid";
+      return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
     }
     if (q.answerType === "multi_matrix") {
       const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ label: sp.label, rows: sp.data.length, cols: sp.data[0].length }));
