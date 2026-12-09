@@ -90,6 +90,6 @@
   <g transform="translate(76, 540)">
     <line x1="0" y1="-28" x2="1048" y2="-28" stroke="#ecf0f8" stroke-opacity="0.08" stroke-width="1"/>
     <text x="0" y="6" class="mono" font-size="15" fill="#9ba3b4">Rust · C/C++ · Tauri v2 · Python · Apple DVT</text>
-    <text x="1048" y="6" text-anchor="end" class="mono" font-size="15" fill="#767f94">github.com/shushpaaaa · @depictionatitsfinest</text>
+    <text x="1048" y="6" text-anchor="end" class="mono" font-size="15" fill="#767f94">github.com/shushpaaaa · @trivialdoor</text>
   </g>
 </svg>
