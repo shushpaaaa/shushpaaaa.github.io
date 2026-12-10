@@ -254,6 +254,7 @@
     if (opts && opts.includeVerifier) {
       const payload = {
         expected: q.expected !== undefined ? serializeVal(q.expected) : undefined,
+        expectedText: q.expectedText || undefined,
         expectedMatrices: q.expectedMatrices ? serializeVal(q.expectedMatrices) : undefined,
         explanation: q.explanation || "",
       };
@@ -273,6 +274,7 @@
         return {
           ...q,
           ...(parsed.expected !== undefined ? { expected: parsed.expected } : {}),
+          ...(parsed.expectedText ? { expectedText: parsed.expectedText } : {}),
           ...(parsed.expectedMatrices !== undefined ? { expectedMatrices: parsed.expectedMatrices } : {}),
           ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
         };
@@ -282,7 +284,7 @@
   }
 
   function emptyAnswerFor(q) {
-    if (q.answerType === "choice") return [[""]];
+    if (q.answerType === "choice" || q.answerType === "b_equation") return [[""]];
     if (q.answerType === "scalar") return [[""]];
     if (q.answerType === "pair") return [["", ""]];
     if (q.answerType === "vector") {
@@ -359,10 +361,75 @@
     ).join("")}</div>`;
   }
 
+  function rawChunkToLatex(chunk) {
+    if (!chunk) return "";
+    let s = String(chunk)
+      .replace(/[−–—]/g, "-")
+      .replace(/₁/g, "1").replace(/₂/g, "2").replace(/₃/g, "3")
+      .replace(/[×·]/g, "*")
+      .replace(/([#$%&{}^~\\])/g, "")
+      .replace(/[bB]_([123])/g, "b_$1")
+      .replace(/[bB]([123])/g, "b_$1")
+      .replace(/_(?![123])/g, "\\_")
+      .replace(/\*/g, "\\cdot ");
+    s = s.replace(/(^|[^0-9_])(\d+)\/(\d+)(?![0-9])/g, "$1\\tfrac{$2}{$3}");
+    return s;
+  }
+
+  function renderLatexSnippet(chunk) {
+    if (!chunk) return "";
+    const tex = rawChunkToLatex(chunk);
+    if (typeof window !== "undefined" && window.katex) {
+      try {
+        return window.katex.renderToString(tex, { throwOnError: false, displayMode: false });
+      } catch (_) {}
+    }
+    return escapeHtml(chunk)
+      .replace(/[bB]_?([123])/g, "<i>b</i><sub>$1</sub>")
+      .replace(/-/g, "−")
+      .replace(/\*/g, "·");
+  }
+
+  function renderDesmosBeqHtml(raw, selStart = null, selEnd = null) {
+    const val = String(raw || "");
+    if (!val) {
+      const ph = renderLatexSnippet("b3 = 2b1 + b2");
+      return `<span class="beq-caret"></span><span class="beq-placeholder">${ph}</span>`;
+    }
+    const len = val.length;
+    const s = typeof selStart === "number" ? Math.max(0, Math.min(len, selStart)) : len;
+    const e = typeof selEnd === "number" ? Math.max(s, Math.min(len, selEnd)) : s;
+    if (s !== e) {
+      return renderLatexSnippet(val.slice(0, s))
+        + `<span class="beq-sel">${renderLatexSnippet(val.slice(s, e))}</span>`
+        + renderLatexSnippet(val.slice(e));
+    }
+    return renderLatexSnippet(val.slice(0, s))
+      + `<span class="beq-caret"></span>`
+      + renderLatexSnippet(val.slice(s));
+  }
+
+  function syncDesmosBeqDOM(el, clearGrade = false) {
+    if (!el || !el.dataset || !el.dataset.beqLayer) return;
+    const layer = document.getElementById(el.dataset.beqLayer);
+    if (!layer) return;
+    layer.innerHTML = renderDesmosBeqHtml(el.value, el.selectionStart, el.selectionEnd);
+    if (clearGrade) {
+      const wrap = el.closest(".beq-desmos");
+      if (wrap) wrap.classList.remove("correct", "wrong");
+    }
+  }
+
+  let beqLayerSeq = 0;
+
   function renderExpectedSolution(q, decimal = false) {
     if (q.answerType === "choice") {
       const m = (q.choices || []).find(c => c.id === q.expected);
       return `<div class="mono-block">${formatMathHtml(m ? m.label : String(q.expected ?? ""))}</div>`;
+    }
+    if (q.answerType === "b_equation") {
+      const txt = q.expectedText || (E.formatBExprFrac && q.expected ? E.formatBExprFrac(q.expected) : String(q.expected ?? ""));
+      return `<div class="mono-block">${formatMathHtml(txt)}</div>`;
     }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected, decimal))}</div>`;
@@ -418,6 +485,20 @@
         return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${sp.cols}, 48px);">${cells.join("")}</div></div>`;
       });
       return `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    }
+    if (q.answerType === "b_equation") {
+      const val = (raw && raw[0] && raw[0][0]) || "";
+      const layerId = `test-beq-layer-${++beqLayerSeq}`;
+      const wrapCls = ["beq-desmos", grade ? (grade.correct ? "correct" : "wrong") : "", readonly ? "is-readonly" : ""].filter(Boolean).join(" ");
+      return `
+        <div>
+          <div class="${wrapCls}">
+            <div class="beq-katex-layer" id="${layerId}">${renderDesmosBeqHtml(val)}</div>
+            <input type="text" class="beq-native-input" data-test-cell="0:0" data-beq-input="1" data-beq-layer="${layerId}" value="${escapeHtml(val)}" autocomplete="off" spellcheck="false" aria-label="Solvability condition equation in b1, b2, b3" ${ro}>
+          </div>
+          <div class="beq-hint-line">Any equivalent form works (order, sides of =, sign flips, multiples)</div>
+        </div>
+      `;
     }
     if (q.answerType === "scalar") {
       const val = (raw && raw[0] && raw[0][0]) || "";
@@ -485,6 +566,9 @@
       const m = (q.choices || []).find(c => c.id === val);
       return m ? m.label : val;
     }
+    if (q.answerType === "b_equation") {
+      return String((raw && raw[0] && raw[0][0]) || "—");
+    }
     if (q.answerType === "scalar") return String(raw[0][0] || "—");
     if (q.answerType === "pair") {
       const labels = q.answerLabels || ["a", "b"];
@@ -545,6 +629,20 @@
     }
   }
 
+  if (typeof document !== "undefined") {
+    const syncActiveBeq = () => {
+      const ae = document.activeElement;
+      if (ae && ae.dataset && ae.dataset.beqLayer) syncDesmosBeqDOM(ae, false);
+    };
+    document.addEventListener("selectionchange", syncActiveBeq);
+    document.addEventListener("keyup", e => {
+      if (e.target && e.target.dataset && e.target.dataset.beqLayer) syncDesmosBeqDOM(e.target, false);
+    });
+    document.addEventListener("focusin", e => {
+      if (e.target && e.target.dataset && e.target.dataset.beqLayer) syncDesmosBeqDOM(e.target, false);
+    });
+  }
+
   window.MatrixAdminShared = {
     getSupabaseConfig,
     saveLocalSupabaseConfig,
@@ -569,6 +667,8 @@
     renderGiven,
     renderExpectedSolution,
     renderAnswerInputs,
+    renderDesmosBeqHtml,
+    syncDesmosBeqDOM,
     formatUserAnswerText,
     formatDuration,
     slugify,

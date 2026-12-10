@@ -1329,12 +1329,13 @@
       const ac = buildVerifiedAxbCondition(diff);
       return {
         kind, difficulty: diff,
+        answerType: "b_equation",
         prompt: ac.prompt,
         ruleBadge: ac.ruleBadge,
         A: ac.A,
         given: ac.given,
-        choices: ac.choices,
-        expectedChoice: ac.expected,
+        expected: ac.expectedCoeffs,
+        expectedText: ac.expectedText,
         hint: ac.hint,
         explanation: ac.explanation,
       };
@@ -2837,6 +2838,192 @@
     };
   }
 
+  function formatBExprLatex(coeffs) {
+    const vars = ["b_1", "b_2", "b_3"];
+    let out = "";
+    for (let i = 0; i < 3; i++) {
+      const c = coeffs[i];
+      if (!c || c.isZero()) continue;
+      const neg = c.n < 0n;
+      const absC = c.abs();
+      const coefStr = absC.eq(Frac.ONE)
+        ? ""
+        : (absC.d === 1n ? absC.n.toString() : `\\tfrac{${absC.n.toString()}}{${absC.d.toString()}}`);
+      if (!out) {
+        out += (neg ? "-" : "") + coefStr + vars[i];
+      } else {
+        out += (neg ? " - " : " + ") + coefStr + vars[i];
+      }
+    }
+    return (out || "0") + " = 0";
+  }
+
+  function formatBExprFrac(coeffs) {
+    const vars = ["b₁", "b₂", "b₃"];
+    let out = "";
+    for (let i = 0; i < 3; i++) {
+      const c = coeffs[i];
+      if (!c || c.isZero()) continue;
+      const neg = c.n < 0n;
+      const absC = c.abs();
+      const coefStr = absC.eq(Frac.ONE) ? "" : (absC.d === 1n ? absC.toStr() : `(${absC.toStr()})`);
+      if (!out) {
+        out += (neg ? "−" : "") + coefStr + vars[i];
+      } else {
+        out += (neg ? " − " : " + ") + coefStr + vars[i];
+      }
+    }
+    return (out || "0") + " = 0";
+  }
+
+  function parseLinearBEquation(raw) {
+    const src = String(raw || "").trim();
+    if (!src) return { ok: false, incomplete: true, error: "Type an equation like 3b1 - 2b2 + b3 = 0 or b3 = 2b1 + b2" };
+
+    // Normalize Unicode minus, subscripts, multiply dots, whitespace, and b_1 / b(1) shorthands
+    let s = src
+      .replace(/[−–—]/g, "-")
+      .replace(/₁/g, "1").replace(/₂/g, "2").replace(/₃/g, "3")
+      .replace(/[×·]/g, "*")
+      .replace(/\s+/g, "")
+      .replace(/B/g, "b")
+      .replace(/b_([123])/g, "b$1")
+      .replace(/b\(([123])\)/g, "b$1");
+
+    const eqParts = s.split("=");
+    if (eqParts.length > 2) return { ok: false, error: "Use at most one '=' sign." };
+    const lhsStr = eqParts[0];
+    const rhsStr = eqParts.length === 2 ? eqParts[1] : "0";
+    if (!lhsStr) return { ok: false, incomplete: true, error: "Enter the left-hand side of the equation." };
+    if (eqParts.length === 2 && !rhsStr) return { ok: false, incomplete: true, error: "Finish the right-hand side after '='." };
+
+    const zeroLin = () => [Frac.ZERO, Frac.ZERO, Frac.ZERO, Frac.ZERO];
+    const addLin = (a, b) => a.map((v, i) => v.add(b[i]));
+    const subLin = (a, b) => a.map((v, i) => v.sub(b[i]));
+    const negLin = (a) => a.map(v => v.neg());
+    const isScalarLin = (a) => a[0].isZero() && a[1].isZero() && a[2].isZero();
+    const mulLin = (a, b) => {
+      if (isScalarLin(a)) return b.map(v => v.mul(a[3]));
+      if (isScalarLin(b)) return a.map(v => v.mul(b[3]));
+      throw { msg: "Only linear terms in b₁, b₂, b₃ are allowed (no products like b₁·b₂).", incomplete: false };
+    };
+    const divLin = (a, b) => {
+      if (!isScalarLin(b)) throw { msg: "Cannot divide by a variable (b₁, b₂, or b₃).", incomplete: false };
+      if (b[3].isZero()) throw { msg: "Division by zero.", incomplete: false };
+      return a.map(v => v.div(b[3]));
+    };
+
+    function parseSide(str) {
+      let pos = 0;
+      const peek = () => str[pos] || "";
+
+      function parseExpr() {
+        let left = parseTerm();
+        while (peek() === "+" || peek() === "-") {
+          const op = str[pos++];
+          if (pos >= str.length) throw { msg: "Finish the term after '" + op + "'.", incomplete: true };
+          const right = parseTerm();
+          left = op === "+" ? addLin(left, right) : subLin(left, right);
+        }
+        return left;
+      }
+
+      function parseTerm() {
+        let sign = 1;
+        while (peek() === "+" || peek() === "-") {
+          if (str[pos++] === "-") sign = -sign;
+          if (pos >= str.length) throw { msg: "Finish the term.", incomplete: true };
+        }
+        let val = parseFactor();
+        if (sign < 0) val = negLin(val);
+        while (pos < str.length) {
+          const ch = peek();
+          if (ch === "*" || ch === "/") {
+            pos++;
+            if (pos >= str.length) throw { msg: "Finish the term after '" + ch + "'.", incomplete: true };
+            const rhs = parseFactor();
+            val = ch === "*" ? mulLin(val, rhs) : divLin(val, rhs);
+          } else if (ch === "b" || ch === "(" || (ch >= "0" && ch <= "9") || ch === ".") {
+            // Implicit multiplication, e.g. 3b1, 2(b1-2b2), (b3-b1)2
+            const rhs = parseFactor();
+            val = mulLin(val, rhs);
+          } else {
+            break;
+          }
+        }
+        return val;
+      }
+
+      function parseFactor() {
+        const ch = peek();
+        if (!ch) throw { msg: "Incomplete expression.", incomplete: true };
+        if (ch === "(") {
+          pos++;
+          const inner = parseExpr();
+          if (peek() !== ")") throw { msg: "Missing closing ')'.", incomplete: true };
+          pos++;
+          return inner;
+        }
+        if (ch === "b") {
+          pos++;
+          const idxCh = peek();
+          if (!idxCh) throw { msg: "Type 1, 2, or 3 after 'b' (e.g. b1, b2, b3).", incomplete: true };
+          if (idxCh === "1" || idxCh === "2" || idxCh === "3") {
+            pos++;
+            const v = zeroLin();
+            v[Number(idxCh) - 1] = Frac.ONE;
+            return v;
+          }
+          throw { msg: "Only b₁, b₂, and b₃ exist in ℝ³.", incomplete: false };
+        }
+        if ((ch >= "0" && ch <= "9") || ch === ".") {
+          let start = pos;
+          let seenDot = false;
+          while (pos < str.length) {
+            const c = str[pos];
+            if (c >= "0" && c <= "9") pos++;
+            else if (c === "." && !seenDot) { seenDot = true; pos++; }
+            else break;
+          }
+          const numStr = str.slice(start, pos);
+          const f = tryParseFrac(numStr);
+          if (!f) throw { msg: "Invalid number '" + numStr + "'.", incomplete: false };
+          const v = zeroLin();
+          v[3] = f;
+          return v;
+        }
+        throw { msg: "Unexpected character '" + ch + "' — use b1, b2, b3, numbers, +, −, and =.", incomplete: false };
+      }
+
+      const res = parseExpr();
+      if (pos < str.length) {
+        throw { msg: "Unexpected '" + str.slice(pos) + "'.", incomplete: false };
+      }
+      return res;
+    }
+
+    try {
+      const lhs = parseSide(lhsStr);
+      const rhs = parseSide(rhsStr);
+      const combined = subLin(lhs, rhs);
+      const [c1, c2, c3, k] = combined;
+      if (!k.isZero()) {
+        return { ok: false, error: "Solvability conditions for Ax = b are homogeneous (no standalone constant like " + k.abs().toStr() + " — right side must simplify to 0)." };
+      }
+      if (c1.isZero() && c2.isZero() && c3.isZero()) {
+        return { ok: false, error: "Equation simplifies to 0 = 0 (trivial identity). Enter the relation between b₁, b₂, and b₃." };
+      }
+      return {
+        ok: true,
+        coeffs: [c1, c2, c3],
+        formatted: formatBExprFrac([c1, c2, c3]),
+        latex: formatBExprLatex([c1, c2, c3]),
+      };
+    } catch (err) {
+      return { ok: false, incomplete: Boolean(err && err.incomplete), error: (err && err.msg) || "Could not parse equation." };
+    }
+  }
+
   function buildVerifiedAxbCondition(diff = "normal") {
     // Symbolic b = (b1, b2, b3)^T solvability condition: R3 = alpha*R1 + beta*R2 => (-alpha)b1 + (-beta)b2 + b3 = 0
     const cols = diff === "easy" ? 2 : 3;
@@ -2886,54 +3073,17 @@
       if (!colsOk) continue;
 
       const exactLabel = fmtBExpr(c1, c2, c3);
-
-      // Build 3 algebraically distinct distractors (guaranteed to FAIL on at least one column of A)
-      const candDistractors = [
-        [-c1, c2, 1],
-        [c1, -c2, 1],
-        [-c1, -c2, 1],
-        [c1, c2 + (c2 > 0 ? 1 : -1), 1],
-        [c1 + (c1 > 0 ? 1 : -1), c2, 1],
-        [c2, c1, 1],
-        [c1, c2 - (c2 > 0 ? 1 : -1), 1],
-      ];
-      const failsOnA = ([d1, d2, d3]) => {
-        if (d1 === 0 && d2 === 0) return false;
-        return Array.from({ length: cols }, (_, j) =>
-          A[0][j].mul(Frac.of(d1)).add(A[1][j].mul(Frac.of(d2))).add(A[2][j].mul(Frac.of(d3)))
-        ).some(v => !v.isZero());
-      };
-
-      const seenLabels = new Set([exactLabel]);
-      const distractors = [];
-      for (const d of candDistractors.sort(() => Math.random() - 0.5)) {
-        const lbl = fmtBExpr(d[0], d[1], d[2]);
-        if (seenLabels.has(lbl)) continue;
-        if (!failsOnA(d)) continue;
-        seenLabels.add(lbl);
-        distractors.push(lbl);
-        if (distractors.length === 3) break;
-      }
-      if (distractors.length < 3) continue;
-
-      const rawChoices = [
-        { id: "exact", label: exactLabel },
-        { id: "d1", label: distractors[0] },
-        { id: "d2", label: distractors[1] },
-        { id: "d3", label: distractors[2] },
-      ].sort(() => Math.random() - 0.5);
-
       const col1 = [A[0][0].toStr(), A[1][0].toStr(), A[2][0].toStr()];
       const rowRel = `Row 3 = (${alpha})·Row 1 + (${beta})·Row 2`;
 
       return {
         A,
         ruleBadge: `Ax = b · Symbolic condition (${A.length}×${cols})`,
-        prompt: "What exact condition on b = (b₁, b₂, b₃)ᵀ makes Ax = b solvable (puts b in C(A))?",
+        prompt: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable (b ∈ C(A)).",
         given: [{ type: "matrix", label: "A", data: A }],
-        choices: rawChoices,
-        expected: "exact",
-        hint: "Do forward elimination on [A | b] to [U | c] (you do NOT need RREF!). Set the bottom-right expression in the zero row equal to 0 — or check which equation vanishes when you plug in Col 1 and Col 2 of A!",
+        expectedCoeffs: [Frac.of(c1), Frac.of(c2), Frac.of(c3)],
+        expectedText: exactLabel,
+        hint: "Do forward elimination on [A | b] to [U | c] (you do NOT need RREF!). Set the bottom-right expression in the zero row equal to 0. Any equivalent form (like b3 = ... or × −1) is accepted!",
         explanation: `Eliminating [A | b] → [U | c] produces the zero row 0 = ${exactLabel.replace(" = 0", "")} (since ${rowRel}). Fast check: plugging Col 1 = (${col1.join(", ")})ᵀ gives (${c1})(${col1[0]}) + (${c2})(${col1[1]}) + (${col1[2]}) = 0.`,
       };
     }
@@ -2943,17 +3093,12 @@
     return {
       A,
       ruleBadge: "Ax = b · Symbolic condition (3×3)",
-      prompt: "What exact condition on b = (b₁, b₂, b₃)ᵀ makes Ax = b solvable (puts b in C(A))?",
+      prompt: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable (b ∈ C(A)).",
       given: [{ type: "matrix", label: "A", data: A }],
-      choices: [
-        { id: "exact", label: "−2b₁ − b₂ + b₃ = 0" },
-        { id: "d1", label: "2b₁ − b₂ + b₃ = 0" },
-        { id: "d2", label: "−2b₁ + b₂ + b₃ = 0" },
-        { id: "d3", label: "−b₁ − 2b₂ + b₃ = 0" },
-      ].sort(() => Math.random() - 0.5),
-      expected: "exact",
+      expectedCoeffs: [Frac.of(-2), Frac.of(-1), Frac.ONE],
+      expectedText: "−2b₁ − b₂ + b₃ = 0",
       hint: "Eliminate [A | b] to [U | c] and set the zero row's right-hand side equal to 0.",
-      explanation: "Row 3 = 2·Row 1 + Row 2, so elimination yields 0 = −2b₁ − b₂ + b₃. Thus −2b₁ − b₂ + b₃ = 0.",
+      explanation: "Row 3 = 2·Row 1 + Row 2, so elimination yields 0 = −2b₁ − b₂ + b₃. Thus −2b₁ − b₂ + b₃ = 0 (or b₃ = 2b₁ + b₂).",
     };
   }
 
@@ -3594,9 +3739,9 @@
         prompt: ac.prompt,
         ruleBadge: ac.ruleBadge,
         given: ac.given,
-        answerType: "choice",
-        choices: ac.choices,
-        expected: ac.expected,
+        answerType: "b_equation",
+        expected: ac.expectedCoeffs,
+        expectedText: ac.expectedText,
         hint: ac.hint,
         explanation: ac.explanation,
         solverPayload: { mode: "subspaces", subA: ac.A },
@@ -3730,6 +3875,27 @@
       const val = String(str || "").trim().toLowerCase();
       const ok = val === String(q.expected || "").toLowerCase();
       return { correct: ok, rightCount: ok ? 1 : 0, totalCount: 1, cellStates: [[ok]], note: "" };
+    }
+    if (q.answerType === "b_equation") {
+      const str = Array.isArray(rawInput) ? (Array.isArray(rawInput[0]) ? rawInput[0][0] : rawInput[0]) : rawInput;
+      const parsed = parseLinearBEquation(str);
+      if (!parsed.ok) {
+        return { correct: false, rightCount: 0, totalCount: 1, cellStates: [[false]], note: parsed.error || "Could not parse equation." };
+      }
+      const [u1, u2, u3] = parsed.coeffs;
+      const [e1, e2, e3] = q.expected;
+      // Exact proportionality check: u = k * e for ANY non-zero scalar k
+      const ok = u1.mul(e2).eq(u2.mul(e1)) && u1.mul(e3).eq(u3.mul(e1)) && u2.mul(e3).eq(u3.mul(e2));
+      let note = "";
+      if (!ok) {
+        const absMatch = u1.abs().mul(e2.abs()).eq(u2.abs().mul(e1.abs()))
+          && u1.abs().mul(e3.abs()).eq(u3.abs().mul(e1.abs()))
+          && u2.abs().mul(e3.abs()).eq(u3.abs().mul(e2.abs()));
+        note = absMatch
+          ? "Close — your magnitudes match, but at least one sign is flipped. Plug Col 1 of A into your equation to catch it!"
+          : `Parsed as ${parsed.formatted}, which does not vanish on all columns of A.`;
+      }
+      return { correct: ok, rightCount: ok ? 1 : 0, totalCount: 1, cellStates: [[ok]], note };
     }
     if (q.answerType === "scalar") {
       const raw = Array.isArray(rawInput) ? (Array.isArray(rawInput[0]) ? rawInput[0][0] : rawInput[0]) : rawInput;
@@ -3910,6 +4076,9 @@
   const Engine = {
     Frac,
     tryParseFrac,
+    parseLinearBEquation,
+    formatBExprFrac,
+    formatBExprLatex,
     fromRaw,
     clone,
     zeros,

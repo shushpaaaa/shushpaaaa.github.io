@@ -1404,12 +1404,71 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     hard: "Hard · exact fractions like 1/3 and 2/5 in inverses, 2-non-zero 4×4 dets",
   };
 
+  function rawChunkToLatex(chunk) {
+    if (!chunk) return "";
+    let s = String(chunk)
+      .replace(/[−–—]/g, "-")
+      .replace(/₁/g, "1").replace(/₂/g, "2").replace(/₃/g, "3")
+      .replace(/[×·]/g, "*")
+      .replace(/([#$%&{}^~\\])/g, "")
+      .replace(/[bB]_([123])/g, "b_$1")
+      .replace(/[bB]([123])/g, "b_$1")
+      .replace(/_(?![123])/g, "\\_")
+      .replace(/\*/g, "\\cdot ");
+    // Render simple numeric fractions like 3/2 as crisp KaTeX fractions (never capture subscript digits like b_1/2)
+    s = s.replace(/(^|[^0-9_])(\d+)\/(\d+)(?![0-9])/g, "$1\\tfrac{$2}{$3}");
+    return s;
+  }
+
+  function renderLatexSnippet(chunk) {
+    if (!chunk) return "";
+    const tex = rawChunkToLatex(chunk);
+    if (typeof window !== "undefined" && window.katex) {
+      try {
+        return window.katex.renderToString(tex, { throwOnError: false, displayMode: false });
+      } catch (_) {}
+    }
+    return escapeHtml(chunk);
+  }
+
+  function renderDesmosBeqHtml(raw, selStart = null, selEnd = null) {
+    const val = String(raw || "");
+    if (!val) {
+      const ph = renderLatexSnippet("b3 = 2b1 + b2");
+      return `<span class="beq-caret"></span><span class="beq-placeholder">${ph}</span>`;
+    }
+    const len = val.length;
+    const s = typeof selStart === "number" ? Math.max(0, Math.min(len, selStart)) : len;
+    const e = typeof selEnd === "number" ? Math.max(s, Math.min(len, selEnd)) : s;
+    if (s !== e) {
+      return renderLatexSnippet(val.slice(0, s))
+        + `<span class="beq-sel">${renderLatexSnippet(val.slice(s, e))}</span>`
+        + renderLatexSnippet(val.slice(e));
+    }
+    return renderLatexSnippet(val.slice(0, s))
+      + `<span class="beq-caret"></span>`
+      + renderLatexSnippet(val.slice(s));
+  }
+
+  function syncDesmosBeqDOM(el, clearGrade = false) {
+    if (!el || !el.dataset || !el.dataset.beqLayer) return;
+    const layer = document.getElementById(el.dataset.beqLayer);
+    if (!layer) return;
+    layer.innerHTML = renderDesmosBeqHtml(el.value, el.selectionStart, el.selectionEnd);
+    if (clearGrade) {
+      const wrap = el.closest(".beq-desmos");
+      if (wrap) wrap.classList.remove("correct", "wrong");
+    }
+  }
+
   function ensureDrill(forceNew = false) {
     if (!state.drill || forceNew) {
       state.drill = E.generateDrill(state.drillKind, state.drillDiff);
       state.drillChecked = false;
       state.drillReveal = false;
-      if (state.drill.expectedMatrices) {
+      if (state.drill.answerType === "b_equation") {
+        state.drillInputs = [[""]];
+      } else if (state.drill.expectedMatrices) {
         state.drillInputs = state.drill.expectedMatrices.map(sp =>
           Array.from({ length: sp.data.length }, () => Array(sp.data[0].length).fill(""))
         );
@@ -1474,6 +1533,25 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }).join("");
       const gridCls = d.choices.length === 3 ? "choice-grid cols-3" : (d.choices.length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       inputArea = `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
+    } else if (d.answerType === "b_equation") {
+      totalCells = 1;
+      const raw = (state.drillInputs && state.drillInputs[0] && state.drillInputs[0][0]) || "";
+      const grade = state.drillChecked ? E.gradeExamAnswer(d, state.drillInputs) : null;
+      if (grade) {
+        rightCells = grade.rightCount;
+        allCorrect = grade.correct;
+        drillNote = grade.note || "";
+      }
+      const wrapCls = grade ? (grade.correct ? "beq-desmos correct" : "beq-desmos wrong") : "beq-desmos";
+      inputArea = `
+        <div>
+          <div class="${wrapCls}">
+            <div class="beq-katex-layer" id="drill-beq-layer">${renderDesmosBeqHtml(raw)}</div>
+            <input type="text" class="beq-native-input" data-drill="0:0" data-beq-input="1" data-beq-layer="drill-beq-layer" value="${escapeHtml(raw)}" autocomplete="off" spellcheck="false" aria-label="Solvability condition equation in b1, b2, b3">
+          </div>
+          <div class="beq-hint-line">Any equivalent form works (order, sides of =, sign flips, multiples)</div>
+        </div>
+      `;
     } else if (d.expectedMatrices) {
       const grade = state.drillChecked
         ? E.gradeExamAnswer({ kind: d.kind, A: d.A, b: d.b, given: d.given, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
@@ -1543,6 +1621,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const matchChoice = (d.choices || []).find(c => c.id === d.expectedChoice);
       const verdict = matchChoice ? matchChoice.label : String(d.expectedChoice);
       revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>${formatMathHtml(verdict)}:</strong> ${formatMathHtml(d.explanation)}</div>`;
+    } else if (d.answerType === "b_equation" && (state.drillReveal || (state.drillChecked && allCorrect))) {
+      revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>Exact condition:</strong> <span class="mono-inline">${formatMathHtml(d.expectedText)}</span> — ${formatMathHtml(d.explanation)}</div>`;
     } else if (state.drillReveal) {
       if (d.expectedMatrices) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
@@ -1569,7 +1649,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
            ${drillGivenHtml}
            ${inputArea}
          </div>`
-      : (d.expectedMatrices
+      : (d.answerType === "b_equation"
+        ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
+             ${drillGivenHtml || `<div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>`}
+             ${inputArea}
+           </div>`
+        : (d.expectedMatrices
         ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
              ${drillGivenHtml || `<div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>`}
              ${inputArea}
@@ -1577,7 +1662,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
              ${renderMatrix(d.A, { label: matLabel })}
              ${inputArea}
-           </div>`);
+           </div>`));
 
     const drillCaption = d.kind === "subspace_check"
       ? "Test all 3 subspace rules: contains zero, closed under scaling, and closed under addition"
@@ -1628,7 +1713,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           <button class="btn" data-action="drill-reveal">${state.drillReveal ? "Hide explanation" : (d.expectedChoice ? "Reveal explanation" : "Reveal solution")}</button>
           <button class="btn" data-action="drill-new">New problem</button>
           ${d.A ? `<button class="btn" data-action="drill-open-solver">Open in workspace</button>` : ""}
-          ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? (d.expectedChoice ? "Correct" : "Exact match") : (d.expectedChoice ? "Incorrect" : `${rightCells} of ${totalCells} cells correct`)}</span>` : ""}
+          ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? ((d.expectedChoice || d.answerType === "b_equation") ? "Correct" : "Exact match") : ((d.expectedChoice || d.answerType === "b_equation") ? "Incorrect" : `${rightCells} of ${totalCells} cells correct`)}</span>` : ""}
           ${drillNote ? `<span class="config-hint">${formatMathHtml(drillNote)}</span>` : ""}
         </div>
         ${revealHtml}
@@ -1708,6 +1793,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (q.answerLabels) out.answerLabels = q.answerLabels;
     if (q.choices) out.choices = q.choices;
     if (q.expected !== undefined) out.expected = serializeExamVal(q.expected);
+    if (q.expectedText) out.expectedText = q.expectedText;
     if (q.expectedMatrices) out.expectedMatrices = serializeExamVal(q.expectedMatrices);
     if (q.solverPayload) out.solverPayload = serializeExamVal(q.solverPayload);
     return out;
@@ -2279,6 +2365,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
   function emptyAnswerFor(q) {
     if (q.answerType === "choice") return [[""]];
+    if (q.answerType === "b_equation") return [[""]];
     if (q.answerType === "scalar") return [[""]];
     if (q.answerType === "pair") return [["", ""]];
     if (q.answerType === "vector") return [Array(q.expected.length).fill("")];
@@ -2945,6 +3032,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const match = (q.choices || []).find(c => c.id === q.expected);
       return `<div class="mono-block">${escapeHtml(match ? match.label : String(q.expected))}</div>`;
     }
+    if (q.answerType === "b_equation") {
+      const txt = q.expectedText || E.formatBExprFrac(q.expected);
+      return `<div class="mono-block">${formatMathHtml(txt)}</div>`;
+    }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected))}</div>`;
     }
@@ -2995,6 +3086,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
       });
       return `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    }
+    if (q.answerType === "b_equation") {
+      const val = (raw && raw[0] && raw[0][0]) || "";
+      const wrapCls = ["beq-desmos", showCellState ? (grade.correct ? "correct" : "wrong") : "", checked ? "is-readonly" : ""].filter(Boolean).join(" ");
+      return `
+        <div>
+          <div class="${wrapCls}">
+            <div class="beq-katex-layer" id="exam-beq-layer">${renderDesmosBeqHtml(val)}</div>
+            <input type="text" class="beq-native-input" data-exam-cell="0:0" data-beq-input="1" data-beq-layer="exam-beq-layer" value="${escapeHtml(val)}" autocomplete="off" spellcheck="false" aria-label="Solvability condition equation in b1, b2, b3" ${ro}>
+          </div>
+          <div class="beq-hint-line">Any equivalent form works (order, sides of =, sign flips, multiples)</div>
+        </div>
+      `;
     }
     if (q.answerType === "scalar") {
       const val = (raw && raw[0] && raw[0][0]) || "";
@@ -3097,7 +3201,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     let feedbackHtml = "";
     if (isRetryMode && !checked && grade && !grade.correct) {
       // Wrong attempt with extra chances remaining: hide exact answer & derivation, show attempts left
-      const retryMsg = q.answerType === "choice"
+      const retryMsg = q.answerType === "b_equation"
+        ? "Check your elimination [A | b] → [U | c] or plug Col 1 of A into your equation and try again"
+        : (q.answerType === "choice"
         ? (q.genId === "col_space_q"
             ? "Check the number of rows m, pivot rank r, or augmented [A | b] consistency and try again"
             : (q.genId === "axb_cond"
@@ -3105,7 +3211,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
                 : (q.genId === "axb_cases"
                     ? "Check both switches: zero rows = m − r (0 possible?) and free cols = n − r (1 vs ∞?) and try again"
                     : "Re-check all 3 subspace rules (zero, scaling, and addition) and try again")))
-        : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`;
+        : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`);
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -3118,10 +3224,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     } else if (checked && grade) {
       const exhaustedWrong = isRetryMode && !grade.correct;
       const statusText = grade.correct
-        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on try ${usedAtt} of ${totalTries}` : (q.answerType === "choice" ? "Correct" : "Exact match"))
+        ? (isRetryMode && usedAtt > 1 ? `Exact match · Solved on try ${usedAtt} of ${totalTries}` : ((q.answerType === "choice" || q.answerType === "b_equation") ? "Correct" : "Exact match"))
         : (exhaustedWrong
             ? `Totally wrong · No attempts left`
-            : (q.answerType === "choice" ? "Incorrect" : `${grade.rightCount} of ${grade.totalCount} entries correct`));
+            : ((q.answerType === "choice" || q.answerType === "b_equation") ? "Incorrect" : `${grade.rightCount} of ${grade.totalCount} entries correct`));
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -3193,7 +3299,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cond" ? "Select the exact solvability condition on (b₁, b₂, b₃)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)"))) : "Your answer (exact integer or fraction such as -3/2)"}</span>
+            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)")) : "Your answer (exact integer or fraction such as -3/2)")}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -3276,6 +3382,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         if (q.answerType === "choice") {
           const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
           userText = mChoice ? mChoice.label : raw[0][0];
+        } else if (q.answerType === "b_equation") {
+          userText = (raw && raw[0] && raw[0][0]) ? raw[0][0] : "—";
         } else if (q.answerType === "scalar") userText = raw[0][0];
         else if (q.answerType === "pair") userText = `${q.answerLabels[0]} = ${raw[0][0] || "—"}, ${q.answerLabels[1]} = ${raw[0][1] || "—"}`;
         else if (q.answerType === "vector") userText = `[ ${raw[0].map(v => v || "—").join(", ")} ]ᵀ`;
@@ -3908,6 +4016,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (el.dataset.drill) {
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value;
+        el.classList.remove("correct", "wrong");
+        syncDesmosBeqDOM(el, true);
       } else if (el.dataset.drillM) {
         const [k, i, j] = el.dataset.drillM.split(":").map(Number);
         if (state.drillInputs[k] && state.drillInputs[k][i]) state.drillInputs[k][i][j] = el.value;
@@ -3917,6 +4027,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     // Arrow key navigation inside matrix grids
     ws.addEventListener("keydown", e => {
       const el = e.target;
+      if (el.dataset && el.dataset.beqInput && e.key === "Enter") {
+        e.preventDefault();
+        state.drillChecked = true;
+        render();
+        return;
+      }
       if (!el.classList.contains("mat-cell-input")) return;
       if (e.key === "Enter") {
         el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3968,7 +4084,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       saveActiveExamState();
     });
 
-    // Global [ and ] keyboard stepping for elimination & Gauss-Jordan
+    // Keep Desmos KaTeX caret synced across all browsers on selection, click, focus, and arrow keys
+    const syncActiveBeq = () => {
+      const ae = document.activeElement;
+      if (ae && ae.dataset && ae.dataset.beqLayer) syncDesmosBeqDOM(ae, false);
+    };
+    document.addEventListener("selectionchange", syncActiveBeq);
+    document.addEventListener("keyup", e => {
+      if (e.target && e.target.dataset && e.target.dataset.beqLayer) syncDesmosBeqDOM(e.target, false);
+    });
+    document.addEventListener("focusin", e => {
+      if (e.target && e.target.dataset && e.target.dataset.beqLayer) syncDesmosBeqDOM(e.target, false);
+    });
+
     document.addEventListener("keydown", e => {
       if (e.key === "Escape" && state.exam.open && state.exam.openTopicMenu) {
         state.exam.openTopicMenu = null;
@@ -4208,6 +4336,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[r]) cur[r][c] = el.value;
         el.classList.remove("correct", "wrong");
+        syncDesmosBeqDOM(el, true);
         saveActiveExamState();
       } else if (el.dataset.examMcell) {
         const [k, r, c] = el.dataset.examMcell.split(":").map(Number);

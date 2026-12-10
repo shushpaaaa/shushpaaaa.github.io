@@ -480,7 +480,7 @@
           <div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--hairline);">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
               <span class="status-pill neg"><span class="dot"></span>Incorrect · ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} left</span>
-              <span class="config-hint">${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again</span>
+              <span class="config-hint">${q.answerType === "b_equation" ? "Check your elimination [A | b] → [U | c] or plug Col 1 of A into your equation and try again" : (q.answerType === "choice" ? "Re-check your reasoning and try again" : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`)}</span>
             </div>
             ${grade.note ? `<div class="info-banner">${S.formatMathHtml(grade.note)}</div>` : ""}
           </div>
@@ -544,7 +544,7 @@
           ${S.renderGiven(q.given)}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cond" ? "Select the exact solvability condition on (b₁, b₂, b₃)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)"))) : "Your answer (exact integer or fraction such as -3/2)"}</span>
+            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)")) : "Your answer (exact integer or fraction such as -3/2)")}</span>
             ${S.renderAnswerInputs(q, state.answers[idx], isLocked, isRetryMode ? grade : null)}
           </div>
 
@@ -589,6 +589,7 @@
         const cur = state.answers[state.current];
         if (cur && cur[r]) cur[r][c] = el.value;
         el.classList.remove("correct", "wrong");
+        S.syncDesmosBeqDOM(el, true);
         saveActiveAttempt();
       } else if (el.dataset.testMcell) {
         const [k, r, c] = el.dataset.testMcell.split(":").map(Number);
