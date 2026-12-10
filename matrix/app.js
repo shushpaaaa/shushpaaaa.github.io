@@ -1439,6 +1439,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       { id: "null2x3", label: "Nullspace" },
       { id: "subspace_check", label: "Subspace?" },
       { id: "colspace_check", label: "Col space C(A)" },
+      { id: "axb_complete", label: "Ax = b" },
+      { id: "axb_cond", label: "b₁,b₂,b₃" },
+      { id: "axb_cases", label: "Rank cases" },
     ];
 
     const diffs = [
@@ -1469,11 +1472,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         }
         return `<button type="button" class="${cls.join(" ")}" data-drill-choice="${escapeHtml(c.id)}"><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
       }).join("");
-      const gridCls = d.choices.length >= 3 ? "choice-grid cols-3" : "choice-grid";
+      const gridCls = d.choices.length === 3 ? "choice-grid cols-3" : (d.choices.length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       inputArea = `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
     } else if (d.expectedMatrices) {
       const grade = state.drillChecked
-        ? E.gradeExamAnswer({ kind: d.kind, A: d.A, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
+        ? E.gradeExamAnswer({ kind: d.kind, A: d.A, b: d.b, given: d.given, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
         : null;
       if (grade) {
         totalCells = grade.totalCount;
@@ -1542,7 +1545,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>${formatMathHtml(verdict)}:</strong> ${formatMathHtml(d.explanation)}</div>`;
     } else if (state.drillReveal) {
       if (d.expectedMatrices) {
-        revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`;
+        revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
+          + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else if (d.expected) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.kind === "lu3" ? "U" : "A⁻¹" })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`;
       } else if (d.expectedVec) {
@@ -1567,7 +1571,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
          </div>`
       : (d.expectedMatrices
         ? `<div style="display:flex;flex-direction:column;gap:20px;margin:16px 0 20px 0;">
-             <div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>
+             ${drillGivenHtml || `<div class="eq-flow">${renderMatrix(d.A, { label: matLabel })}</div>`}
              ${inputArea}
            </div>`
         : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
@@ -1579,13 +1583,17 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       ? "Test all 3 subspace rules: contains zero, closed under scaling, and closed under addition"
       : (d.kind === "colspace_check"
           ? "Check ambient space ℝᵐ, geometric shape, b ∈ C(A) solvability, and full row rank"
-          : formatMathHtml(d.prompt));
+          : (d.kind === "axb_cond"
+              ? "Eliminate [A | b] to [U | c] (you can stop at U!) and set the zero row's right-hand side equal to 0"
+              : (d.kind === "axb_cases"
+                  ? "Use the 2 switches: zero rows = m − r (0 possible?) and free cols = n − r (1 vs ∞?)"
+                  : formatMathHtml(d.prompt))));
 
     return `
       <section class="exam-launch-card">
         <div class="exam-launch-copy">
           <h2 class="exam-launch-title">Full-screen exam mode</h2>
-          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§4.2, Easy / Normal / Hard difficulty, and step-by-step or end-of-exam grading.</p>
+          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§4.3, Easy / Normal / Hard difficulty, and step-by-step or end-of-exam grading.</p>
         </div>
         <button class="btn btn-primary btn-lg" data-action="open-exam-setup">
           <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -2970,7 +2978,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         }
         return `<button type="button" class="${cls.join(" ")}" data-exam-choice="${escapeHtml(c.id)}" ${checked ? "disabled" : ""}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
       }).join("");
-      const gridCls = (q.choices || []).length >= 3 ? "choice-grid cols-3" : "choice-grid";
+      const gridCls = (q.choices || []).length === 3 ? "choice-grid cols-3" : ((q.choices || []).length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
     }
     if (q.answerType === "multi_matrix") {
@@ -3092,7 +3100,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const retryMsg = q.answerType === "choice"
         ? (q.genId === "col_space_q"
             ? "Check the number of rows m, pivot rank r, or augmented [A | b] consistency and try again"
-            : "Re-check all 3 subspace rules (zero, scaling, and addition) and try again")
+            : (q.genId === "axb_cond"
+                ? "Eliminate [A | b] to [U | c] or plug Col 1 and Col 2 of A into each condition and try again"
+                : (q.genId === "axb_cases"
+                    ? "Check both switches: zero rows = m − r (0 possible?) and free cols = n − r (1 vs ∞?) and try again"
+                    : "Re-check all 3 subspace rules (zero, scaling, and addition) and try again")))
         : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`;
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
@@ -3181,7 +3193,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : "Select your verdict (test zero, scaling, and addition)") : "Your answer (exact integer or fraction such as -3/2)"}</span>
+            <span class="stat-label">${q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cond" ? "Select the exact solvability condition on (b₁, b₂, b₃)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)"))) : "Your answer (exact integer or fraction such as -3/2)"}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -4126,7 +4138,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (!d.A) return;
-        if (d.kind === "null2x3" || d.kind === "colspace_check") {
+        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_cases") {
           state.subM = d.A.length; state.subN = d.A[0].length;
           state.subA = d.A.map(r => r.map(v => v.toStr()));
           state.mode = "subspaces";

@@ -621,36 +621,78 @@
     {
       id: "subspaces-axb",
       category: "subspaces",
-      section: "§2.1, §4.2",
-      title: "Solving Ax = b: 0, 1, or Infinitely Many Solutions",
-      shortLabel: "Solvability of Ax = b",
-      summary: "Know instantly whether Ax = b has no solution, a unique solution, or infinitely many solutions x = xₚ + xₙ.",
-      tags: ["ax=b", "solvable", "no solution", "infinite solutions", "unique solution", "particular", "complete solution", "consistent", "row picture", "column picture", "2.1", "4.2"],
+      section: "§2.1, §4.2–4.3",
+      title: "Complete Solution to Ax = b: xₚ + xₙ, Conditions on b & 4 Rank Cases",
+      shortLabel: "Solvability & Ax = b",
+      summary: "Solve any rectangular or singular system Ax = b via [A | b] → [R | d], find symbolic solvability conditions on (b₁, b₂, b₃), and classify all 4 Rank Cases (0, 1, or ∞ solutions).",
+      tags: ["ax=b", "solvable", "no solution", "infinite solutions", "unique solution", "particular", "xp", "xn", "complete solution", "consistent", "rank cases", "full row rank", "full column rank", "b1 b2 b3", "condition", "rref", "stop at u", "2.1", "4.2", "4.3"],
       tryMode: "subspaces",
-      intuition: "$Ax = b$ is solvable if and only if $b \\in C(A)$. Once you find one particular solution $x_p$, adding ANY nullspace vector $x_n$ keeps $A(x_p + x_n) = b + 0 = b$.",
+      drillKind: "axb_complete",
+      intuition: "$Ax = b$ has a solution if and only if $b \\in C(A)$. Every solution is $x = x_p + x_n$: one particular starting point $x_p$ that hits $b$ ($Ax_p = b$), plus all nullspace directions $x_n = c_1 s_1 + c_2 s_2 + \\dots$ that add $0$ ($Ax_n = 0$). Geometrically, $x_p$ shifts the nullspace away from the origin (so the solution set is NOT a subspace when $b \\neq 0$).",
       steps: [
         {
-          heading: "The 3 possible outcomes after reducing [A | b] → [R | d]",
-          text: "Check zero rows first, then count free variables $n - r$:",
+          heading: "1. The 4-Step Recipe on [A | b] → [R | d]",
+          text: "Glue $b$ onto $A$ and do row operations to both sides until you reach RREF $[R \\mid d]$ (circle each pivot, and ONLY clear above circled pivots — never touch free columns):",
           math: [
             R`\begin{aligned}
-            &\text{No solution (inconsistent):} && \text{a zero row in } R \text{ has a non-zero } d_i \neq 0 \;\; (0 = d_i). \\
-            &\text{Unique solution (1):} && \text{consistent AND } r = n \text{ (zero free variables).} \\
-            &\text{Infinitely many } (\infty): && \text{consistent AND } r < n \implies x = x_p + c_1 s_1 + \cdots + c_{n-r} s_{n-r}.
+            &\text{Step 1 (Zero rows):} && \text{Any } [0\;\dots\;0 \mid \text{nonzero}] \implies \mathbf{0 = \text{nonzero} \;\Rightarrow\; \text{NO SOLUTION. Stop!}} \\
+            &\text{Step 2 (Find } x_p\text{):} && \text{Set ALL free variables} = 0 \implies \text{drop } d_1,\dots,d_r \text{ straight into the pivot slots.} \\
+            &\text{Step 3 (Find } s_1, s_2,\dots\text{):} && \text{Replace } d \text{ with } 0,\text{ set free vars } (1,0),(0,1),\dots,\text{ flip signs across } = 0. \\
+            &\text{Step 4 (Combine):} && x_{\text{complete}} = x_p + c_1 s_1 + c_2 s_2 + \cdots \quad (\text{keep different constants } c_1, c_2!)
             \end{aligned}`,
           ],
         },
         {
-          heading: "Fast trick for x_p from [R | d]",
-          text: "Set ALL free variables $= 0$, then read the pivot variables straight off the right-hand column $d$:",
+          heading: "2. Worked 3×3 Example (Zero Fractions)",
+          text: "Why free $= 0$ for $x_p$ vs free $= 1$ for $s$? For $x_p$, any free value works, so $0$ is the cleanest starting point. For $s$ (where right side is $0$), setting free $= 0$ would collapse the vector to $0$, so we pick $1$ to get a real direction arrow:",
           math: [
-            R`\text{Free variables } = 0 \implies \text{pivot entries of } x_p \text{ equal } d_1, \dots, d_r`,
+            R`\left[\begin{array}{ccc|c} 1 & 1 & -1 & 3 \\ 2 & 3 & -1 & 8 \\ 1 & 3 & 1 & 7 \end{array}\right]
+            \xrightarrow{\text{elim. to } [R\mid d]}
+            \left[\begin{array}{ccc|c} \mathbf{1} & 0 & -2 & 1 \\ 0 & \mathbf{1} & 1 & 2 \\ 0 & 0 & 0 & 0 \end{array}\right]`,
+            R`x_3 = 0 \Rightarrow x_p = \begin{bmatrix} 1 \\ 2 \\ 0 \end{bmatrix}, \qquad
+            Rx = 0,\; x_3 = 1 \Rightarrow s = \begin{bmatrix} 2 \\ -1 \\ 1 \end{bmatrix} \implies
+            x = \begin{bmatrix} 1 \\ 2 \\ 0 \end{bmatrix} + c\begin{bmatrix} 2 \\ -1 \\ 1 \end{bmatrix}`,
+          ],
+        },
+        {
+          heading: "3. Symbolic b = (b₁, b₂, b₃)ᵀ Solvability Conditions (Stop at U!)",
+          text: "When $b$ has letters $(b_1, b_2, b_3)$, do forward elimination ONLY to $[U \\mid c]$ (backward elimination never changes a zero row!). Every all-zero row on the left forces the right-hand expression to equal $0$:",
+          math: [
+            R`\left[\begin{array}{ccc|c} 1 & 2 & -2 & b_1 \\ 2 & 5 & -4 & b_2 \\ 4 & 9 & -8 & b_3 \end{array}\right]
+            \xrightarrow{\substack{R_2 - 2R_1 \\ R_3 - 4R_1 \\ R_3 - R_2}}
+            \left[\begin{array}{ccc|c} 1 & 2 & -2 & b_1 \\ 0 & 1 & 0 & b_2 - 2b_1 \\ 0 & 0 & 0 & b_3 - b_2 - 2b_1 \end{array}\right]`,
+            R`\text{Condition for } b \in C(A): \quad b_3 - b_2 - 2b_1 = 0 \iff b_3 = 2b_1 + b_2`,
+          ],
+        },
+        {
+          heading: "4. The 4 Rank Cases (2 Switches: Zero Rows & Free Columns)",
+          text: "For an $m \\times n$ matrix ($m$ rows, $n$ cols) with rank $r$: check **zero rows** $= m - r$ (controls whether $0$ solutions is possible) and **free cols** $= n - r$ (controls whether solutions are $1$ or $\\infty$):",
+          math: [
+            R`\begin{array}{l|c|c|c|l}
+            \textbf{Case} & \textbf{Rank } r & \textbf{Zero rows } (m-r) & \textbf{Free cols } (n-r) & \textbf{Solutions to } Ax=b \\ \hline
+            \text{1. Full rank (square)} & r = m = n & 0 & 0 & \textbf{Always } 1 \text{ (unique)} \\
+            \text{2. Full column rank (tall)} & r = n < m & > 0 & 0 & \textbf{0 or 1} \\
+            \text{3. Full row rank (wide)} & r = m < n & 0 & > 0 & \textbf{Always } \infty \\
+            \text{4. Rank deficient (any)} & r < m,\; r < n & > 0 & > 0 & \textbf{0 or } \infty
+            \end{array}`,
+          ],
+        },
+        {
+          heading: "5. Exam Time-Saver: Stop at U vs Go to R",
+          text: "Don't waste time doing backward elimination when you don't need it:",
+          math: [
+            R`\begin{aligned}
+            &\textbf{Stop at } U\text{ (forward only):} && \text{Condition on } (b_1, b_2, b_3),\; b \in C(A),\; \text{rank } r,\; \det(A),\; A = LU. \\
+            &\textbf{Go to } R\text{ (full RREF):} && \text{Asked for } R,\; \text{nullspace } s\text{-vectors},\; \text{complete } x = x_p + x_n,\; A^{-1}.
+            \end{aligned}`,
           ],
         },
       ],
       rules: [
-        "Full row rank ($r = m$) means $C(A) = \\mathbb{R}^m$, so $Ax = b$ is solvable for EVERY $b$.",
-        "Full column rank ($r = n$) means $N(A) = \\{0\\}$, so $Ax = b$ has AT MOST ONE solution ($0$ or $1$).",
+        "3-Second Exam Check for symbolic b conditions: EVERY column of A must satisfy your equation (plug Col 1 into c₁b₁ + c₂b₂ + c₃b₃ and confirm you get 0!).",
+        "2-Second Exam Check for s-vectors: dot your s with Row 1 of the original A — if it is not 0, you missed a sign flip!",
+        "A square n×n matrix can ONLY be Case 1 (Always 1, when det A ≠ 0) or Case 4 (0 or ∞, when det A = 0) — NEVER Case 2 or Case 3.",
+        "Cramer's Rule and x = A⁻¹b ONLY work in Case 1 (square and invertible, det A ≠ 0). For all other cases, use [A | b] elimination.",
       ],
     },
     {
@@ -865,6 +907,9 @@
     null_vec: ["subspaces-col-null"],
     rank_null: ["subspaces-col-null"],
     rref_find: ["subspaces-col-null"],
+    axb_complete: ["subspaces-axb", "subspaces-col-null"],
+    axb_cond: ["subspaces-axb", "subspaces-col-null"],
+    axb_cases: ["subspaces-axb", "subspaces-col-null"],
     inv2_drill: ["inv-formulas", "inv-gauss-jordan"],
     inv3_drill: ["inv-gauss-jordan", "inv-cofactor", "inv-formulas"],
     det3: ["det-3x3-cofactor", "det-sarrus", "det-pivots", "det-4x4-combo"],

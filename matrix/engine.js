@@ -1310,6 +1310,49 @@
         explanation: cs.explanation,
       };
     }
+    if (kind === "axb_complete") {
+      const ax = buildVerifiedAxbComplete(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: ax.prompt,
+        ruleBadge: ax.ruleBadge,
+        A: ax.A,
+        b: ax.b,
+        given: ax.given,
+        expectedMatrices: ax.expectedMatrices,
+        freeCols: ax.freeCols,
+        hint: ax.hint,
+        explanation: ax.explanation,
+      };
+    }
+    if (kind === "axb_cond") {
+      const ac = buildVerifiedAxbCondition(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: ac.prompt,
+        ruleBadge: ac.ruleBadge,
+        A: ac.A,
+        given: ac.given,
+        choices: ac.choices,
+        expectedChoice: ac.expected,
+        hint: ac.hint,
+        explanation: ac.explanation,
+      };
+    }
+    if (kind === "axb_cases") {
+      const rk = buildVerifiedAxbCases(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: rk.prompt,
+        ruleBadge: rk.ruleBadge,
+        A: rk.A || null,
+        given: rk.given || [],
+        choices: rk.choices,
+        expectedChoice: rk.expected,
+        hint: rk.hint,
+        explanation: rk.explanation,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1368,13 +1411,16 @@
       ],
     },
     {
-      id: "subspaces", name: "Column & nullspace", section: "§4.1–4.2",
+      id: "subspaces", name: "Column, nullspace & Ax = b", section: "§4.1–4.3",
       subtypes: [
         { id: "sub_check", label: "Subspace test (Yes / No)" },
         { id: "col_space_q", label: "Column space C(A) mastery" },
         { id: "null_vec", label: "Nullspace special solution s" },
         { id: "rank_null", label: "Rank r and nullity n − r" },
         { id: "rref_find", label: "Reduced row echelon form R" },
+        { id: "axb_complete", label: "Complete solution x = xₚ + xₙ" },
+        { id: "axb_cond", label: "Solvability condition on (b₁, b₂, b₃)" },
+        { id: "axb_cases", label: "4 Rank Cases (0, 1, or ∞ solutions)" },
       ],
     },
   ];
@@ -2615,6 +2661,432 @@
     return chosen;
   }
 
+  // =========================================================================
+  // SOLVING Ax = b GENERATORS (L 27–28: Complete Solution, b-Cond, 4 Cases)
+  // =========================================================================
+  function vecToColMat(v) {
+    return v.map(x => [x]);
+  }
+
+  function colMatToVec(M) {
+    return M.map(r => r[0]);
+  }
+
+  function fmtBExpr(c1, c2, c3) {
+    const coeffs = [c1, c2, c3];
+    const vars = ["b₁", "b₂", "b₃"];
+    let out = "";
+    for (let i = 0; i < 3; i++) {
+      const c = coeffs[i];
+      if (!c) continue;
+      const absC = Math.abs(c);
+      const coefStr = absC === 1 ? "" : String(absC);
+      if (!out) {
+        out += (c < 0 ? "−" : "") + coefStr + vars[i];
+      } else {
+        out += (c < 0 ? " − " : " + ") + coefStr + vars[i];
+      }
+    }
+    return (out || "0") + " = 0";
+  }
+
+  function buildVerifiedAxbComplete(diff = "normal") {
+    // Easy: 2x3 (rank 2, 1 free col, [x_p, s])
+    // Normal: 3x3 (rank 2, 1 free col, 1 zero row, [x_p, s])
+    // Hard: 3x4 (rank 2, 2 free cols, 1 zero row, [x_p, s1, s2])
+    const m = diff === "easy" ? 2 : 3;
+    const n = diff === "easy" ? 3 : diff === "normal" ? 3 : 4;
+    const targetRank = 2;
+    const freeCount = n - targetRank;
+    const pivotChoices = n === 3 ? [[0, 1], [0, 2]] : [[0, 1], [0, 2], [0, 3], [1, 2]];
+
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const pCols = pick(pivotChoices);
+      const fCols = [];
+      for (let j = 0; j < n; j++) if (!pCols.includes(j)) fCols.push(j);
+
+      // Build clean integer RREF R (m x n)
+      const R = Array.from({ length: m }, () => Array(n).fill(Frac.ZERO));
+      R[0][pCols[0]] = Frac.ONE;
+      R[1][pCols[1]] = Frac.ONE;
+      for (const fc of fCols) {
+        if (fc > pCols[0]) R[0][fc] = Frac.of(randInt(-3, 3));
+        if (fc > pCols[1]) R[1][fc] = Frac.of(randInt(-3, 3));
+      }
+      // Guarantee every free column is non-zero so special solutions are non-trivial
+      if (fCols.some(fc => R[0][fc].isZero() && R[1][fc].isZero())) continue;
+
+      // Pick clean non-zero integer d for pivot rows, 0 for zero row
+      const d = Array(m).fill(Frac.ZERO);
+      d[0] = Frac.of(randNonZero(-4, 4));
+      d[1] = Frac.of(randNonZero(-4, 4));
+
+      // Build unimodular integer mixing matrix E (det = ±1) so [A | b] reduces cleanly to [R | d]
+      const E = eye(m);
+      if (m === 2) {
+        const k1 = randNonZero(-2, 2);
+        const k2 = randNonZero(-2, 2);
+        // Row 1 += k1 * Row 2, then Row 2 += k2 * Row 1
+        for (let j = 0; j < m; j++) E[0][j] = E[0][j].add(E[1][j].mul(Frac.of(k1)));
+        for (let j = 0; j < m; j++) E[1][j] = E[1][j].add(E[0][j].mul(Frac.of(k2)));
+      } else {
+        const k12 = randNonZero(-2, 2);
+        const k21 = randNonZero(-2, 2);
+        const k31 = randNonZero(-2, 2);
+        const k32 = randNonZero(-2, 2);
+        // Mix row 1 and row 2 first, then populate row 3 as a combination of both
+        for (let j = 0; j < m; j++) E[0][j] = E[0][j].add(E[1][j].mul(Frac.of(k12)));
+        for (let j = 0; j < m; j++) E[1][j] = E[1][j].add(E[0][j].mul(Frac.of(k21)));
+        for (let j = 0; j < m; j++) {
+          E[2][j] = E[2][j]
+            .add(E[0][j].mul(Frac.of(k31)))
+            .add(E[1][j].mul(Frac.of(k32)));
+        }
+      }
+
+      const A = mul(E, R);
+      const b = mulVec(E, d);
+
+      // Keep numbers friendly and ensure no trivial all-zero row or identical rows in A
+      if (maxAbsNumDen(A).maxP > 9) continue;
+      if (b.some(v => Number(v.abs().n) > 16 || v.d !== 1n)) continue;
+      if (A.some(row => row.every(v => v.isZero()))) continue;
+      if (A[0][0].isZero()) continue;
+
+      const sub = analyzeSubspaces(A);
+      if (sub.rank !== targetRank || sub.freeCols.length !== freeCount) continue;
+      if (!matEq(sub.R, R)) continue;
+
+      // Build exact particular solution x_p (all free vars = 0)
+      const xp = Array(n).fill(Frac.ZERO);
+      xp[sub.pivotCols[0]] = d[0];
+      xp[sub.pivotCols[1]] = d[1];
+
+      // Independently verify A * xp == b and A * s_k == 0 for every special solution
+      const checkB = mulVec(A, xp);
+      if (!checkB.every((v, i) => v.eq(b[i]))) continue;
+      const specials = sub.specialSolutions;
+      if (specials.length !== freeCount) continue;
+      if (!specials.every(s => s.every(v => v.d === 1n) && mulVec(A, s).every(v => v.isZero()))) continue;
+
+      const freeDesc = sub.freeCols.map(c => `x${c + 1}`).join(" and ");
+      const expectedMatrices = [{ label: "xₚ", data: vecToColMat(xp) }];
+      if (freeCount === 1) {
+        expectedMatrices.push({ label: "s", data: vecToColMat(specials[0]) });
+      } else {
+        expectedMatrices.push({ label: "s₁", data: vecToColMat(specials[0]) });
+        expectedMatrices.push({ label: "s₂", data: vecToColMat(specials[1]) });
+      }
+
+      const xpStr = `(${xp.map(v => v.toStr()).join(", ")})ᵀ`;
+      const sDesc = freeCount === 1
+        ? `s = (${specials[0].map(v => v.toStr()).join(", ")})ᵀ`
+        : `s₁ = (${specials[0].map(v => v.toStr()).join(", ")})ᵀ, s₂ = (${specials[1].map(v => v.toStr()).join(", ")})ᵀ`;
+
+      return {
+        A, b, R, d, xp, specials,
+        pivotCols: sub.pivotCols,
+        freeCols: sub.freeCols,
+        ruleBadge: `Ax = b · Complete solution (${m}×${n}, rank ${targetRank})`,
+        prompt: freeCount === 1
+          ? `Solve Ax = b completely as x = xₚ + c·s. Find xₚ (set free ${freeDesc} = 0) and special solution s (set ${freeDesc} = 1).`
+          : `Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂. Set free (${freeDesc}) = (0, 0) for xₚ, (1, 0) for s₁, and (0, 1) for s₂.`,
+        given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
+        expectedMatrices,
+        hint: `Row-reduce [A | b] to RREF [R | d]. Pivot columns are ${sub.pivotCols.map(c => c + 1).join(" & ")}; free column${freeCount > 1 ? "s" : ""}: ${sub.freeCols.map(c => c + 1).join(" & ")}. Put 0 in free slots and drop d into pivot slots for xₚ, then solve Rs = 0.`,
+        explanation: `Reducing [A | b] → [R | d] gives pivot columns ${sub.pivotCols.map(c => c + 1).join(", ")} and d = (${d.map(v => v.toStr()).join(", ")})ᵀ. Setting free ${freeDesc} = 0 gives xₚ = ${xpStr} (verified Axₚ = b), and Rs = 0 gives ${sDesc} (verified As = 0).`,
+      };
+    }
+
+    // Guaranteed clean deterministic fallback (verified by hand)
+    if (diff === "hard") {
+      const A = fromRaw([[1, 2, 1, 2], [2, 4, 3, 7], [3, 6, 4, 9]]);
+      const b = [Frac.of(7), Frac.of(16), Frac.of(23)];
+      const xp = [Frac.of(5), Frac.ZERO, Frac.of(2), Frac.ZERO];
+      const s1 = [Frac.of(-2), Frac.ONE, Frac.ZERO, Frac.ZERO];
+      const s2 = [Frac.ONE, Frac.ZERO, Frac.of(-3), Frac.ONE];
+      return {
+        A, b, xp, specials: [s1, s2], pivotCols: [0, 2], freeCols: [1, 3],
+        ruleBadge: "Ax = b · Complete solution (3×4, rank 2)",
+        prompt: "Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂. Set free (x2 and x4) = (0, 0) for xₚ, (1, 0) for s₁, and (0, 1) for s₂.",
+        given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
+        expectedMatrices: [
+          { label: "xₚ", data: vecToColMat(xp) },
+          { label: "s₁", data: vecToColMat(s1) },
+          { label: "s₂", data: vecToColMat(s2) },
+        ],
+        hint: "Reduce [A | b] → [R | d]. Pivot columns are 1 & 3; free columns are 2 & 4.",
+        explanation: "RREF gives x₁ + 2x₂ − x₄ = 5 and x₃ + 3x₄ = 2, so xₚ = (5, 0, 2, 0)ᵀ, s₁ = (−2, 1, 0, 0)ᵀ, s₂ = (1, 0, −3, 1)ᵀ.",
+      };
+    }
+    const A = fromRaw([[1, 1, -1], [2, 3, -1], [1, 3, 1]]);
+    const b = [Frac.of(3), Frac.of(8), Frac.of(7)];
+    const xp = [Frac.ONE, Frac.of(2), Frac.ZERO];
+    const s = [Frac.of(2), Frac.of(-1), Frac.ONE];
+    return {
+      A, b, xp, specials: [s], pivotCols: [0, 1], freeCols: [2],
+      ruleBadge: "Ax = b · Complete solution (3×3, rank 2)",
+      prompt: "Solve Ax = b completely as x = xₚ + c·s. Find xₚ (set free x3 = 0) and special solution s (set x3 = 1).",
+      given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
+      expectedMatrices: [
+        { label: "xₚ", data: vecToColMat(xp) },
+        { label: "s", data: vecToColMat(s) },
+      ],
+      hint: "Row-reduce [A | b] to [R | d]. Pivot columns are 1 & 2, free column is 3.",
+      explanation: "[A | b] reduces to [1 0 -2 | 1; 0 1 1 | 2; 0 0 0 | 0], giving xₚ = (1, 2, 0)ᵀ and s = (2, −1, 1)ᵀ.",
+    };
+  }
+
+  function buildVerifiedAxbCondition(diff = "normal") {
+    // Symbolic b = (b1, b2, b3)^T solvability condition: R3 = alpha*R1 + beta*R2 => (-alpha)b1 + (-beta)b2 + b3 = 0
+    const cols = diff === "easy" ? 2 : 3;
+    const coeffPool = diff === "easy" ? [-2, -1, 1, 2] : [-3, -2, -1, 1, 2, 3];
+
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const alpha = pick(coeffPool);
+      const beta = pick(coeffPool);
+      if (diff !== "easy" && Math.abs(alpha) === 1 && Math.abs(beta) === 1) continue;
+
+      // Build rows 1 and 2 with clean pivots in cols 1 & 2 (no fractions in elimination!)
+      let r1, r2;
+      if (cols === 2) {
+        const p1 = pick([1, -1, 2]);
+        const p2 = pick([1, -1, 2]);
+        const k = randInt(-2, 2);
+        const u12 = randInt(-2, 3);
+        r1 = [p1, u12];
+        r2 = [k * p1, k * u12 + p2];
+      } else {
+        const p1 = 1;
+        const p2 = pick([1, -1]);
+        const k = randNonZero(-2, 2);
+        const u12 = randInt(-2, 3);
+        const u13 = randNonZero(-3, 3);
+        const u23 = randInt(-2, 2);
+        r1 = [p1, u12, u13];
+        r2 = [k * p1, k * u12 + p2, k * u13 + u23];
+      }
+      const r3 = r1.map((v, j) => alpha * v + beta * r2[j]);
+      const A = fromRaw([r1, r2, r3]);
+
+      if (maxAbsNumDen(A).maxP > 10) continue;
+      if (A.some(row => row.every(v => v.isZero()))) continue;
+      const sub = analyzeSubspaces(A);
+      if (sub.rank !== 2) continue;
+
+      // Exact condition: c1*b1 + c2*b2 + 1*b3 = 0 where c1 = -alpha, c2 = -beta
+      const c1 = -alpha;
+      const c2 = -beta;
+      const c3 = 1;
+
+      // Verify every column of A satisfies c1*col[0] + c2*col[1] + c3*col[2] == 0
+      const colsOk = Array.from({ length: cols }, (_, j) =>
+        A[0][j].mul(Frac.of(c1)).add(A[1][j].mul(Frac.of(c2))).add(A[2][j].mul(Frac.of(c3))).isZero()
+      ).every(Boolean);
+      if (!colsOk) continue;
+
+      const exactLabel = fmtBExpr(c1, c2, c3);
+
+      // Build 3 algebraically distinct distractors (guaranteed to FAIL on at least one column of A)
+      const candDistractors = [
+        [-c1, c2, 1],
+        [c1, -c2, 1],
+        [-c1, -c2, 1],
+        [c1, c2 + (c2 > 0 ? 1 : -1), 1],
+        [c1 + (c1 > 0 ? 1 : -1), c2, 1],
+        [c2, c1, 1],
+        [c1, c2 - (c2 > 0 ? 1 : -1), 1],
+      ];
+      const failsOnA = ([d1, d2, d3]) => {
+        if (d1 === 0 && d2 === 0) return false;
+        return Array.from({ length: cols }, (_, j) =>
+          A[0][j].mul(Frac.of(d1)).add(A[1][j].mul(Frac.of(d2))).add(A[2][j].mul(Frac.of(d3)))
+        ).some(v => !v.isZero());
+      };
+
+      const seenLabels = new Set([exactLabel]);
+      const distractors = [];
+      for (const d of candDistractors.sort(() => Math.random() - 0.5)) {
+        const lbl = fmtBExpr(d[0], d[1], d[2]);
+        if (seenLabels.has(lbl)) continue;
+        if (!failsOnA(d)) continue;
+        seenLabels.add(lbl);
+        distractors.push(lbl);
+        if (distractors.length === 3) break;
+      }
+      if (distractors.length < 3) continue;
+
+      const rawChoices = [
+        { id: "exact", label: exactLabel },
+        { id: "d1", label: distractors[0] },
+        { id: "d2", label: distractors[1] },
+        { id: "d3", label: distractors[2] },
+      ].sort(() => Math.random() - 0.5);
+
+      const col1 = [A[0][0].toStr(), A[1][0].toStr(), A[2][0].toStr()];
+      const rowRel = `Row 3 = (${alpha})·Row 1 + (${beta})·Row 2`;
+
+      return {
+        A,
+        ruleBadge: `Ax = b · Symbolic condition (${A.length}×${cols})`,
+        prompt: "What exact condition on b = (b₁, b₂, b₃)ᵀ makes Ax = b solvable (puts b in C(A))?",
+        given: [{ type: "matrix", label: "A", data: A }],
+        choices: rawChoices,
+        expected: "exact",
+        hint: "Do forward elimination on [A | b] to [U | c] (you do NOT need RREF!). Set the bottom-right expression in the zero row equal to 0 — or check which equation vanishes when you plug in Col 1 and Col 2 of A!",
+        explanation: `Eliminating [A | b] → [U | c] produces the zero row 0 = ${exactLabel.replace(" = 0", "")} (since ${rowRel}). Fast check: plugging Col 1 = (${col1.join(", ")})ᵀ gives (${c1})(${col1[0]}) + (${c2})(${col1[1]}) + (${col1[2]}) = 0.`,
+      };
+    }
+
+    // Verified fallback (Prof. Wang L 27-28 Slide 24!)
+    const A = fromRaw([[1, 2, -2], [2, 5, -4], [4, 9, -8]]);
+    return {
+      A,
+      ruleBadge: "Ax = b · Symbolic condition (3×3)",
+      prompt: "What exact condition on b = (b₁, b₂, b₃)ᵀ makes Ax = b solvable (puts b in C(A))?",
+      given: [{ type: "matrix", label: "A", data: A }],
+      choices: [
+        { id: "exact", label: "−2b₁ − b₂ + b₃ = 0" },
+        { id: "d1", label: "2b₁ − b₂ + b₃ = 0" },
+        { id: "d2", label: "−2b₁ + b₂ + b₃ = 0" },
+        { id: "d3", label: "−b₁ − 2b₂ + b₃ = 0" },
+      ].sort(() => Math.random() - 0.5),
+      expected: "exact",
+      hint: "Eliminate [A | b] to [U | c] and set the zero row's right-hand side equal to 0.",
+      explanation: "Row 3 = 2·Row 1 + Row 2, so elimination yields 0 = −2b₁ − b₂ + b₃. Thus −2b₁ − b₂ + b₃ = 0.",
+    };
+  }
+
+  let _recentAxbCaseIdx = -1;
+  function buildVerifiedAxbCases(diff = "normal") {
+    const ALL_CASE_CHOICES = [
+      { id: "always_1", label: "Always 1 (unique solution)" },
+      { id: "zero_or_1", label: "0 or 1 solution" },
+      { id: "always_inf", label: "Always ∞ solutions" },
+      { id: "zero_or_inf", label: "0 or ∞ solutions" },
+    ];
+    const casePool = [0, 1, 2, 3].filter(i => i !== _recentAxbCaseIdx);
+    const chosenIdx = pick(casePool);
+    _recentAxbCaseIdx = chosenIdx;
+    const targetCase = ALL_CASE_CHOICES[chosenIdx].id;
+
+    // Easy: explicit dimensions + rank r
+    // Normal: 50% explicit dimensions + rank, 50% visual RREF matrix R
+    // Hard: raw unreduced matrix A (must find rank r by elimination!)
+    const showMatrix = diff === "hard" ? "raw" : (diff === "normal" && Math.random() < 0.55 ? "rref" : "text");
+
+    if (showMatrix === "text") {
+      let m, n, r;
+      if (targetCase === "always_1") {
+        m = pick([2, 3, 4, 5]); n = m; r = m;
+      } else if (targetCase === "zero_or_1") {
+        n = pick([2, 3, 4]); m = n + pick([1, 2, 3]); r = n;
+      } else if (targetCase === "always_inf") {
+        m = pick([2, 3, 4]); n = m + pick([1, 2, 3]); r = m;
+      } else {
+        m = pick([3, 4, 5]); n = pick([3, 4, 5]);
+        r = randInt(1, Math.min(m, n) - 1);
+      }
+      const zeroRows = m - r;
+      const freeCols = n - r;
+      const caseName = targetCase === "always_1" ? "Case 1 (Full rank)"
+        : targetCase === "zero_or_1" ? "Case 2 (Full column rank)"
+        : targetCase === "always_inf" ? "Case 3 (Full row rank)"
+        : "Case 4 (Rank deficient)";
+      return {
+        A: null,
+        given: [],
+        ruleBadge: `4 Rank Cases · ${m}×${n} matrix (r = ${r})`,
+        prompt: `A matrix A has ${m} rows, ${n} columns, and rank r = ${r}. Depending on b, how many solutions can Ax = b have?`,
+        choices: ALL_CASE_CHOICES,
+        expected: targetCase,
+        hint: `Check 2 switches: zero rows = rows − r = ${m} − ${r} (if > 0, 0 solutions is possible), and free cols = cols − r = ${n} − ${r} (if > 0, solutions are ∞ instead of 1).`,
+        explanation: `${caseName}: zero rows = ${m} − ${r} = ${zeroRows} (${zeroRows === 0 ? "always solvable for every b" : "can fail with 0 = nonzero"}), and free cols = ${n} − ${r} = ${freeCols} (${freeCols === 0 ? "no s-vectors → at most 1 solution" : `${freeCols} s-vector${freeCols > 1 ? "s" : ""} → ∞ solutions`}).`,
+      };
+    }
+
+    // Build an actual matrix A (RREF on normal, unreduced raw matrix on hard)
+    let A;
+    if (showMatrix === "rref") {
+      if (targetCase === "always_1") {
+        A = eye(pick([2, 3]));
+      } else if (targetCase === "zero_or_1") {
+        A = fromRaw([[1, 0], [0, 1], [0, 0]]);
+      } else if (targetCase === "always_inf") {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3);
+        A = Math.random() < 0.5
+          ? fromRaw([[1, 0, a], [0, 1, b]])
+          : fromRaw([[1, a, 0, b], [0, 0, 1, randNonZero(-2, 2)]]);
+      } else {
+        const a = randNonZero(-3, 3), b = randNonZero(-3, 3);
+        A = Math.random() < 0.5
+          ? fromRaw([[1, 0, a], [0, 1, b], [0, 0, 0]])
+          : fromRaw([[1, a, 0, b], [0, 0, 1, randNonZero(-2, 2)], [0, 0, 0, 0]]);
+      }
+    } else {
+      // Hard: unreduced raw matrix A
+      for (let t = 0; t < 60; t++) {
+        let cand;
+        if (targetCase === "always_1") {
+          cand = buildVerifiedInverse(3, "easy").A;
+        } else if (targetCase === "zero_or_1") {
+          const r1 = [randNonZero(-2, 2), randInt(-2, 2)];
+          const r2 = [randInt(-2, 2), randNonZero(-2, 2)];
+          const r3 = [r1[0] + r2[0], r1[1] + r2[1]];
+          cand = fromRaw([r1, r2, r3]);
+        } else if (targetCase === "always_inf") {
+          const r1 = [randNonZero(-2, 2), randInt(-2, 2), randNonZero(-2, 2)];
+          const r2 = [randInt(-2, 2), randNonZero(-2, 2), randInt(-2, 2)];
+          cand = fromRaw([r1, r2]);
+        } else {
+          const r1 = [randNonZero(-2, 2), randInt(-2, 2), randNonZero(-2, 2)];
+          const r2 = [randInt(-2, 2), randNonZero(-2, 2), randInt(-2, 2)];
+          const k = pick([-1, 1, 2]);
+          const r3 = r1.map((v, j) => v + k * r2[j]);
+          cand = fromRaw([r1, r2, r3]);
+        }
+        const sub = analyzeSubspaces(cand);
+        const zeroR = sub.m - sub.rank;
+        const freeC = sub.n - sub.rank;
+        const actual = (!zeroR && !freeC) ? "always_1"
+          : (zeroR && !freeC) ? "zero_or_1"
+          : (!zeroR && freeC) ? "always_inf" : "zero_or_inf";
+        if (actual === targetCase && maxAbsNumDen(cand).maxP <= 8) {
+          A = cand;
+          break;
+        }
+      }
+      if (!A) {
+        A = targetCase === "always_1" ? fromRaw([[1, 2, 1], [2, 5, 2], [1, 2, 3]])
+          : targetCase === "zero_or_1" ? fromRaw([[1, 1], [2, 3], [3, 4]])
+          : targetCase === "always_inf" ? fromRaw([[1, 2, 3], [2, 5, 7]])
+          : fromRaw([[1, 1, -1], [2, 3, -1], [1, 3, 1]]);
+      }
+    }
+
+    const sub = analyzeSubspaces(A);
+    const zeroRows = sub.m - sub.rank;
+    const freeCols = sub.n - sub.rank;
+    const exactCase = (!zeroRows && !freeCols) ? "always_1"
+      : (zeroRows && !freeCols) ? "zero_or_1"
+      : (!zeroRows && freeCols) ? "always_inf" : "zero_or_inf";
+    const matLabel = showMatrix === "rref" ? "R" : "A";
+    const promptText = showMatrix === "rref"
+      ? `Here is the RREF matrix R (${sub.m} rows × ${sub.n} cols). Depending on b, how many solutions can Ax = b have?`
+      : `For this ${sub.m}×${sub.n} matrix A, eliminate to find its rank r. Depending on b, how many solutions can Ax = b have?`;
+
+    return {
+      A,
+      given: [{ type: "matrix", label: matLabel, data: A }],
+      ruleBadge: `4 Rank Cases · ${showMatrix === "rref" ? "From RREF R" : "Eliminate A"} (${sub.m}×${sub.n})`,
+      prompt: promptText,
+      choices: ALL_CASE_CHOICES,
+      expected: exactCase,
+      hint: `Count pivots r (rank) in this ${sub.m}×${sub.n} matrix: zero rows = ${sub.m} − r, free cols = ${sub.n} − r.`,
+      explanation: `Rank r = ${sub.rank} (pivot columns: ${sub.pivotCols.map(c => c + 1).join(", ")}). Zero rows = ${sub.m} − ${sub.rank} = ${zeroRows}; free cols = ${sub.n} − ${sub.rank} = ${freeCols} → ${ALL_CASE_CHOICES.find(c => c.id === exactCase).label}.`,
+    };
+  }
+
   function makeQuestion(genId, difficulty) {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
 
@@ -3097,6 +3569,57 @@
       };
     }
 
+    if (genId === "axb_complete") {
+      const ax = buildVerifiedAxbComplete(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.3", difficulty: diff,
+        title: "Complete solution Ax = b",
+        prompt: ax.prompt,
+        ruleBadge: ax.ruleBadge,
+        given: ax.given,
+        answerType: "multi_matrix",
+        expectedMatrices: ax.expectedMatrices,
+        freeCols: ax.freeCols,
+        hint: ax.hint,
+        explanation: ax.explanation,
+        solverPayload: { mode: "subspaces", subA: ax.A },
+      };
+    }
+
+    if (genId === "axb_cond") {
+      const ac = buildVerifiedAxbCondition(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.3", difficulty: diff,
+        title: "Solvability condition on b",
+        prompt: ac.prompt,
+        ruleBadge: ac.ruleBadge,
+        given: ac.given,
+        answerType: "choice",
+        choices: ac.choices,
+        expected: ac.expected,
+        hint: ac.hint,
+        explanation: ac.explanation,
+        solverPayload: { mode: "subspaces", subA: ac.A },
+      };
+    }
+
+    if (genId === "axb_cases") {
+      const rk = buildVerifiedAxbCases(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.3", difficulty: diff,
+        title: "4 Rank Cases (Ax = b)",
+        prompt: rk.prompt,
+        ruleBadge: rk.ruleBadge,
+        given: rk.given,
+        answerType: "choice",
+        choices: rk.choices,
+        expected: rk.expected,
+        hint: rk.hint,
+        explanation: rk.explanation,
+        solverPayload: rk.A ? { mode: "subspaces", subA: rk.A } : null,
+      };
+    }
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -3330,6 +3853,36 @@
             algebraicNote = "All 9 minors are right, but you missed the checkerboard minus signs (-1)^(i+j) at positions (1,2), (2,1), (2,3), and (3,2).";
           } else if (matEq(userC, transpose(expC)) && !matEq(expC, transpose(expC))) {
             algebraicNote = "You entered the transposed matrix Cᵀ instead of C — keep Cᵢⱼ in row i, column j.";
+          }
+        }
+      }
+
+      // Smart verification & diagnostics for Complete Solution Ax = b (x_p + s_1 + s_2)
+      if ((q.genId === "axb_complete" || q.kind === "axb_complete") && allParsed) {
+        const A = q.given ? q.given[0].data : q.A;
+        const b = q.given && q.given[1] ? q.given[1].data : q.b;
+        // Accept swapped order of (s1, s2) on 2-free-variable problems if x_p is exact!
+        if (specs.length === 3 && matAllRight[0] && !matAllRight[1] && !matAllRight[2]) {
+          if (matEq(parsedMats[1], specs[2].data) && matEq(parsedMats[2], specs[1].data)) {
+            const allTrueStates = specs.map(sp => sp.data.map(r => r.map(() => true)));
+            return { correct: true, rightCount: totalCells, totalCount: totalCells, cellStates: allTrueStates, note: "" };
+          }
+        }
+        if (right !== totalCells && A && b) {
+          const userXp = colMatToVec(parsedMats[0]);
+          const xpHitsB = mulVec(A, userXp).every((v, i) => v.eq(b[i]));
+          if (!matAllRight[0] && xpHitsB) {
+            algebraicNote = "Your xₚ satisfies Axₚ = b (a valid particular solution!), but set ALL free variables = 0 to match the standard xₚ.";
+          } else if (matAllRight[0] && !matAllRight.slice(1).every(Boolean)) {
+            const uS1 = colMatToVec(parsedMats[1]);
+            const s1HitsZero = !uS1.every(v => v.isZero()) && mulVec(A, uS1).every(v => v.isZero());
+            if (s1HitsZero && specs.length === 2) {
+              algebraicNote = "Your xₚ is exact and your s satisfies As = 0 (a valid multiple!), but set the free variable = 1.";
+            } else {
+              algebraicNote = "Your xₚ is exact — check the sign flips in s (quick check: A·s must equal 0).";
+            }
+          } else if (!matAllRight[0] && matAllRight.slice(1).every(Boolean)) {
+            algebraicNote = "Your nullspace vector(s) are exact — re-check xₚ by setting all free variables = 0 in [R | d].";
           }
         }
       }

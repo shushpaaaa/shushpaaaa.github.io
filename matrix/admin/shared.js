@@ -401,7 +401,7 @@
         }
         return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(c.id)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
       }).join("");
-      const gridCls = choices.length >= 3 ? "choice-grid cols-3" : "choice-grid";
+      const gridCls = choices.length === 3 ? "choice-grid cols-3" : (choices.length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
     }
     if (q.answerType === "multi_matrix") {
