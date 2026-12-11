@@ -858,6 +858,12 @@ html.theme-transitioning *::after {
   color: var(--text-muted);
 }
 
+.mat-cell.sym-var {
+  color: var(--accent);
+  font-style: italic;
+  font-weight: 500;
+}
+
 .mat-cell.pivot {
   background: var(--accent-soft);
   border-color: var(--accent-border);

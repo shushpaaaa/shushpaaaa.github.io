@@ -1354,6 +1354,23 @@
         explanation: rk.explanation,
       };
     }
+    if (kind === "axb_param") {
+      const ap = buildVerifiedAxbParam(diff);
+      return {
+        kind, difficulty: diff,
+        answerType: ap.answerType,
+        prompt: ap.prompt,
+        ruleBadge: ap.ruleBadge,
+        A: ap.A_num,
+        b: ap.b_num || null,
+        given: ap.given,
+        answerLabel: ap.answerLabel || null,
+        expectedScalar: ap.answerType === "scalar" ? ap.expected : null,
+        expectedMatrices: ap.answerType === "multi_matrix" ? ap.expectedMatrices : null,
+        hint: ap.hint,
+        explanation: ap.explanation,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1421,6 +1438,7 @@
         { id: "rref_find", label: "Reduced row echelon form R" },
         { id: "axb_complete", label: "Complete solution x = xₚ + xₙ" },
         { id: "axb_cond", label: "Solvability condition on (b₁, b₂, b₃)" },
+        { id: "axb_param", label: "Find unknown d in b or q in A (Boss)" },
         { id: "axb_cases", label: "4 Rank Cases (0, 1, or ∞ solutions)" },
       ],
     },
@@ -3232,6 +3250,193 @@
     };
   }
 
+  let _lastAxbParamMode = "";
+  function buildVerifiedAxbParam(diff = "normal") {
+    // 50/50 alternates between Unknown d in b (Slide 40) and Unknown q in A (Slide 32)
+    // Easy/Normal: single exact scalar d or q
+    // Hard: Full Boss (d + x_p + s, or q + s via RREF!)
+    const mode = _lastAxbParamMode === "d" ? "q" : (_lastAxbParamMode === "q" ? "d" : pick(["d", "q"]));
+    _lastAxbParamMode = mode;
+
+    if (mode === "d") {
+      // Build a rank-2 3x3 system where Rows 1 & 2 are independent so Row 3 uniquely fixes d = b[2]
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const ax = buildVerifiedAxbComplete("normal");
+        const A = ax.A;
+        const b = ax.b;
+        const xp = ax.xp;
+        const s = ax.specials[0];
+        if (!A || A.length !== 3 || A[0].length !== 3) continue;
+        // Guarantee Rows 1 & 2 have rank 2 so d = b[2] is UNIQUELY determined!
+        if (analyzeSubspaces([A[0], A[1]]).rank !== 2) continue;
+        if (!isInColumnSpace(A, b)) continue;
+        if (isInColumnSpace(A, [b[0], b[1], b[2].add(Frac.ONE)])) continue;
+
+        const dVal = b[2];
+        const bDisp = [b[0], b[1], "d"];
+        const freeCol = ax.freeCols[0];
+        const given = [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: bDisp }];
+
+        if (diff === "hard") {
+          return {
+            mode: "d",
+            answerType: "multi_matrix",
+            A_num: A,
+            b_num: b,
+            given,
+            ruleBadge: "Ax = b Boss · Find d, xₚ & s (3×3)",
+            prompt: `Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x${freeCol + 1} = 0) and s (free x${freeCol + 1} = 1).`,
+            expectedMatrices: [
+              { label: "d", data: [[dVal]], isScalar: true },
+              { label: "xₚ", data: vecToColMat(xp) },
+              { label: "s", data: vecToColMat(s) },
+            ],
+            hint: `Eliminate [A | b] → [U | c] first: the zero row gives 0 = d − (${dVal.toStr()}), so d = ${dVal.toStr()}. Then replace that zero-row entry with 0 and finish backward elimination to [R | d]!`,
+            explanation: `Forward elimination produces a zero row requiring d = ${dVal.toStr()}. Finishing to [R | d] with free x${freeCol + 1} gives xₚ = (${xp.map(v => v.toStr()).join(", ")})ᵀ and s = (${s.map(v => v.toStr()).join(", ")})ᵀ.`,
+          };
+        }
+
+        return {
+          mode: "d",
+          answerType: "scalar",
+          A_num: A,
+          b_num: b,
+          given,
+          answerLabel: "d",
+          expected: dVal,
+          ruleBadge: "Ax = b · Find unknown d in b (3×3)",
+          prompt: "For what exact value of d is the system Ax = b solvable (puts b in C(A))?",
+          hint: "Do forward elimination on [A | b] → [U | c] (you can stop at U!). Set the bottom-right expression in the zero row equal to 0 and solve for d.",
+          explanation: `Forward elimination of [A | b] → [U | c] produces an all-zero bottom row on the left, forcing the right side to equal 0 when d = ${dVal.toStr()}. Verified Axₚ = b with xₚ = (${xp.map(v => v.toStr()).join(", ")})ᵀ.`,
+        };
+      }
+
+      // Verified fallback (our clean practice problem: d = 7)
+      const A = fromRaw([[1, 2, 1], [2, 5, 3], [1, 4, 3]]);
+      const b = [Frac.of(3), Frac.of(8), Frac.of(7)];
+      const xp = [Frac.of(-1), Frac.of(2), Frac.ZERO];
+      const s = [Frac.ONE, Frac.of(-1), Frac.ONE];
+      const given = [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: [b[0], b[1], "d"] }];
+      if (diff === "hard") {
+        return {
+          mode: "d", answerType: "multi_matrix", A_num: A, b_num: b, given,
+          ruleBadge: "Ax = b Boss · Find d, xₚ & s (3×3)",
+          prompt: "Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x3 = 0) and s (free x3 = 1).",
+          expectedMatrices: [
+            { label: "d", data: [[Frac.of(7)]], isScalar: true },
+            { label: "xₚ", data: vecToColMat(xp) },
+            { label: "s", data: vecToColMat(s) },
+          ],
+          hint: "Forward elimination gives [0 0 0 | d − 7], so d = 7. Then clear above pivot (2, 2).",
+          explanation: "Forward elimination yields 0 = d − 7 ⇒ d = 7. RREF gives [1 0 -1 | -1; 0 1 1 | 2; 0 0 0 | 0], so xₚ = (−1, 2, 0)ᵀ and s = (1, −1, 1)ᵀ.",
+        };
+      }
+      return {
+        mode: "d", answerType: "scalar", A_num: A, b_num: b, given, answerLabel: "d", expected: Frac.of(7),
+        ruleBadge: "Ax = b · Find unknown d in b (3×3)",
+        prompt: "For what exact value of d is the system Ax = b solvable (puts b in C(A))?",
+        hint: "Forward elimination on [A | b] → [U | c] gives a zero row at the bottom. Set its right side = 0.",
+        explanation: "Eliminating [A | b] → [U | c] yields [0 0 0 | d − 7], so d = 7.",
+      };
+    }
+
+    // Mode "q": Unknown q at entry (3, 3) of A (Slide 32 / Boss B)
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const f1 = randInt(-3, 3);
+      const f2 = randInt(-3, 3);
+      if (f1 === 0 && f2 === 0) continue;
+      const p2 = diff === "easy" ? 1 : pick([1, 2]);
+      const u12 = randNonZero(-2, 2);
+      // U = [[1, u12, f1 + u12*f2], [0, p2, p2*f2], [0, 0, 0]] -> RREF has Col 3 = [f1, f2, 0]^T!
+      const U1 = [1, u12, f1 + u12 * f2];
+      const U2 = [0, p2, p2 * f2];
+      const k21 = randNonZero(-2, 2);
+      const k31 = randNonZero(-2, 2);
+      const k32 = randNonZero(-2, 2);
+
+      const row1 = U1;
+      const row2 = U1.map((v, j) => k21 * v + U2[j]);
+      const row3 = U1.map((v, j) => k31 * v + k32 * U2[j]);
+      const Asing = fromRaw([row1, row2, row3]);
+      if (maxAbsNumDen(Asing).maxP > 10) continue;
+
+      const q0 = Asing[2][2];
+      const Aplus = clone(Asing);
+      Aplus[2][2] = q0.add(Frac.ONE);
+
+      // Independently verify rank(A(q0)) == 2 and det(A(q0 + 1)) != 0 so q0 is UNIQUE
+      const sub = analyzeSubspaces(Asing);
+      if (sub.rank !== 2 || sub.freeCols.length !== 1) continue;
+      if (det(Aplus).isZero()) continue;
+      const s = sub.specialSolutions[0];
+      if (!s.every(v => v.d === 1n) || !mulVec(Asing, s).every(v => v.isZero())) continue;
+
+      const ADisp = clone(Asing);
+      ADisp[2][2] = "q";
+      const given = [{ type: "matrix", label: "A", data: ADisp }];
+      const freeCol = sub.freeCols[0];
+
+      if (diff === "hard") {
+        return {
+          mode: "q",
+          answerType: "multi_matrix",
+          A_num: Asing,
+          b_num: null,
+          given,
+          ruleBadge: "Ax = b Boss · Find q & nullspace s (3×3)",
+          prompt: `Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x${freeCol + 1} = 1).`,
+          expectedMatrices: [
+            { label: "q", data: [[q0]], isScalar: true },
+            { label: "s", data: vecToColMat(s) },
+          ],
+          hint: `Eliminate A to U: the (3, 3) entry becomes an expression in q that equals 0 when q = ${q0.toStr()}. Then scale pivots to 1, clear above pivots to get R, and set free x${freeCol + 1} = 1.`,
+          explanation: `Forward elimination gives (3, 3) pivot = 0 precisely when q = ${q0.toStr()} (rank drops from 3 to 2). Plugging q = ${q0.toStr()} and reducing to RREF R gives special solution s = (${s.map(v => v.toStr()).join(", ")})ᵀ (verified As = 0).`,
+        };
+      }
+
+      return {
+        mode: "q",
+        answerType: "scalar",
+        A_num: Asing,
+        b_num: null,
+        given,
+        answerLabel: "q",
+        expected: q0,
+        ruleBadge: "Ax = b · Find unknown q in A (3×3)",
+        prompt: "For what exact value of q does rank(A) drop from 3 down to 2 (making A singular, det A = 0)?",
+        hint: "Eliminate A to upper triangular U (stop at U!). Set the bottom-right (3, 3) entry equal to 0 and solve for q.",
+        explanation: `Forward elimination turns the (3, 3) entry into a linear expression in q that vanishes at q = ${q0.toStr()}. Thus rank(A) = 2 when q = ${q0.toStr()} and rank(A) = 3 for all q ≠ ${q0.toStr()}.`,
+      };
+    }
+
+    // Verified fallback (Boss B: q = 2, s = [2, -1, 1]^T)
+    const Asing = fromRaw([[1, 2, 0], [2, 6, 2], [1, 4, 2]]);
+    const ADisp = clone(Asing);
+    ADisp[2][2] = "q";
+    const s = [Frac.of(2), Frac.of(-1), Frac.ONE];
+    const given = [{ type: "matrix", label: "A", data: ADisp }];
+    if (diff === "hard") {
+      return {
+        mode: "q", answerType: "multi_matrix", A_num: Asing, b_num: null, given,
+        ruleBadge: "Ax = b Boss · Find q & nullspace s (3×3)",
+        prompt: "Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x3 = 1).",
+        expectedMatrices: [
+          { label: "q", data: [[Frac.of(2)]], isScalar: true },
+          { label: "s", data: vecToColMat(s) },
+        ],
+        hint: "Eliminate to U: (3, 3) entry becomes q − 2 = 0 ⇒ q = 2. Then divide Row 2 by 2 and clear above pivot (2, 2).",
+        explanation: "U has (3, 3) entry q − 2, so q = 2 drops rank to 2. RREF is [1 0 -2; 0 1 1; 0 0 0], giving s = (2, −1, 1)ᵀ.",
+      };
+    }
+    return {
+      mode: "q", answerType: "scalar", A_num: Asing, b_num: null, given, answerLabel: "q", expected: Frac.of(2),
+      ruleBadge: "Ax = b · Find unknown q in A (3×3)",
+      prompt: "For what exact value of q does rank(A) drop from 3 down to 2 (making A singular, det A = 0)?",
+      hint: "Eliminate A to U and set the bottom-right (3, 3) pivot equal to 0.",
+      explanation: "Forward elimination yields U = [1 2 0; 0 2 2; 0 0 q − 2], so rank drops to 2 at q = 2.",
+    };
+  }
+
   function makeQuestion(genId, difficulty) {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
 
@@ -3765,6 +3970,26 @@
       };
     }
 
+    if (genId === "axb_param") {
+      const ap = buildVerifiedAxbParam(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.3", difficulty: diff,
+        title: ap.mode === "d" ? "Find unknown d in b" : "Find unknown q in A",
+        prompt: ap.prompt,
+        ruleBadge: ap.ruleBadge,
+        given: ap.given,
+        answerType: ap.answerType,
+        answerLabel: ap.answerLabel || undefined,
+        expected: ap.answerType === "scalar" ? ap.expected : undefined,
+        expectedMatrices: ap.answerType === "multi_matrix" ? ap.expectedMatrices : undefined,
+        A_num: ap.A_num,
+        b_num: ap.b_num || null,
+        hint: ap.hint,
+        explanation: ap.explanation,
+        solverPayload: { mode: "subspaces", subA: ap.A_num },
+      };
+    }
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -4050,6 +4275,30 @@
           } else if (!matAllRight[0] && matAllRight.slice(1).every(Boolean)) {
             algebraicNote = "Your nullspace vector(s) are exact — re-check xₚ by setting all free variables = 0 in [R | d].";
           }
+        }
+      }
+
+      // Smart diagnostics for Hard Ax = b Boss (d + x_p + s, or q + s)
+      if ((q.genId === "axb_param" || q.kind === "axb_param") && allParsed && right !== totalCells) {
+        const A = q.A_num || q.A;
+        const b = q.b_num || q.b;
+        const paramName = specs[0].label;
+        if (matAllRight[0] && !matAllRight.slice(1).every(Boolean)) {
+          if (specs.length === 3 && A && b) {
+            const userXp = colMatToVec(parsedMats[1]);
+            const xpHitsB = mulVec(A, userXp).every((v, i) => v.eq(b[i]));
+            if (!matAllRight[1] && xpHitsB) {
+              algebraicNote = `${paramName} is exact, and your xₚ satisfies Axₚ = b — set the free variable = 0 to match the standard xₚ.`;
+            } else if (matAllRight[1] && !matAllRight[2]) {
+              algebraicNote = `${paramName} and xₚ are exact — check the sign flips in s (quick check: A·s must equal 0).`;
+            } else {
+              algebraicNote = `${paramName} is exact — finish reducing [A | b] → [R | d] carefully for xₚ and s.`;
+            }
+          } else {
+            algebraicNote = `${paramName} is exact — plug ${paramName} in, reduce A to RREF R, and check the sign flips in s (A·s must equal 0).`;
+          }
+        } else if (!matAllRight[0] && matAllRight.slice(1).every(Boolean)) {
+          algebraicNote = `Your vector(s) are exact — double-check the sign when solving the zero row for ${paramName}.`;
         }
       }
 

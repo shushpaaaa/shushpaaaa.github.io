@@ -693,6 +693,7 @@
         "2-Second Exam Check for s-vectors: dot your s with Row 1 of the original A — if it is not 0, you missed a sign flip!",
         "A square n×n matrix can ONLY be Case 1 (Always 1, when det A ≠ 0) or Case 4 (0 or ∞, when det A = 0) — NEVER Case 2 or Case 3.",
         "Cramer's Rule and x = A⁻¹b ONLY work in Case 1 (square and invertible, det A ≠ 0). For all other cases, use [A | b] elimination.",
+        "Unknown parameter problems (Slide 32 & 40): for unknown d in b, eliminate [A | b] → [U | c] and set the zero row's right side = 0; for unknown q inside A, eliminate A → U and set the (3, 3) pivot = 0 (then plug it in to finish RREF without starting over!).",
       ],
     },
     {
@@ -909,6 +910,7 @@
     rref_find: ["subspaces-col-null"],
     axb_complete: ["subspaces-axb", "subspaces-col-null"],
     axb_cond: ["subspaces-axb", "subspaces-col-null"],
+    axb_param: ["subspaces-axb", "subspaces-col-null"],
     axb_cases: ["subspaces-axb", "subspaces-col-null"],
     inv2_drill: ["inv-formulas", "inv-gauss-jordan"],
     inv3_drill: ["inv-gauss-jordan", "inv-cofactor", "inv-formulas"],

@@ -249,6 +249,7 @@
         label: sp.label,
         rows: sp.data.length,
         cols: sp.data[0].length,
+        ...(sp.isScalar ? { isScalar: true } : {}),
       }));
     }
     if (opts && opts.includeVerifier) {
@@ -256,6 +257,8 @@
         expected: q.expected !== undefined ? serializeVal(q.expected) : undefined,
         expectedText: q.expectedText || undefined,
         expectedMatrices: q.expectedMatrices ? serializeVal(q.expectedMatrices) : undefined,
+        A_num: q.A_num ? serializeVal(q.A_num) : undefined,
+        b_num: q.b_num ? serializeVal(q.b_num) : undefined,
         explanation: q.explanation || "",
       };
       pub._verify = encodeUtf8Base64(JSON.stringify(payload));
@@ -276,6 +279,8 @@
           ...(parsed.expected !== undefined ? { expected: parsed.expected } : {}),
           ...(parsed.expectedText ? { expectedText: parsed.expectedText } : {}),
           ...(parsed.expectedMatrices !== undefined ? { expectedMatrices: parsed.expectedMatrices } : {}),
+          ...(parsed.A_num !== undefined ? { A_num: parsed.A_num } : {}),
+          ...(parsed.b_num !== undefined ? { b_num: parsed.b_num } : {}),
           ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
         };
       } catch (_) {}
@@ -339,10 +344,16 @@
     const cells = [];
     for (let i = 0; i < m; i++) {
       for (let j = 0; j < n; j++) {
-        const val = M[i][j] instanceof Frac ? M[i][j] : Frac.parse(M[i][j] && M[i][j].__frac ? M[i][j].__frac : M[i][j]);
+        const rawCell = M[i][j];
         const cls = ["mat-cell"];
-        if (val.isZero()) cls.push("zero");
-        cells.push(`<span class="${cls.join(" ")}">${escapeHtml(val.toStr(decimal))}</span>`);
+        if (typeof rawCell === "string" && !(rawCell.trim() && /^-?\d+(\/\d+)?$/.test(rawCell.trim()))) {
+          cls.push("sym-var");
+          cells.push(`<span class="${cls.join(" ")}">${escapeHtml(rawCell)}</span>`);
+        } else {
+          const val = rawCell instanceof Frac ? rawCell : Frac.parse(rawCell && rawCell.__frac ? rawCell.__frac : rawCell);
+          if (val.isZero()) cls.push("zero");
+          cells.push(`<span class="${cls.join(" ")}">${escapeHtml(val.toStr(decimal))}</span>`);
+        }
       }
     }
     const lblHtml = label ? `<span class="mat-label">${formatMathHtml(label)} =</span>` : "";
@@ -441,7 +452,11 @@
       return renderVector(q.expected, q.answerLabel || "x", decimal);
     }
     if (q.answerType === "multi_matrix") {
-      return (q.expectedMatrices || []).map(sp => renderMatrix(sp.data, { label: sp.label, decimal })).join("");
+      return (q.expectedMatrices || []).map(sp =>
+        sp.isScalar
+          ? `<div class="mono-block">${formatMathHtml(sp.label)} = ${escapeHtml(fmt(sp.data[0][0], decimal))}</div>`
+          : renderMatrix(sp.data, { label: sp.label, decimal })
+      ).join("");
     }
     return renderMatrix(q.expected, { label: q.answerLabel || "Answer", decimal });
   }
@@ -472,8 +487,13 @@
       return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
     }
     if (q.answerType === "multi_matrix") {
-      const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ label: sp.label, rows: sp.data.length, cols: sp.data[0].length }));
+      const shapes = q.matrixShapes || (q.expectedMatrices || []).map(sp => ({ label: sp.label, rows: sp.data.length, cols: sp.data[0].length, isScalar: Boolean(sp.isScalar) }));
       const blocks = shapes.map((sp, k) => {
+        if (sp.isScalar && sp.rows === 1 && sp.cols === 1) {
+          const val = (raw && raw[k] && raw[k][0] && raw[k][0][0]) || "";
+          const cls = grade && grade.cellStates ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><input type="text" class="${cls}" style="width:68px;" data-test-mcell="${k}:0:0" value="${escapeHtml(val)}" aria-label="${escapeHtml(plainMathLabel(sp.label))}" ${ro}></div>`;
+        }
         const cells = [];
         for (let i = 0; i < sp.rows; i++) {
           for (let j = 0; j < sp.cols; j++) {
@@ -578,7 +598,9 @@
     if (q.answerType === "multi_matrix") {
       const shapes = q.expectedMatrices || q.matrixShapes || [];
       return shapes.map((sp, k) =>
-        `${sp.label} =\n` + ((raw[k] || []).map(r => `  [ ${r.map(v => v || "—").join("  ")} ]`).join("\n"))
+        sp.isScalar
+          ? `${sp.label} = ${(raw[k] && raw[k][0] && raw[k][0][0]) || "—"}`
+          : `${sp.label} =\n` + ((raw[k] || []).map(r => `  [ ${r.map(v => v || "—").join("  ")} ]`).join("\n"))
       ).join("\n");
     }
     return (raw || []).map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");

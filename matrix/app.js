@@ -203,6 +203,7 @@
 
   // Utility helpers
   function fmt(f) {
+    if (typeof f === "string") return f;
     return f.toStr(state.decimal);
   }
 
@@ -322,12 +323,14 @@
     for (let i = 0; i < m; i++) {
       for (let j = 0; j < n; j++) {
         const val = M[i][j];
+        const isSym = typeof val === "string";
         const cls = ["mat-cell"];
-        if (val.isZero()) cls.push("zero");
+        if (isSym) cls.push("sym-var");
+        else if (val.isZero()) cls.push("zero");
         if (pivotCell && pivotCell[0] === i && pivotCell[1] === j) cls.push("pivot");
         if (highlightRow === i) cls.push("highlight-row");
         if (highlightCol === j) cls.push("highlight-accent");
-        if (pivotCols && pivotCols.includes(j) && !val.isZero()) cls.push("pivot");
+        if (pivotCols && pivotCols.includes(j) && !isSym && !val.isZero()) cls.push("pivot");
         if (freeCols && freeCols.includes(j)) cls.push("free-col");
         if (crossRow !== null && crossCol !== null) {
           if (i === crossRow || j === crossCol) cls.push("crossed");
@@ -1500,6 +1503,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       { id: "colspace_check", label: "Col space C(A)" },
       { id: "axb_complete", label: "Ax = b" },
       { id: "axb_cond", label: "b₁,b₂,b₃" },
+      { id: "axb_param", label: "Find d / q" },
       { id: "axb_cases", label: "Rank cases" },
     ];
 
@@ -1564,6 +1568,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }
       const blocks = d.expectedMatrices.map((sp, k) => {
         const m = sp.data.length, n = sp.data[0].length;
+        if (sp.isScalar && m === 1 && n === 1) {
+          const raw = (state.drillInputs[k] && state.drillInputs[k][0] && state.drillInputs[k][0][0]) || "";
+          const cls = grade ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><input type="text" class="${cls}" style="width:68px;" data-drill-m="${k}:0:0" value="${escapeHtml(raw)}" aria-label="${sp.label}"></div>`;
+        }
         const cells = [];
         for (let i = 0; i < m; i++) {
           for (let j = 0; j < n; j++) {
@@ -1612,7 +1621,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const ok = parsed !== null && parsed.eq(d.expectedScalar);
       if (ok) rightCells = 1;
       const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
-      inputArea = `<div class="mat-wrap"><span class="mat-label">det(A) =</span><input type="text" class="${cls}" style="width:96px;" data-drill="0:0" value="${escapeHtml(raw)}"></div>`;
+      const scalarLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "det(A)";
+      inputArea = `<div class="mat-wrap"><span class="mat-label">${scalarLbl} =</span><input type="text" class="${cls}" style="width:96px;" data-drill="0:0" value="${escapeHtml(raw)}"></div>`;
       allCorrect = state.drillChecked && rightCells === totalCells;
     }
 
@@ -1625,14 +1635,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>Exact condition:</strong> <span class="mono-inline">${formatMathHtml(d.expectedText)}</span> — ${formatMathHtml(d.explanation)}</div>`;
     } else if (state.drillReveal) {
       if (d.expectedMatrices) {
-        revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
+        revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => sp.isScalar ? `<div class="mono-block">${formatMathHtml(sp.label)} = ${escapeHtml(fmt(sp.data[0][0]))}</div>` : renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
           + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else if (d.expected) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.kind === "lu3" ? "U" : "A⁻¹" })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`;
       } else if (d.expectedVec) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderVector(d.expectedVec, "s")}</div>`;
       } else {
-        revealHtml = `<div class="mono-block" style="margin-top:16px;">det(A) = ${fmt(d.expectedScalar)}</div>`;
+        const scalarLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "det(A)";
+        revealHtml = `<div class="mono-block" style="margin-top:16px;">${scalarLbl} = ${fmt(d.expectedScalar)}</div>`
+          + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       }
     }
 
@@ -1660,7 +1672,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
              ${inputArea}
            </div>`
         : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
-             ${renderMatrix(d.A, { label: matLabel })}
+             ${drillGivenHtml || renderMatrix(d.A, { label: matLabel })}
              ${inputArea}
            </div>`));
 
@@ -1795,6 +1807,8 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (q.expected !== undefined) out.expected = serializeExamVal(q.expected);
     if (q.expectedText) out.expectedText = q.expectedText;
     if (q.expectedMatrices) out.expectedMatrices = serializeExamVal(q.expectedMatrices);
+    if (q.A_num) out.A_num = serializeExamVal(q.A_num);
+    if (q.b_num) out.b_num = serializeExamVal(q.b_num);
     if (q.solverPayload) out.solverPayload = serializeExamVal(q.solverPayload);
     return out;
   }
@@ -3046,7 +3060,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       return renderVector(q.expected, q.answerLabel || "x");
     }
     if (q.answerType === "multi_matrix") {
-      return q.expectedMatrices.map(sp => renderMatrix(sp.data, { label: sp.label })).join("");
+      return q.expectedMatrices.map(sp =>
+        sp.isScalar
+          ? `<div class="mono-block">${formatMathHtml(sp.label)} = ${escapeHtml(fmt(sp.data[0][0]))}</div>`
+          : renderMatrix(sp.data, { label: sp.label })
+      ).join("");
     }
     return renderMatrix(q.expected, { label: q.answerLabel || "Answer" });
   }
@@ -3075,6 +3093,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (q.answerType === "multi_matrix") {
       const blocks = q.expectedMatrices.map((sp, k) => {
         const m = sp.data.length, n = sp.data[0].length;
+        if (sp.isScalar && m === 1 && n === 1) {
+          const val = (raw && raw[k] && raw[k][0] && raw[k][0][0]) || "";
+          const cls = showCellState ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><input type="text" class="${cls}" style="width:68px;" data-exam-mcell="${k}:0:0" value="${escapeHtml(val)}" aria-label="${sp.label}" ${ro}></div>`;
+        }
         const cells = [];
         for (let i = 0; i < m; i++) {
           for (let j = 0; j < n; j++) {
@@ -4266,7 +4289,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (!d.A) return;
-        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_cases") {
+        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases") {
           state.subM = d.A.length; state.subN = d.A[0].length;
           state.subA = d.A.map(r => r.map(v => v.toStr()));
           state.mode = "subspaces";
