@@ -1438,7 +1438,7 @@
         { id: "rref_find", label: "Reduced row echelon form R" },
         { id: "axb_complete", label: "Complete solution x = xₚ + xₙ" },
         { id: "axb_cond", label: "Solvability condition on (b₁, b₂, b₃)" },
-        { id: "axb_param", label: "Find unknown d in b or q in A (Boss)" },
+        { id: "axb_param", label: "Find unknown d in b or q in A" },
         { id: "axb_cases", label: "4 Rank Cases (0, 1, or ∞ solutions)" },
       ],
     },
@@ -2125,7 +2125,7 @@
         const expr = fmtLinExpr([[a, "x²"], [b, "y²"], [c, "z²"]]);
         return {
           fam: "yh_disguised_zero_sq",
-          ruleBadge: "ℝ³ · Boss disguise",
+          ruleBadge: "ℝ³ · Disguised subspace",
           prompt: `Is the set of all real vectors (x, y, z) in ℝ³ satisfying ${expr} = 0 a subspace of ℝ³?`,
           expected: "yes",
           hint: "Squares of real numbers are never negative — which real vector(s) can actually satisfy this?",
@@ -2137,7 +2137,7 @@
         const expr = fmtLinExpr([[a, "|x|"], [b, "|y|"], [c, "|z|"]]);
         return {
           fam: "yh_disguised_zero_abs",
-          ruleBadge: "ℝ³ · Boss disguise",
+          ruleBadge: "ℝ³ · Disguised subspace",
           prompt: `Is the set of all vectors (x, y, z) in ℝ³ satisfying ${expr} = 0 a subspace of ℝ³?`,
           expected: "yes",
           hint: "Absolute values are ≥ 0 — can any nonzero vector make a sum of positive absolute values equal 0?",
@@ -2319,7 +2319,7 @@
         ]);
         return {
           fam: "nh_mat_boss",
-          ruleBadge: "Matrix space · Boss trap",
+          ruleBadge: "Matrix space · Closure check",
           prompt: `Is the set of all ${variant.desc} a subspace of all 2×2 matrices?`,
           expected: "no",
           hint: "Check the zero matrix 0, scaling by 2, and adding two simple diagonal matrices.",
@@ -2345,7 +2345,7 @@
       () => {
         return {
           fam: "nh_quadrants_1_3",
-          ruleBadge: "ℝ² · Double-quadrant boss trap",
+          ruleBadge: "ℝ² · Double-quadrant test",
           prompt: "Is the set of all vectors (x, y) in ℝ² where x · y ≥ 0 (1st and 3rd quadrants together) a subspace of ℝ²?",
           expected: "no",
           hint: "Watch out! (0, 0) passes AND scaling by −1 ALSO passes (since (−x)(−y) = xy ≥ 0). Test ADDITION!",
@@ -3284,7 +3284,7 @@
             A_num: A,
             b_num: b,
             given,
-            ruleBadge: "Ax = b Boss · Find d, xₚ & s (3×3)",
+            ruleBadge: "Ax = b · Find d, xₚ & s (3×3)",
             prompt: `Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x${freeCol + 1} = 0) and s (free x${freeCol + 1} = 1).`,
             expectedMatrices: [
               { label: "d", data: [[dVal]], isScalar: true },
@@ -3320,7 +3320,7 @@
       if (diff === "hard") {
         return {
           mode: "d", answerType: "multi_matrix", A_num: A, b_num: b, given,
-          ruleBadge: "Ax = b Boss · Find d, xₚ & s (3×3)",
+          ruleBadge: "Ax = b · Find d, xₚ & s (3×3)",
           prompt: "Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x3 = 0) and s (free x3 = 1).",
           expectedMatrices: [
             { label: "d", data: [[Frac.of(7)]], isScalar: true },
@@ -3383,7 +3383,7 @@
           A_num: Asing,
           b_num: null,
           given,
-          ruleBadge: "Ax = b Boss · Find q & nullspace s (3×3)",
+          ruleBadge: "Ax = b · Find q & nullspace s (3×3)",
           prompt: `Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x${freeCol + 1} = 1).`,
           expectedMatrices: [
             { label: "q", data: [[q0]], isScalar: true },
@@ -3418,7 +3418,7 @@
     if (diff === "hard") {
       return {
         mode: "q", answerType: "multi_matrix", A_num: Asing, b_num: null, given,
-        ruleBadge: "Ax = b Boss · Find q & nullspace s (3×3)",
+        ruleBadge: "Ax = b · Find q & nullspace s (3×3)",
         prompt: "Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x3 = 1).",
         expectedMatrices: [
           { label: "q", data: [[Frac.of(2)]], isScalar: true },
