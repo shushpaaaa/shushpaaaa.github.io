@@ -1555,7 +1555,7 @@ html.theme-transitioning *::after {
   background: currentColor;
 }
 
-/* Vector 2D Drafting Canvas */
+/* Vector 2D & 3D Drafting Canvas */
 .canvas-shell {
   width: 100%;
   height: 320px;
@@ -1566,10 +1566,85 @@ html.theme-transitioning *::after {
   position: relative;
 }
 
+.canvas-shell-sm {
+  height: 224px;
+}
+
+.canvas-shell.is-3d {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.canvas-shell.is-3d.is-dragging {
+  cursor: grabbing;
+}
+
 .canvas-shell canvas {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.canvas-orbit-hint {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.vec-metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vec-metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-page);
+}
+
+.vec-metric-key {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.vec-metric-val {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.vec-input-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.vec-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .vec-input-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .canvas-legend {

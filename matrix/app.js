@@ -79,9 +79,11 @@
     vecV: ["1", "4"],
     vecC1: "1",
     vecC2: "1",
+    vecCam: { yaw: 1.05, pitch: 0.36 },
     triP: [["2", "1"], ["3", "4"], ["0", "5"]],
     boxO: ["0", "0", "0"],
     boxE: [["3", "1", "1"], ["1", "3", "1"], ["1", "1", "3"]],
+    boxCam: { yaw: 0.92, pitch: 0.34 },
 
     // Practice Drills
     drillKind: "inv3",
@@ -1650,7 +1652,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   }
 
   // =========================================================================
-  // MODE 6: VECTORS & GEOMETRY + 2D DRAFTING CANVAS (§1.1, §1.2, §3.3)
+  // MODE 6: VECTORS & GEOMETRY + INTERACTIVE 2D/3D DRAFTING CANVASES (§1.1, §1.2, §3.3)
   // =========================================================================
   function renderVectorsMode() {
     const u = state.vecU.map(v => Frac.parse(v));
@@ -1674,6 +1676,18 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const lhsCS = Math.abs(va.dotUV.toFloat());
     const rhsCS = va.lenU * va.lenV;
     const cosTheta = rhsCS > 1e-12 ? (va.dotUV.toFloat() / rhsCS) : null;
+
+    let paraArea3D = null;
+    if (state.vecDim === 3) {
+      const ux = u[0].toFloat(), uy = u[1].toFloat(), uz = (u[2] || Frac.ZERO).toFloat();
+      const vx = v[0].toFloat(), vy = v[1].toFloat(), vz = (v[2] || Frac.ZERO).toFloat();
+      const cx = uy * vz - uz * vy;
+      const cy = uz * vx - ux * vz;
+      const cz = ux * vy - uy * vx;
+      paraArea3D = Math.hypot(cx, cy, cz);
+    }
+
+    const boxEdges = box.edges;
 
     return `
       <div class="grid-asymmetric" style="align-items:stretch;">
@@ -1717,81 +1731,175 @@ Sum (-) = ${fmt(s.upSum)}</div>
             </div>
           </div>
 
-          <div class="mono-block" style="margin-top:auto;">${[
-            `Cauchy-Schwarz: |u · v| = ${lhsCS.toFixed(3)} ≤ ||u||·||v|| = ${rhsCS.toFixed(3)}`,
-            `cos(θ) = (u · v) / (||u||·||v||) = ${cosTheta !== null ? cosTheta.toFixed(4) : "undefined"}`,
-            `Linear combination w = (${va.comb.map(fmt).join(", ")})`,
-          ].join("\n")}</div>
+          <div class="vec-metric-list" style="margin-top:auto;">
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Cauchy-Schwarz</span>
+              <span class="vec-metric-val">|u · v| = ${escapeHtml(fmt(va.dotUV.abs()))} ≤ ‖u‖·‖v‖ = ${rhsCS.toFixed(3)}</span>
+            </div>
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Cosine of angle</span>
+              <span class="vec-metric-val">cos θ = ${cosTheta !== null ? cosTheta.toFixed(4) : "undefined"}</span>
+            </div>
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Linear combination</span>
+              <span class="vec-metric-val">w = (${va.comb.map(fmt).join(", ")})</span>
+            </div>
+          </div>
+
           <div style="margin-top: 12px;">
             ${renderMethodPills([D.getDocById("vec-combinations"), D.getDocById("vec-dot-angle"), D.getDocById("det-cramer-geo")], "Method guides:")}
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" style="display:flex;flex-direction:column;">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Coordinate drafting view</h2>
-              <p class="card-caption">${state.vecDim === 2 ? `Parallelogram area = |det| = ${fmt(va.paraArea2D)}` : "Projection of x and y components"}</p>
+              <h2 class="card-title">${state.vecDim === 3 ? "Interactive 3D vector space" : "Coordinate drafting view"}</h2>
+              <p class="card-caption">${state.vecDim === 2 ? `Parallelogram area = |det| = ${fmt(va.paraArea2D)}` : `3D parallelogram area ‖u × v‖ = ${paraArea3D.toFixed(3)}`}</p>
             </div>
+            ${state.vecDim === 3 ? `<button type="button" class="btn" data-action="vec-cam-reset">Reset view</button>` : ""}
           </div>
-          <div class="canvas-shell"><canvas id="vec-canvas"></canvas></div>
+          <div class="canvas-shell ${state.vecDim === 3 ? "is-3d" : ""}" data-orbit="vec" style="height:348px;">
+            <canvas id="vec-canvas"></canvas>
+            ${state.vecDim === 3 ? `<span class="canvas-orbit-hint">Drag to orbit 3D</span>` : ""}
+          </div>
           <div class="canvas-legend">
             <span><span class="legend-swatch" style="background:var(--accent);"></span>u</span>
             <span><span class="legend-swatch" style="background:var(--text-primary);"></span>v</span>
-            <span><span class="legend-swatch" style="background:var(--pos);"></span>c₁u + c₂v</span>
+            <span><span class="legend-swatch" style="background:var(--pos);"></span>c<sub>1</sub>u + c<sub>2</sub>v</span>
           </div>
         </section>
       </div>
 
       <div class="grid-2">
-        <section class="card">
+        <section class="card" style="display:flex;flex-direction:column;">
           <div class="card-header">
             <div>
               <h2 class="card-title">2D triangle area (3 vertices)</h2>
               <p class="card-caption">HW3 §5.3(3a) · Shift-to-origin and 3×3 determinant formula</p>
             </div>
-            <span class="status-pill pos">Area = ${escapeHtml(fmt(tri.area))}</span>
+            <span class="status-pill ${tri.collinear ? "neutral" : "pos"}">Area = ${escapeHtml(fmt(tri.area))}</span>
           </div>
           <div class="eq-flow" style="margin-bottom:12px;">
             ${[0, 1, 2].map(i => `
-              <div style="display:flex;align-items:center;gap:4px;">
-                <span class="mat-label">P${i + 1}</span>
-                <input type="text" class="mat-cell-input" style="width:48px;" data-tri="${i}:0" value="${escapeHtml(state.triP[i][0])}">
-                <input type="text" class="mat-cell-input" style="width:48px;" data-tri="${i}:1" value="${escapeHtml(state.triP[i][1])}">
+              <div class="vec-input-row">
+                <span class="mat-label">P<sub>${i + 1}</sub></span>
+                <input type="text" class="mat-cell-input" style="width:48px;" data-tri="${i}:0" value="${escapeHtml(state.triP[i][0])}" aria-label="P${i + 1} x">
+                <input type="text" class="mat-cell-input" style="width:48px;" data-tri="${i}:1" value="${escapeHtml(state.triP[i][1])}" aria-label="P${i + 1} y">
               </div>
             `).join("")}
           </div>
-          <div class="mono-block">Shifted edges from P1: e1 = (${fmt(tri.edge1[0])}, ${fmt(tri.edge1[1])}), e2 = (${fmt(tri.edge2[0])}, ${fmt(tri.edge2[1])})
-det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${tri.collinear ? " (points are collinear)" : ""}</div>
+          <div class="canvas-shell canvas-shell-sm" style="margin-bottom:12px;">
+            <canvas id="tri-canvas"></canvas>
+          </div>
+          <div class="vec-metric-list" style="margin-top:auto;">
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Shifted edges from P<sub>1</sub></span>
+              <span class="vec-metric-val">e<sub>1</sub> = (${fmt(tri.edge1[0])}, ${fmt(tri.edge1[1])}),  e<sub>2</sub> = (${fmt(tri.edge2[0])}, ${fmt(tri.edge2[1])})</span>
+            </div>
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Determinant formula</span>
+              <span class="vec-metric-val">det = ${fmt(tri.det3)} → Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${tri.collinear ? " (collinear)" : ""}</span>
+            </div>
+          </div>
         </section>
 
-        <section class="card">
+        <section class="card" style="display:flex;flex-direction:column;">
           <div class="card-header">
             <div>
               <h2 class="card-title">3D box volume (parallelepiped)</h2>
-              <p class="card-caption">HW3 §5.3(3c) &amp; shifted-origin boxes</p>
+              <p class="card-caption">HW3 §5.3(3c) · Shifted-origin parallelepiped</p>
             </div>
-            <span class="status-pill pos">Volume = ${escapeHtml(fmt(box.volume))}</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="status-pill ${box.coplanar ? "neutral" : "pos"}">Volume = ${escapeHtml(fmt(box.volume))}</span>
+              <button type="button" class="btn" data-action="box-cam-reset">Reset</button>
+            </div>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="vec-input-grid">
+            <div class="vec-input-row">
               <span class="mat-label" style="min-width:52px;">Base O</span>
-              ${[0, 1, 2].map(j => `<input type="text" class="mat-cell-input" style="width:48px;" data-boxo="${j}" value="${escapeHtml(state.boxO[j])}">`).join("")}
+              ${[0, 1, 2].map(j => `<input type="text" class="mat-cell-input" style="width:48px;" data-boxo="${j}" value="${escapeHtml(state.boxO[j])}" aria-label="Base O coord ${j + 1}">`).join("")}
             </div>
             ${[0, 1, 2].map(i => `
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div class="vec-input-row">
                 <span class="mat-label" style="min-width:52px;">End ${i + 1}</span>
-                ${[0, 1, 2].map(j => `<input type="text" class="mat-cell-input" style="width:48px;" data-boxe="${i}:${j}" value="${escapeHtml(state.boxE[i][j])}">`).join("")}
+                ${[0, 1, 2].map(j => `<input type="text" class="mat-cell-input" style="width:48px;" data-boxe="${i}:${j}" value="${escapeHtml(state.boxE[i][j])}" aria-label="End ${i + 1} coord ${j + 1}">`).join("")}
               </div>
             `).join("")}
           </div>
-          <div class="mono-block">det(edges) = ${fmt(box.det)}  →  Volume = |${fmt(box.det)}| = ${fmt(box.volume)}${box.coplanar ? " (coplanar edges)" : ""}</div>
+          <div class="canvas-shell canvas-shell-sm is-3d" data-orbit="box" style="margin-bottom:12px;">
+            <canvas id="box-canvas"></canvas>
+            <span class="canvas-orbit-hint">Drag to orbit 3D box</span>
+          </div>
+          <div class="vec-metric-list" style="margin-top:auto;">
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Edge vectors from O</span>
+              <span class="vec-metric-val">e<sub>1</sub> = (${boxEdges[0].map(fmt).join(", ")}), e<sub>2</sub> = (${boxEdges[1].map(fmt).join(", ")}), e<sub>3</sub> = (${boxEdges[2].map(fmt).join(", ")})</span>
+            </div>
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">3×3 Determinant</span>
+              <span class="vec-metric-val">det([e<sub>1</sub>, e<sub>2</sub>, e<sub>3</sub>]) = ${fmt(box.det)} → Volume = |${fmt(box.det)}| = ${fmt(box.volume)}${box.coplanar ? " (coplanar)" : ""}</span>
+            </div>
+          </div>
         </section>
       </div>
     `;
   }
 
-  // Draw crisp 2D drafting-paper canvas
+  // Shared right-handed 3D projection helper (z-up, gentle architectural perspective)
+  function make3DProjector(w, h, cam, radius, center = [0, 0, 0]) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const safeR = Math.max(1.5, radius);
+    const fov = safeR * 4.8;
+    const baseScale = Math.min(w, h) * 0.42 / safeR;
+    const ox = w / 2, oy = h / 2;
+    return function project(pt) {
+      const x = pt[0] - center[0];
+      const y = pt[1] - center[1];
+      const z = pt[2] - center[2];
+      // Right-handed z-up: +x front-left, +y front-right, +z straight up at default yaw ~ 0.6
+      const x1 = -x * sy + y * cy;
+      const y1 = x * cy + y * sy;
+      const sx = x1;
+      const sy3 = z * cp - y1 * sp;
+      const depth = y1 * cp + z * sp;
+      const persp = fov / Math.max(fov * 0.35, fov - depth);
+      return {
+        x: ox + sx * baseScale * persp,
+        y: oy - sy3 * baseScale * persp,
+        depth,
+        persp,
+      };
+    };
+  }
+
+  function drawArrow2D(ctx, x0, y0, x1, y1, color, label, lineWidth = 2) {
+    if (Math.hypot(x1 - x0, y1 - y0) < 2) return;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    const len = 9;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - len * Math.cos(ang - 0.35), y1 - len * Math.sin(ang - 0.35));
+    ctx.lineTo(x1 - len * Math.cos(ang + 0.35), y1 - len * Math.sin(ang + 0.35));
+    ctx.closePath();
+    ctx.fill();
+
+    if (label) {
+      ctx.font = "500 12px IBM Plex Mono, monospace";
+      ctx.fillText(label, x1 + 7, y1 - 6);
+    }
+  }
+
+  // Draw crisp 2D / real 3D vector canvas
   function drawVectorCanvas() {
     const canvas = document.getElementById("vec-canvas");
     if (!canvas) return;
@@ -1814,31 +1922,219 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
 
     const ux = Frac.parse(state.vecU[0]).toFloat();
     const uy = Frac.parse(state.vecU[1] || "0").toFloat();
+    const uz = state.vecDim === 3 ? Frac.parse(state.vecU[2] || "0").toFloat() : 0;
     const vx = Frac.parse(state.vecV[0]).toFloat();
     const vy = Frac.parse(state.vecV[1] || "0").toFloat();
+    const vz = state.vecDim === 3 ? Frac.parse(state.vecV[2] || "0").toFloat() : 0;
     const c1 = Frac.parse(state.vecC1).toFloat();
     const c2 = Frac.parse(state.vecC2).toFloat();
     const wx = c1 * ux + c2 * vx;
     const wy = c1 * uy + c2 * vy;
+    const wz = c1 * uz + c2 * vz;
 
-    const maxCoord = Math.max(5, Math.abs(ux), Math.abs(uy), Math.abs(vx), Math.abs(vy), Math.abs(wx), Math.abs(wy), Math.abs(ux + vx), Math.abs(uy + vy)) * 1.25;
-    const scale = Math.min(w, h) / (2 * maxCoord);
-    const cx = w / 2, cy = h / 2;
-    const toX = x => cx + x * scale;
-    const toY = y => cy - y * scale;
+    ctx.clearRect(0, 0, w, h);
+
+    if (state.vecDim === 2) {
+      const maxCoord = Math.max(5, Math.abs(ux), Math.abs(uy), Math.abs(vx), Math.abs(vy), Math.abs(wx), Math.abs(wy), Math.abs(ux + vx), Math.abs(uy + vy)) * 1.25;
+      const scale = Math.min(w, h) / (2 * maxCoord);
+      const cx = w / 2, cy = h / 2;
+      const toX = x => cx + x * scale;
+      const toY = y => cy - y * scale;
+
+      const step = maxCoord > 12 ? 2 : 1;
+      ctx.strokeStyle = gridCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = -Math.ceil(maxCoord); x <= Math.ceil(maxCoord); x += step) {
+        const px = Math.round(toX(x)) + 0.5;
+        ctx.moveTo(px, 0); ctx.lineTo(px, h);
+      }
+      for (let y = -Math.ceil(maxCoord); y <= Math.ceil(maxCoord); y += step) {
+        const py = Math.round(toY(y)) + 0.5;
+        ctx.moveTo(0, py); ctx.lineTo(w, py);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = axisCol;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, cy); ctx.lineTo(w, cy);
+      ctx.moveTo(cx, 0); ctx.lineTo(cx, h);
+      ctx.stroke();
+
+      ctx.fillStyle = accentSoft;
+      ctx.beginPath();
+      ctx.moveTo(toX(0), toY(0));
+      ctx.lineTo(toX(ux), toY(uy));
+      ctx.lineTo(toX(ux + vx), toY(uy + vy));
+      ctx.lineTo(toX(vx), toY(vy));
+      ctx.closePath();
+      ctx.fill();
+
+      drawArrow2D(ctx, cx, cy, toX(ux), toY(uy), accentCol, "u");
+      drawArrow2D(ctx, cx, cy, toX(vx), toY(vy), textCol, "v");
+      drawArrow2D(ctx, cx, cy, toX(wx), toY(wy), posCol, "w");
+
+      ctx.fillStyle = mutedCol;
+      ctx.font = "400 11px IBM Plex Mono, monospace";
+      ctx.fillText("x", w - 14, cy - 6);
+      ctx.fillText("y", cx + 6, 14);
+      return;
+    }
+
+    // True 3D Interactive Vector Space (z-up, floor grid, drop-lines, 3D parallelogram span)
+    const pts = [
+      [0, 0, 0],
+      [ux, uy, uz],
+      [vx, vy, vz],
+      [wx, wy, wz],
+      [ux + vx, uy + vy, uz + vz],
+    ];
+    let minX = 0, maxX = 0, minY = 0, maxY = 0, minZ = 0, maxZ = 0;
+    for (const p of pts) {
+      minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+      minZ = Math.min(minZ, p[2]); maxZ = Math.max(maxZ, p[2]);
+    }
+    const center = [(minX + maxX) * 0.42, (minY + maxY) * 0.42, (minZ + maxZ) * 0.42];
+    let maxR = 2.5;
+    for (const p of pts) {
+      maxR = Math.max(maxR, Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2]));
+    }
+    const axisMax = Math.max(3, Math.ceil(Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY), Math.abs(minZ), Math.abs(maxZ)) * 1.15));
+    const proj = make3DProjector(w, h, state.vecCam, maxR * 1.18, center);
+
+    // Subtle xy floor grid (z = 0)
+    const gridN = Math.min(8, Math.max(4, Math.ceil(axisMax)));
+    const gridStep = axisMax > 8 ? Math.ceil(axisMax / 5) : 1;
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let k = -gridN; k <= gridN; k += gridStep) {
+      const a = proj([k, -gridN, 0]), b = proj([k, gridN, 0]);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      const c = proj([-gridN, k, 0]), d = proj([gridN, k, 0]);
+      ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+    }
+    ctx.stroke();
+
+    // 3D Coordinate Axes (x, y, z)
+    const oP = proj([0, 0, 0]);
+    const axes = [
+      { neg: [-axisMax * 0.45, 0, 0], pos: [axisMax, 0, 0], label: "x" },
+      { neg: [0, -axisMax * 0.45, 0], pos: [0, axisMax, 0], label: "y" },
+      { neg: [0, 0, -axisMax * 0.35], pos: [0, 0, axisMax], label: "z" },
+    ];
+    ctx.font = "500 11px IBM Plex Mono, monospace";
+    for (const ax of axes) {
+      const a0 = proj(ax.neg), a1 = proj(ax.pos);
+      ctx.strokeStyle = axisCol;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(a0.x, a0.y);
+      ctx.lineTo(a1.x, a1.y);
+      ctx.stroke();
+      ctx.fillStyle = mutedCol;
+      ctx.fillText(ax.label, a1.x + 6, a1.y + 4);
+    }
+
+    // Translucent 3D Parallelogram span of u and v
+    const p0 = proj([0, 0, 0]);
+    const pU = proj([ux, uy, uz]);
+    const pV = proj([vx, vy, vz]);
+    const pUV = proj([ux + vx, uy + vy, uz + vz]);
+    ctx.fillStyle = accentSoft;
+    ctx.strokeStyle = accentCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(pU.x, pU.y);
+    ctx.lineTo(pUV.x, pUV.y);
+    ctx.lineTo(pV.x, pV.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = 0.25;
+    ctx.stroke();
+    ctx.restore();
+
+    // Depth-sorted 3D vectors with dashed vertical drop-lines to the z=0 floor plane
+    const vecs = [
+      { pt: [ux, uy, uz], color: accentCol, label: "u" },
+      { pt: [vx, vy, vz], color: textCol, label: "v" },
+      { pt: [wx, wy, wz], color: posCol, label: "w" },
+    ].map(item => ({ ...item, tip: proj(item.pt), floor: proj([item.pt[0], item.pt[1], 0]) }));
+    vecs.sort((a, b) => a.tip.depth - b.tip.depth);
+
+    for (const item of vecs) {
+      if (Math.abs(item.pt[2]) > 1e-6) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = axisCol;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(item.tip.x, item.tip.y);
+        ctx.lineTo(item.floor.x, item.floor.y);
+        ctx.lineTo(oP.x, oP.y);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = mutedCol;
+        ctx.beginPath();
+        ctx.arc(item.floor.x, item.floor.y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawArrow2D(ctx, oP.x, oP.y, item.tip.x, item.tip.y, item.color, item.label, 2);
+    }
+  }
+
+  // Draw crisp 2D triangle drafting canvas
+  function drawTriangleCanvas() {
+    const canvas = document.getElementById("tri-canvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(160, Math.floor(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    const w = rect.width, h = rect.height;
+    const cs = getComputedStyle(document.documentElement);
+    const gridCol = cs.getPropertyValue("--canvas-grid").trim();
+    const axisCol = cs.getPropertyValue("--canvas-axis").trim();
+    const accentCol = cs.getPropertyValue("--accent").trim();
+    const accentSoft = cs.getPropertyValue("--accent-soft").trim();
+    const textCol = cs.getPropertyValue("--text-primary").trim();
+    const mutedCol = cs.getPropertyValue("--text-muted").trim();
+
+    const pts = state.triP.map(p => [Frac.parse(p[0]).toFloat(), Frac.parse(p[1]).toFloat()]);
+    let minX = 0, maxX = 0, minY = 0, maxY = 0;
+    for (const [x, y] of pts) {
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    const padX = Math.max(1.5, (maxX - minX) * 0.35);
+    const padY = Math.max(1.5, (maxY - minY) * 0.35);
+    minX -= padX; maxX += padX; minY -= padY; maxY += padY;
+    const spanX = Math.max(4, maxX - minX);
+    const spanY = Math.max(4, maxY - minY);
+    const scale = Math.min((w - 32) / spanX, (h - 24) / spanY);
+    const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+    const toX = x => w / 2 + (x - midX) * scale;
+    const toY = y => h / 2 - (y - midY) * scale;
 
     ctx.clearRect(0, 0, w, h);
 
     // Subtle drafting grid
-    const step = maxCoord > 12 ? 2 : 1;
+    const step = Math.max(spanX, spanY) > 12 ? 2 : 1;
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = -Math.ceil(maxCoord); x <= Math.ceil(maxCoord); x += step) {
+    for (let x = Math.floor(minX - 4); x <= Math.ceil(maxX + 4); x += step) {
       const px = Math.round(toX(x)) + 0.5;
       ctx.moveTo(px, 0); ctx.lineTo(px, h);
     }
-    for (let y = -Math.ceil(maxCoord); y <= Math.ceil(maxCoord); y += step) {
+    for (let y = Math.floor(minY - 4); y <= Math.ceil(maxY + 4); y += step) {
       const py = Math.round(toY(y)) + 0.5;
       ctx.moveTo(0, py); ctx.lineTo(w, py);
     }
@@ -1848,54 +2144,195 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     ctx.strokeStyle = axisCol;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.moveTo(0, cy); ctx.lineTo(w, cy);
-    ctx.moveTo(cx, 0); ctx.lineTo(cx, h);
+    ctx.moveTo(0, toY(0)); ctx.lineTo(w, toY(0));
+    ctx.moveTo(toX(0), 0); ctx.lineTo(toX(0), h);
     ctx.stroke();
 
-    // Parallelogram shaded span (in 2D)
-    if (state.vecDim === 2) {
-      ctx.fillStyle = accentSoft;
+    // Shaded triangle
+    ctx.fillStyle = accentSoft;
+    ctx.beginPath();
+    ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+    ctx.lineTo(toX(pts[1][0]), toY(pts[1][1]));
+    ctx.lineTo(toX(pts[2][0]), toY(pts[2][1]));
+    ctx.closePath();
+    ctx.fill();
+
+    // Third closing edge (P2 -> P3)
+    ctx.strokeStyle = axisCol;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(toX(pts[1][0]), toY(pts[1][1]));
+    ctx.lineTo(toX(pts[2][0]), toY(pts[2][1]));
+    ctx.stroke();
+
+    // Edge arrows e1 = P2 - P1 and e2 = P3 - P1
+    drawArrow2D(ctx, toX(pts[0][0]), toY(pts[0][1]), toX(pts[1][0]), toY(pts[1][1]), accentCol, "", 2);
+    drawArrow2D(ctx, toX(pts[0][0]), toY(pts[0][1]), toX(pts[2][0]), toY(pts[2][1]), textCol, "", 2);
+
+    // Vertex dots & labels
+    const labels = ["P₁", "P₂", "P₃"];
+    ctx.font = "500 12px IBM Plex Mono, monospace";
+    for (let i = 0; i < 3; i++) {
+      const px = toX(pts[i][0]), py = toY(pts[i][1]);
+      ctx.fillStyle = i === 0 ? accentCol : textCol;
       ctx.beginPath();
-      ctx.moveTo(toX(0), toY(0));
-      ctx.lineTo(toX(ux), toY(uy));
-      ctx.lineTo(toX(ux + vx), toY(uy + vy));
-      ctx.lineTo(toX(vx), toY(vy));
-      ctx.closePath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = i === 0 ? accentCol : mutedCol;
+      ctx.fillText(labels[i], px + 7, py - 6);
+    }
+  }
+
+  // Draw real interactive 3D parallelepiped (3D box volume) canvas
+  function drawBox3DCanvas() {
+    const canvas = document.getElementById("box-canvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(160, Math.floor(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    const w = rect.width, h = rect.height;
+    const cs = getComputedStyle(document.documentElement);
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const gridCol = cs.getPropertyValue("--canvas-grid").trim();
+    const axisCol = cs.getPropertyValue("--canvas-axis").trim();
+    const accentCol = cs.getPropertyValue("--accent").trim();
+    const textCol = cs.getPropertyValue("--text-primary").trim();
+    const posCol = cs.getPropertyValue("--pos").trim();
+    const mutedCol = cs.getPropertyValue("--text-muted").trim();
+
+    const O = state.boxO.map(v => Frac.parse(v).toFloat());
+    const ends = state.boxE.map(row => row.map(v => Frac.parse(v).toFloat()));
+    const e1 = [ends[0][0] - O[0], ends[0][1] - O[1], ends[0][2] - O[2]];
+    const e2 = [ends[1][0] - O[0], ends[1][1] - O[1], ends[1][2] - O[2]];
+    const e3 = [ends[2][0] - O[0], ends[2][1] - O[1], ends[2][2] - O[2]];
+
+    const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    // 8 vertices of the parallelepiped
+    const v000 = O;
+    const v100 = add3(O, e1);
+    const v010 = add3(O, e2);
+    const v001 = add3(O, e3);
+    const v110 = add3(v100, e2);
+    const v101 = add3(v100, e3);
+    const v011 = add3(v010, e3);
+    const v111 = add3(v110, e3);
+    const verts = [v000, v100, v010, v001, v110, v101, v011, v111];
+
+    // Center the camera on the box midpoint for balanced framing
+    const center = [
+      O[0] + (e1[0] + e2[0] + e3[0]) * 0.5,
+      O[1] + (e1[1] + e2[1] + e3[1]) * 0.5,
+      O[2] + (e1[2] + e2[2] + e3[2]) * 0.5,
+    ];
+    let radius = 2;
+    for (const v of verts) {
+      radius = Math.max(radius, Math.hypot(v[0] - center[0], v[1] - center[1], v[2] - center[2]));
     }
 
-    function arrow(x, y, color, label) {
-      if (Math.hypot(x, y) < 1e-9) return;
-      const ex = toX(x), ey = toY(y);
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = 2;
+    const proj = make3DProjector(w, h, state.boxCam, radius * 1.05, center);
+    const pVerts = verts.map(proj);
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle floor grid at base z = O[2]
+    const gSpan = Math.max(3, Math.ceil(radius * 1.1));
+    const gStep = gSpan > 6 ? Math.ceil(gSpan / 4) : 1;
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let k = -gSpan; k <= gSpan; k += gStep) {
+      const a = proj([center[0] + k, center[1] - gSpan, O[2]]);
+      const b = proj([center[0] + k, center[1] + gSpan, O[2]]);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      const c = proj([center[0] - gSpan, center[1] + k, O[2]]);
+      const d = proj([center[0] + gSpan, center[1] + k, O[2]]);
+      ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+    }
+    ctx.stroke();
+
+    // Subtle reference axes originating at Base O
+    const axLen = Math.max(2, radius * 0.9);
+    const pO = pVerts[0];
+    const refAxes = [
+      { pt: [O[0] + axLen, O[1], O[2]], lbl: "x" },
+      { pt: [O[0], O[1] + axLen, O[2]], lbl: "y" },
+      { pt: [O[0], O[1], O[2] + axLen], lbl: "z" },
+    ];
+    ctx.save();
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = axisCol;
+    ctx.lineWidth = 1;
+    ctx.font = "400 10px IBM Plex Mono, monospace";
+    for (const ax of refAxes) {
+      const pEnd = proj(ax.pt);
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(ex, ey);
+      ctx.moveTo(pO.x, pO.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
       ctx.stroke();
+      ctx.fillStyle = mutedCol;
+      ctx.fillText(ax.lbl, pEnd.x + 4, pEnd.y + 3);
+    }
+    ctx.restore();
 
-      const ang = Math.atan2(ey - cy, ex - cx);
-      const len = 9;
+    // 6 faces of the parallelepiped — painter's-algorithm depth sorted with subtle architectural shading
+    const faces = [
+      { idx: [0, 1, 4, 2], shade: 0.08 }, // e1-e2 base
+      { idx: [3, 5, 7, 6], shade: 0.16 }, // e1-e2 top
+      { idx: [0, 1, 5, 3], shade: 0.12 }, // e1-e3 side
+      { idx: [2, 4, 7, 6], shade: 0.14 }, // opposite e1-e3
+      { idx: [0, 2, 6, 3], shade: 0.10 }, // e2-e3 side
+      { idx: [1, 4, 7, 5], shade: 0.18 }, // opposite e2-e3
+    ].map(f => ({
+      ...f,
+      depth: f.idx.reduce((s, k) => s + pVerts[k].depth, 0) / 4,
+    }));
+    faces.sort((a, b) => a.depth - b.depth);
+
+    const fillRgb = isDark ? "96, 165, 250" : "29, 78, 216";
+    const edgeRgb = isDark ? "237, 237, 237" : "23, 23, 23";
+    for (const f of faces) {
       ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - len * Math.cos(ang - 0.35), ey - len * Math.sin(ang - 0.35));
-      ctx.lineTo(ex - len * Math.cos(ang + 0.35), ey - len * Math.sin(ang + 0.35));
+      f.idx.forEach((vi, k) => {
+        if (k === 0) ctx.moveTo(pVerts[vi].x, pVerts[vi].y);
+        else ctx.lineTo(pVerts[vi].x, pVerts[vi].y);
+      });
       ctx.closePath();
+      ctx.fillStyle = `rgba(${fillRgb}, ${f.shade})`;
       ctx.fill();
-
-      ctx.font = "500 12px IBM Plex Mono, monospace";
-      ctx.fillText(label, ex + 7, ey - 6);
+      ctx.strokeStyle = `rgba(${edgeRgb}, ${isDark ? 0.24 : 0.20})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
-    arrow(ux, uy, accentCol, "u");
-    arrow(vx, vy, textCol, "v");
-    arrow(wx, wy, posCol, "w");
+    // Primary 3 edge vectors e1, e2, e3 from Base O (depth sorted)
+    const primaryEdges = [
+      { to: pVerts[1], color: accentCol, label: "e₁" },
+      { to: pVerts[2], color: textCol, label: "e₂" },
+      { to: pVerts[3], color: posCol, label: "e₃" },
+    ];
+    primaryEdges.sort((a, b) => a.to.depth - b.to.depth);
+    for (const pe of primaryEdges) {
+      drawArrow2D(ctx, pO.x, pO.y, pe.to.x, pe.to.y, pe.color, pe.label, 2);
+    }
 
+    // Origin dot O
+    ctx.fillStyle = textCol;
+    ctx.beginPath();
+    ctx.arc(pO.x, pO.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = mutedCol;
-    ctx.font = "400 11px IBM Plex Mono, monospace";
-    ctx.fillText("x", w - 14, cy - 6);
-    ctx.fillText("y", cx + 6, 14);
+    ctx.font = "500 11px IBM Plex Mono, monospace";
+    ctx.fillText("O", pO.x - 13, pO.y + 12);
+  }
+
+  function drawAllVectorCanvases() {
+    drawVectorCanvas();
+    drawTriangleCanvas();
+    drawBox3DCanvas();
   }
 
   // =========================================================================
@@ -4444,7 +4881,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     else if (state.mode === "operations") ws.innerHTML = pausedPrefix + renderOperationsMode();
     else if (state.mode === "vectors") {
       ws.innerHTML = pausedPrefix + renderVectorsMode();
-      drawVectorCanvas();
+      drawAllVectorCanvases();
     } else if (state.mode === "drills") ws.innerHTML = pausedPrefix + renderDrillsMode();
     else if (state.mode === "docs") ws.innerHTML = pausedPrefix + renderDocsMode();
 
@@ -4466,7 +4903,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     state.theme = nextTheme;
     document.documentElement.setAttribute("data-theme", state.theme);
     try { localStorage.setItem("matrixlab-theme", state.theme); } catch (_) {}
-    if (state.mode === "vectors") drawVectorCanvas();
+    if (state.mode === "vectors") drawAllVectorCanvases();
   }
 
   function toggleThemeSeamless() {
@@ -5020,10 +5457,22 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.subA = [["1", "3", "10"], ["2", "6", "20"], ["3", "9", "30"]];
         render();
       } else if (t.dataset.vecDim) {
-        state.vecDim = Number(t.dataset.vecDim);
+        const nextDim = Number(t.dataset.vecDim);
+        const was2D = state.vecDim === 2;
+        state.vecDim = nextDim;
         state.vecU = resizeVec(state.vecU, state.vecDim);
         state.vecV = resizeVec(state.vecV, state.vecDim);
+        if (was2D && nextDim === 3 && state.vecU[2] === "0" && state.vecV[2] === "0") {
+          state.vecU[2] = "2";
+          state.vecV[2] = "3";
+        }
         render();
+      } else if (t.dataset.action === "vec-cam-reset") {
+        state.vecCam = { yaw: 1.05, pitch: 0.36 };
+        drawVectorCanvas();
+      } else if (t.dataset.action === "box-cam-reset") {
+        state.boxCam = { yaw: 0.92, pitch: 0.34 };
+        drawBox3DCanvas();
       } else if (t.dataset.drillChoice) {
         state.drillInputs = [[t.dataset.drillChoice]];
         state.drillChecked = false;
@@ -5520,8 +5969,40 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       }
     });
 
+    // 60fps pointer-drag 3D orbit for interactive 3D vector space & 3D parallelepiped canvases
+    let activeOrbit = null;
+    ws.addEventListener("pointerdown", e => {
+      const shell = e.target.closest("[data-orbit]");
+      if (!shell) return;
+      const kind = shell.dataset.orbit;
+      if (kind === "vec" && state.vecDim !== 3) return;
+      e.preventDefault();
+      shell.classList.add("is-dragging");
+      if (shell.setPointerCapture) shell.setPointerCapture(e.pointerId);
+      activeOrbit = { kind, shell, x: e.clientX, y: e.clientY };
+    });
+    ws.addEventListener("pointermove", e => {
+      if (!activeOrbit) return;
+      const dx = e.clientX - activeOrbit.x;
+      const dy = e.clientY - activeOrbit.y;
+      activeOrbit.x = e.clientX;
+      activeOrbit.y = e.clientY;
+      const cam = activeOrbit.kind === "vec" ? state.vecCam : state.boxCam;
+      cam.yaw -= dx * 0.009;
+      cam.pitch = Math.max(-1.35, Math.min(1.35, cam.pitch + dy * 0.009));
+      if (activeOrbit.kind === "vec") drawVectorCanvas();
+      else drawBox3DCanvas();
+    });
+    const endOrbit = () => {
+      if (!activeOrbit) return;
+      activeOrbit.shell.classList.remove("is-dragging");
+      activeOrbit = null;
+    };
+    ws.addEventListener("pointerup", endOrbit);
+    ws.addEventListener("pointercancel", endOrbit);
+
     window.addEventListener("resize", () => {
-      if (state.mode === "vectors") requestAnimationFrame(drawVectorCanvas);
+      if (state.mode === "vectors") requestAnimationFrame(drawAllVectorCanvases);
     });
   }
 
