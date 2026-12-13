@@ -280,8 +280,10 @@
   function resumePausedExam() {
     if (!state.exam.paused) return;
     state.exam.paused = false;
+    document.body.classList.remove("has-paused-exam");
     state.exam.startTime = Date.now() - state.exam.elapsedSec * 1000;
     saveActiveExamState();
+    render();
     openExamOverlay("active");
     startExamTimer();
   }
@@ -1895,9 +1897,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://olzhas.app";
     const path = window.location.pathname || "/matrix/";
 
-    // Prefer ultra-short Supabase link (#r=k7m3x9p2) when connected
+    // Prefer ultra-short Supabase link (#r=k7m3x9p2) when connected (4s timeout so UI never hangs)
     const sb = getShareSupabaseConfig();
     if (sb) {
+      let timer = null;
       try {
         const slug = randomShareSlug();
         const headers = {
@@ -1906,15 +1909,21 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           "Prefer": "return=minimal",
         };
         if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        if (ctrl) timer = setTimeout(() => ctrl.abort(), 4000);
         const res = await fetch(`${sb.url}/rest/v1/matrix_shared_results`, {
           method: "POST",
           headers,
           body: JSON.stringify({ slug, payload }),
+          ...(ctrl ? { signal: ctrl.signal } : {}),
         });
         if (res.ok) {
           return `${origin}${path}#r=${slug}`;
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
 
     // Fallback to self-contained compressed URL if offline or short-link table not yet created
@@ -3772,6 +3781,16 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     if (clearBtn) clearBtn.hidden = !state.docQuery;
   }
 
+  function renderPausedExamBanner() {
+    if (!state.exam.paused) return "";
+    return `
+      <div class="resume-exam-banner" role="region" aria-label="Paused exam">
+        <span class="resume-exam-copy">Exam paused on Question ${state.exam.current + 1} of ${state.exam.questions.length} — your typed answers are preserved</span>
+        <button type="button" class="btn btn-primary" data-doc-resume-exam="1">Return to exam</button>
+      </div>
+    `;
+  }
+
   function renderDocsMode() {
     const matches = D.searchDocs(state.docQuery, state.docCategory);
     if (matches.length && !matches.some(d => d.id === state.docActiveId)) {
@@ -3779,19 +3798,14 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     const activeDoc = matches.length ? (D.getDocById(state.docActiveId) || matches[0]) : null;
 
-    const resumeBanner = state.exam.paused ? `
-      <div class="resume-exam-banner">
-        <span style="font-size:13px;color:var(--text-primary);font-weight:500;">Exam paused on Question ${state.exam.current + 1} of ${state.exam.questions.length} — your typed answers are preserved</span>
-        <button type="button" class="btn btn-primary" data-doc-resume-exam="1">Resume exam</button>
-      </div>
-    ` : (state.docReturnMode ? `
+    const backBar = !state.exam.paused && state.docReturnMode ? `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
         <button type="button" class="btn" data-doc-back="1">← Back to ${escapeHtml((MODE_META[state.docReturnMode] || {}).title || "workspace")}</button>
       </div>
-    ` : "");
+    ` : "";
 
     return `
-      ${resumeBanner}
+      ${backBar}
       <section class="card" style="display:flex;flex-direction:column;gap:14px;">
         <div class="docs-search-bar">
           <svg class="docs-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -3875,17 +3889,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       btn.classList.toggle("active", btn.dataset.mode === state.mode);
     });
 
+    document.body.classList.toggle("has-paused-exam", Boolean(state.exam.paused));
+    const pausedPrefix = renderPausedExamBanner();
     const ws = document.getElementById("workspace");
-    if (state.mode === "inverse") ws.innerHTML = renderInverseMode();
-    else if (state.mode === "elimination") ws.innerHTML = renderEliminationMode();
-    else if (state.mode === "determinant") ws.innerHTML = renderDeterminantMode();
-    else if (state.mode === "subspaces") ws.innerHTML = renderSubspacesMode();
-    else if (state.mode === "operations") ws.innerHTML = renderOperationsMode();
+    if (state.mode === "inverse") ws.innerHTML = pausedPrefix + renderInverseMode();
+    else if (state.mode === "elimination") ws.innerHTML = pausedPrefix + renderEliminationMode();
+    else if (state.mode === "determinant") ws.innerHTML = pausedPrefix + renderDeterminantMode();
+    else if (state.mode === "subspaces") ws.innerHTML = pausedPrefix + renderSubspacesMode();
+    else if (state.mode === "operations") ws.innerHTML = pausedPrefix + renderOperationsMode();
     else if (state.mode === "vectors") {
-      ws.innerHTML = renderVectorsMode();
+      ws.innerHTML = pausedPrefix + renderVectorsMode();
       drawVectorCanvas();
-    } else if (state.mode === "drills") ws.innerHTML = renderDrillsMode();
-    else if (state.mode === "docs") ws.innerHTML = renderDocsMode();
+    } else if (state.mode === "drills") ws.innerHTML = pausedPrefix + renderDrillsMode();
+    else if (state.mode === "docs") ws.innerHTML = pausedPrefix + renderDocsMode();
 
     if (animate) {
       ws.classList.remove("panel-enter");
@@ -4846,12 +4862,31 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     return false;
   }
 
+  function scheduleSupabaseKeepAlive() {
+    if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
+    const sb = getShareSupabaseConfig();
+    if (!sb) return;
+    const KEY = "matrixlab-sb-keepalive-v1";
+    const now = Date.now();
+    try {
+      const last = Number(localStorage.getItem(KEY) || 0);
+      if (last && now - last < 12 * 3600 * 1000) return;
+      localStorage.setItem(KEY, String(now));
+    } catch (_) {}
+    setTimeout(() => {
+      const headers = { apikey: sb.key };
+      if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+      fetch(`${sb.url}/rest/v1/matrix_shared_results?select=slug&limit=1`, { headers }).catch(() => {});
+    }, 1500);
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     const openedShare = syncFromHash();
     if (!openedShare && !state.exam.open) restoreActiveExamState();
     renderSavedMatrices();
     attachEvents();
     render();
+    scheduleSupabaseKeepAlive();
     window.addEventListener("hashchange", () => { syncFromHash(); render(); });
   });
 })();
