@@ -626,7 +626,8 @@
       shortLabel: "Solvability & Ax = b",
       summary: "Solve any rectangular or singular system Ax = b via [A | b] → [R | d], find symbolic solvability conditions on (b₁, b₂, b₃), and classify all 4 Rank Cases (0, 1, or ∞ solutions).",
       tags: ["ax=b", "solvable", "no solution", "infinite solutions", "unique solution", "particular", "xp", "xn", "complete solution", "consistent", "rank cases", "full row rank", "full column rank", "b1 b2 b3", "condition", "rref", "stop at u", "2.1", "4.2", "4.3"],
-      tryMode: "subspaces",
+      tryMode: "rref",
+      tryTab: "solution",
       drillKind: "axb_complete",
       intuition: "$Ax = b$ has a solution if and only if $b \\in C(A)$. Every solution is $x = x_p + x_n$: one particular starting point $x_p$ that hits $b$ ($Ax_p = b$), plus all nullspace directions $x_n = c_1 s_1 + c_2 s_2 + \\dots$ that add $0$ ($Ax_n = 0$). Geometrically, $x_p$ shifts the nullspace away from the origin (so the solution set is NOT a subspace when $b \\neq 0$).",
       steps: [

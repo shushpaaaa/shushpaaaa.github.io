@@ -30,6 +30,19 @@
     // Elimination sub-state
     elimStep: 0,
 
+    // RREF Studio sub-state (rectangular m x n + optional augmented b)
+    rrefM: 3,
+    rrefN: 4,
+    rrefA: [
+      ["1", "2", "2", "2"],
+      ["2", "4", "6", "8"],
+      ["3", "6", "8", "10"],
+    ],
+    rrefB: ["1", "5", "6"],
+    rrefAug: true,
+    rrefStep: 0,
+    rrefTab: "solution",
+
     // Determinant sub-state
     detTab: "cofactor",
     detExpMode: "row",
@@ -120,11 +133,15 @@
     docCategory: "all",
     docActiveId: "det-3x3-cofactor",
     docReturnMode: null,
+
+    // Active custom dimension dropdown menu (e.g. "rref:m", "sub:n", "op:k")
+    openDimMenu: null,
   };
 
   const MODE_META = {
     inverse: { title: "Inverse finder", subtitle: "Compare Gauss-Jordan, LU, substitution and cofactor routes" },
     elimination: { title: "Elimination and LU", subtitle: "Step through PA = LU, elementary matrices and symmetric LDLᵀ" },
+    rref: { title: "RREF", subtitle: "Step-by-step Gauss-Jordan reduction A → U → R and augmented [A | b] → [R | d]" },
     determinant: { title: "Determinants and Cramer", subtitle: "Pivot formula, optimal cofactor expansion, Sarrus and Cramer's rule" },
     subspaces: { title: "Column and nullspace", subtitle: "Rectangular reduction A to U to R, rank, pivot columns and special solutions" },
     operations: { title: "Matrix algebra", subtitle: "Products, non-commutativity, transposes and interactive four-views inspector" },
@@ -296,7 +313,7 @@
     out = out.replace(/\^\{([^{}]+)\}/g, "<sup>$1</sup>");
     out = out.replace(/\^\(([^()]+)\)/g, "<sup>$1</sup>");
     out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
-    out = out.replace(/(?<![A-Za-z0-9_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnrsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
+    out = out.replace(/(?<![A-Za-z_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnprsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
     return out;
   }
 
@@ -310,6 +327,7 @@
     const {
       label = "",
       pivotCell = null,
+      pivotCells = null,
       highlightRow = null,
       highlightCol = null,
       pivotCols = null,
@@ -330,6 +348,7 @@
         if (isSym) cls.push("sym-var");
         else if (val.isZero()) cls.push("zero");
         if (pivotCell && pivotCell[0] === i && pivotCell[1] === j) cls.push("pivot");
+        if (pivotCells && pivotCells.some(p => p[0] === i && p[1] === j)) cls.push("pivot");
         if (highlightRow === i) cls.push("highlight-row");
         if (highlightCol === j) cls.push("highlight-accent");
         if (pivotCols && pivotCols.includes(j) && !isSym && !val.isZero()) cls.push("pivot");
@@ -354,8 +373,10 @@
     return renderMatrix(v.map(x => [x]), { label });
   }
 
-  function renderAugmented(L, R, pivotCell = null, targetRow = null) {
-    const m = L.length, n1 = L[0].length, n2 = R[0].length;
+  function renderAugmented(L, R, pivotCell = null, targetRow = null, opts = {}) {
+    const m = L.length;
+    const { pivotCols = null, pivotCells = null, freeCols = null, badRow = -1, badRows = null, label = "" } = opts;
+    const badSet = new Set(Array.isArray(badRows) ? badRows : (badRow >= 0 ? [badRow] : []));
     const renderSide = (M, isLeft) => {
       const cells = [];
       for (let i = 0; i < m; i++) {
@@ -363,14 +384,43 @@
           const val = M[i][j];
           const cls = ["mat-cell"];
           if (val.isZero()) cls.push("zero");
-          if (isLeft && pivotCell && pivotCell[0] === i && pivotCell[1] === j) cls.push("pivot");
+          if (badSet.has(i)) cls.push("row-inconsistent");
+          else if (isLeft && pivotCell && pivotCell[0] === i && pivotCell[1] === j) cls.push("pivot");
+          else if (isLeft && pivotCells && pivotCells.some(p => p[0] === i && p[1] === j)) cls.push("pivot");
+          else if (isLeft && pivotCols && pivotCols.includes(j) && !val.isZero()) cls.push("pivot");
+          else if (isLeft && freeCols && freeCols.includes(j)) cls.push("free-col");
           else if (targetRow === i) cls.push("highlight-row");
           cells.push(`<span class="${cls.join(" ")}">${escapeHtml(fmt(val))}</span>`);
         }
       }
       return `<div class="mat-aug-grid" style="grid-template-columns: repeat(${M[0].length}, auto);">${cells.join("")}</div>`;
     };
-    return `<div class="mat-augmented">${renderSide(L, true)}<div class="mat-aug-divider"></div>${renderSide(R, false)}</div>`;
+    const body = `<div class="mat-augmented">${renderSide(L, true)}<div class="mat-aug-divider"></div>${renderSide(R, false)}</div>`;
+    if (!label) return body;
+    return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(label)} =</span>${body}</div>`;
+  }
+
+  function renderDimPicker(id, value, options, ariaLabel) {
+    const isOpen = state.openDimMenu === id;
+    const cur = options.find(o => o.value === value) || options[0];
+    return `
+      <div class="dim-picker ${isOpen ? "open" : ""}" data-dim-picker="${id}">
+        <button type="button" class="dim-picker-btn" data-dim-toggle="${id}" aria-haspopup="listbox" aria-expanded="${isOpen}" aria-label="${escapeHtml(ariaLabel)}">
+          <span>${escapeHtml(cur.label)}</span>
+          <svg class="dim-picker-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        ${isOpen ? `
+          <div class="dim-picker-menu" role="listbox" aria-label="${escapeHtml(ariaLabel)}">
+            ${options.map(opt => `
+              <button type="button" class="dim-picker-opt ${opt.value === value ? "active" : ""}" role="option" aria-selected="${opt.value === value}" data-dim-pick="${id}:${opt.value}">
+                <span>${escapeHtml(opt.label)}</span>
+                ${opt.value === value ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>` : ""}
+              </button>
+            `).join("")}
+          </div>
+        ` : ""}
+      </div>
+    `;
   }
 
   // Render editable matrix grid
@@ -762,6 +812,454 @@
   }
 
   // =========================================================================
+  // MODE 2B: RREF STUDIO — STEP-BY-STEP A → U → R & [A | b] → [R | d] (§4.2–4.3)
+  // =========================================================================
+  function renderRrefMode() {
+    const A = parseGrid(state.rrefA);
+    const b = state.rrefAug ? state.rrefB.map(v => Frac.parse(v)) : null;
+    const res = E.rrefWithSteps(A, b);
+    const lastIdx = res.steps.length - 1;
+    state.rrefStep = Math.max(0, Math.min(state.rrefStep, lastIdx));
+    const cur = res.steps[state.rrefStep];
+    const isFinal = state.rrefStep === lastIdx;
+    const isStart = state.rrefStep === 0;
+    const uEqualsR = res.echelonStepIndex === lastIdx;
+    const isU = state.rrefStep === res.echelonStepIndex && res.echelonStepIndex > 0;
+
+    const rowOpts = [1, 2, 3, 4, 5].map(k => ({ value: k, label: `${k} ${k === 1 ? "row" : "rows"}` }));
+    const colOpts = [1, 2, 3, 4, 5, 6].map(k => ({ value: k, label: `${k} ${k === 1 ? "col" : "cols"}` }));
+
+    const phaseLabels = {
+      start: lastIdx === 0 ? "Already in RREF" : "Start",
+      forward: "Forward A → U",
+      scale: "Scale pivot",
+      backward: "Back-sub U → R",
+    };
+
+    const rankCaseMeta = [
+      { id: 1, name: "Case 1 · Unique", cond: "r = m = n", zeroRows: "0", freeCols: "0", sols: "Always 1 (unique)" },
+      { id: 2, name: "Case 2 · 0 or 1", cond: "r = n < m", zeroRows: "> 0", freeCols: "0", sols: "0 or 1 (full col rank)" },
+      { id: 3, name: "Case 3 · Always ∞", cond: "r = m < n", zeroRows: "0", freeCols: "> 0", sols: "Always ∞ (full row rank)" },
+      { id: 4, name: "Case 4 · 0 or ∞", cond: "r < m, r < n", zeroRows: "> 0", freeCols: "> 0", sols: "0 or ∞ (rank deficient)" },
+    ];
+    const activeCase = rankCaseMeta[res.rankCase - 1];
+
+    let statusVal = activeCase.name;
+    let statusNote = `${activeCase.cond} · ${activeCase.sols}`;
+    let statusCls = "";
+    if (res.augmented) {
+      if (!res.consistent) {
+        statusVal = "Inconsistent";
+        statusNote = res.inconsistentRows.length === 1
+          ? `Row ${res.inconsistentRow + 1} gives 0 = ${fmt(res.dVec[res.inconsistentRow])} ≠ 0`
+          : `${res.inconsistentRows.length} contradicting rows (${res.inconsistentRows.map(r => `R${r + 1}`).join(", ")})`;
+        statusCls = "neg";
+      } else if (res.nullity === 0) {
+        statusVal = "Unique solution";
+        statusNote = "Consistent · 0 free variables";
+        statusCls = "pos";
+      } else {
+        statusVal = "∞ solutions";
+        statusNote = `Consistent · ${res.nullity} free variable${res.nullity === 1 ? "" : "s"}`;
+        statusCls = "pos";
+      }
+    }
+
+    const stepLabel = res.augmented
+      ? (isFinal ? (lastIdx === 0 ? "[A | b] = [R | d]" : "[R | d]") : (isU ? "[U | c]" : (isStart ? "[A | b]" : "Step")))
+      : (isFinal ? (lastIdx === 0 ? "A = R" : "R") : (isU ? "U" : (isStart ? "A" : "Step")));
+
+    const exactPivotCells = res.pivotCols.map((c, idx) => [res.pivotRows[idx], c]);
+
+    const stepMatHtml = res.augmented
+      ? renderAugmented(
+          cur.matrix,
+          cur.rhs,
+          isFinal ? null : cur.pivot,
+          isFinal ? null : cur.targetRow,
+          {
+            label: stepLabel,
+            pivotCells: isFinal ? exactPivotCells : null,
+            freeCols: isFinal ? res.freeCols : null,
+            badRows: isFinal && !res.consistent ? res.inconsistentRows : null,
+          }
+        )
+      : renderMatrix(cur.matrix, {
+          label: stepLabel,
+          pivotCell: isFinal ? null : cur.pivot,
+          highlightRow: isFinal ? null : cur.targetRow,
+          pivotCells: isFinal ? exactPivotCells : null,
+          freeCols: isFinal ? res.freeCols : null,
+        });
+
+    const timelineTag = (idx) => {
+      if (lastIdx === 0) return { text: "A = R", landmark: true };
+      if (idx === res.echelonStepIndex && idx === lastIdx) return { text: "U = R", landmark: true };
+      if (idx === res.echelonStepIndex && idx > 0) return { text: "U", landmark: true };
+      if (idx === lastIdx && idx > 0) return { text: "R", landmark: true };
+      return { text: "", landmark: false };
+    };
+
+    // Tabbed Analysis Card (matches Inverse, Determinants & Matrix Algebra tabs)
+    const rrefTabs = [
+      { id: "solution", label: res.augmented ? "Solution & equations" : "Nullspace & conditions" },
+      { id: "chain", label: "Reduction chain" },
+      { id: "bases", label: "Subspaces & bases" },
+      { id: "cases", label: "Rank cases & E" },
+    ];
+    if (!rrefTabs.some(t => t.id === state.rrefTab)) state.rrefTab = "solution";
+
+    let tabHtml = "";
+    if (state.rrefTab === "solution") {
+      // 1. Complete solution or contradiction / homogeneous solution
+      let mainSolHtml = "";
+      if (res.augmented) {
+        if (!res.consistent) {
+          const badLines = res.inconsistentRows.map(rIdx =>
+            `Row ${rIdx + 1}: <span class="mono-inline">0 = ${escapeHtml(fmt(res.dVec[rIdx]))}</span>`
+          ).join(" · ");
+          mainSolHtml = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <div class="card-title">Complete solution to Ax = b</div>
+                <div class="card-caption">Read directly from the reduced augmented matrix [R | d]</div>
+              </div>
+              <span class="status-pill neg"><span class="dot"></span>No solution (b ∉ C(A))</span>
+            </div>
+            <div class="info-banner" style="margin-bottom:16px;">
+              <strong>Contradiction detected:</strong> ${badLines}. An all-zero row in R cannot equal a nonzero entry in d, so Ax = b has 0 solutions.
+            </div>
+          `;
+        } else {
+          const nullTerms = res.specialSolutions.map((s, idx) =>
+            `<span class="op-symbol">+ c<sub>${idx + 1}</sub></span>${renderVector(s, `s_${idx + 1}`)}`
+          ).join("");
+          mainSolHtml = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <div class="card-title">Complete solution: x = x<sub>p</sub>${res.specialSolutions.length ? " + x<sub>n</sub>" : ""}</div>
+                <div class="card-caption">${res.specialSolutions.length ? "Particular solution x<sub>p</sub> (free variables = 0) plus all nullspace directions" : "Unique exact solution (0 free variables)"}</div>
+              </div>
+              <span class="status-pill pos"><span class="dot"></span>${res.verifiedParticular && res.verifiedNull ? "A·xₚ = b verified" : "Consistent"}</span>
+            </div>
+            <div class="eq-flow" style="margin-bottom:16px;">
+              ${renderVector(res.xParticular, "x_p")}
+              ${nullTerms}
+            </div>
+          `;
+        }
+      } else {
+        const homTerms = res.specialSolutions.length
+          ? res.specialSolutions.map((s, idx) =>
+              `${idx > 0 ? `<span class="op-symbol">+</span>` : ""}<span class="op-symbol">c<sub>${idx + 1}</sub></span>${renderVector(s, `s_${idx + 1}`)}`
+            ).join("")
+          : `<span class="status-pill neutral">Only trivial solution x = 0 (no free variables)</span>`;
+        mainSolHtml = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <div class="card-title">Homogeneous solution to Ax = 0</div>
+              <div class="card-caption">Switch to [A | b] above to solve a non-homogeneous system Ax = b</div>
+            </div>
+            <span class="status-pill pos"><span class="dot"></span>${res.verifiedNull ? "All A·sₖ = 0 verified" : "Nullspace"}</span>
+          </div>
+          <div class="eq-flow" style="margin-bottom:16px;">
+            ${res.specialSolutions.length ? `<span class="mat-label">x =</span>` : ""}
+            ${homTerms}
+          </div>
+        `;
+      }
+
+      // 2. Reduced equations + Symbolic solvability conditions side by side
+      const eqRowsHtml = res.equations.map(eq => {
+        const cls = eq.kind === "contradiction" ? "is-bad" : (eq.kind === "zero" ? "is-zero" : "");
+        const tag = eq.kind === "contradiction"
+          ? "Contradiction"
+          : (eq.kind === "zero" ? "Zero row" : `Pivot x<sub>${eq.pivotCol + 1}</sub>`);
+        return `
+          <div class="rref-eq-row ${cls}">
+            <span>${formatMathHtml(eq.expr)}</span>
+            <span class="rref-eq-tag">${tag}</span>
+          </div>
+        `;
+      }).join("");
+
+      const condRowsHtml = res.solvabilityConditions.length
+        ? res.solvabilityConditions.map(cond => {
+            const bad = res.augmented && cond.satisfied === false;
+            const ok = res.augmented && cond.satisfied === true;
+            const tag = res.augmented
+              ? (ok ? `Holds (0 = 0)` : `Fails (= ${escapeHtml(fmt(cond.evaluated))} ≠ 0)`)
+              : `From zero row ${cond.rowIndex + 1} of U`;
+            return `
+              <div class="rref-eq-row ${bad ? "is-bad" : "is-ok"}">
+                <span>${formatMathHtml(cond.expr)}</span>
+                <span class="rref-eq-tag ${ok ? "is-pos" : ""}">${tag}</span>
+              </div>
+            `;
+          }).join("")
+        : `
+          <div class="info-banner">
+            <strong>Full row rank (r = m = ${res.m}):</strong> There are 0 zero rows in U, so C(A) = ℝ<sup>${res.m}</sup> and Ax = b is solvable for <strong>every</strong> vector b ∈ ℝ<sup>${res.m}</sup>.
+          </div>
+        `;
+
+      tabHtml = `
+        ${mainSolHtml}
+        <div class="grid-2">
+          <div>
+            <div class="stat-label" style="margin-bottom:8px;">Reduced system equations (${res.augmented ? "[R | d]" : "Rx = 0"})</div>
+            <div class="rref-eq-list">${eqRowsHtml}</div>
+          </div>
+          <div>
+            <div class="stat-label" style="margin-bottom:8px;">Solvability condition on b = (b<sub>1</sub>, ..., b<sub>${res.m}</sub>)ᵀ for b ∈ C(A)</div>
+            <div class="rref-eq-list">${condRowsHtml}</div>
+          </div>
+        </div>
+      `;
+    } else if (state.rrefTab === "chain") {
+      const chainHtml = res.augmented
+        ? `
+          ${renderAugmented(A, b.map(v => [v]), null, null, { label: "[A | b]" })}
+          <span class="op-symbol">→</span>
+          ${renderAugmented(res.U, res.cVec.map(v => [v]), null, null, { label: "[U | c]", pivotCells: exactPivotCells, freeCols: res.freeCols })}
+          <span class="op-symbol">→</span>
+          ${renderAugmented(res.R, res.dVec.map(v => [v]), null, null, { label: "[R | d]", pivotCells: exactPivotCells, freeCols: res.freeCols, badRows: res.consistent ? null : res.inconsistentRows })}
+        `
+        : `
+          ${renderMatrix(A, { label: "A", pivotCols: res.pivotCols, freeCols: res.freeCols })}
+          <span class="op-symbol">→</span>
+          ${renderMatrix(res.U, { label: "U", pivotCells: exactPivotCells, freeCols: res.freeCols })}
+          <span class="op-symbol">→</span>
+          ${renderMatrix(res.R, { label: "R", pivotCells: exactPivotCells, freeCols: res.freeCols })}
+        `;
+      const checks = [
+        { ok: res.rrefChecks.pivotsAreOne, label: "Every leading pivot equals 1" },
+        { ok: res.rrefChecks.zerosInPivotCols, label: "Zeros above and below every pivot" },
+        { ok: res.rrefChecks.staircaseOrder, label: "Pivots strictly step left to right" },
+        { ok: res.rrefChecks.zeroRowsAtBottom, label: "All zero rows sit at the bottom" },
+      ];
+      tabHtml = `
+        <div class="eq-flow">${chainHtml}</div>
+        <div class="rref-check-grid">
+          ${checks.map(c => `
+            <div class="rref-check-item">
+              <span class="rref-check-dot ${c.ok ? "" : "is-fail"}"></span>
+              <span>${c.label}</span>
+            </div>
+          `).join("")}
+        </div>
+        <div class="info-banner" style="margin-top:16px;">
+          <strong>Exam rule — Stop at U vs Go to R:</strong> Stop at echelon <strong>U</strong> for rank r, solvability conditions on b, or determinants. Continue to <strong>R</strong> when asked for RREF, special solutions s<sub>k</sub>, or complete solution x<sub>p</sub> + x<sub>n</sub>.
+        </div>
+      `;
+    } else if (state.rrefTab === "bases") {
+      const colBasisHtml = res.colSpaceBasis.length
+        ? res.colSpaceBasis.map((v, i) => renderVector(v, `a_${res.pivotCols[i] + 1}`)).join(`<span class="op-symbol">,</span>`)
+        : `<span class="stat-note">Only {0}</span>`;
+      const rowBasisHtml = res.rowSpaceBasis.length
+        ? res.rowSpaceBasis.map((row, i) => renderMatrix([row], { label: `r_${i + 1}` })).join("")
+        : `<span class="stat-note">Only {0}</span>`;
+      const nullBasisHtml = res.specialSolutions.length
+        ? res.specialSolutions.map((v, i) => renderVector(v, `s_${i + 1}`)).join(`<span class="op-symbol">,</span>`)
+        : `<span class="status-pill neutral">Only {0}</span>`;
+
+      tabHtml = `
+        <div class="rref-subspace-grid">
+          <div class="rref-subspace-pane">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <div class="card-title" style="font-size:14px;">Column space C(A) ⊆ ℝ<sup>${res.m}</sup></div>
+                <div class="card-caption" style="font-size:12px;">Original pivot cols of A (never U or R)</div>
+              </div>
+              <span class="status-pill neutral">dim = ${res.rank}</span>
+            </div>
+            <div class="eq-flow">${colBasisHtml}</div>
+          </div>
+          <div class="rref-subspace-pane">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <div class="card-title" style="font-size:14px;">Row space C(Aᵀ) ⊆ ℝ<sup>${res.n}</sup></div>
+                <div class="card-caption" style="font-size:12px;">Nonzero rows of R (or U)</div>
+              </div>
+              <span class="status-pill neutral">dim = ${res.rank}</span>
+            </div>
+            <div class="eq-flow">${rowBasisHtml}</div>
+          </div>
+          <div class="rref-subspace-pane">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <div class="card-title" style="font-size:14px;">Nullspace N(A) ⊆ ℝ<sup>${res.n}</sup></div>
+                <div class="card-caption" style="font-size:12px;">Special solutions from free cols of R</div>
+              </div>
+              <span class="status-pill pos"><span class="dot"></span>dim = ${res.nullity}</span>
+            </div>
+            <div class="eq-flow">${nullBasisHtml}</div>
+          </div>
+        </div>
+        <div class="info-banner" style="margin-top:16px;">
+          <strong>Counting theorem:</strong> dim C(A) = dim C(Aᵀ) = r = ${res.rank}, and dim N(A) = n − r = ${res.nullity}, giving ${res.rank} + ${res.nullity} = ${res.n} columns.${res.m === res.n ? ` Because A is square (${res.n}×${res.n}), its columns form a basis for ℝ<sup>${res.n}</sup> if and only if r = ${res.n}.` : ""}
+        </div>
+      `;
+    } else if (state.rrefTab === "cases") {
+      tabHtml = `
+        <div style="overflow-x:auto;margin-bottom:16px;">
+          <table class="rref-cases-table">
+            <thead>
+              <tr>
+                <th>Rank case</th>
+                <th>Condition</th>
+                <th>Zero rows (m − r)</th>
+                <th>Free cols (n − r)</th>
+                <th>Solutions to Ax = b</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rankCaseMeta.map(rc => `
+                <tr class="${rc.id === res.rankCase ? "is-active" : ""}">
+                  <td>${rc.name}${rc.id === res.rankCase ? " (current)" : ""}</td>
+                  <td style="font-family:var(--font-mono);">${rc.cond}</td>
+                  <td style="font-family:var(--font-mono);">${rc.zeroRows}</td>
+                  <td style="font-family:var(--font-mono);">${rc.freeCols}</td>
+                  <td>${rc.sols}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="stat-label" style="margin-bottom:8px;">Combined row-operation matrix E satisfying EA = R${res.augmented ? " and Eb = d" : ""} (${res.rrefChecks.verifiedTransform ? "verified exact" : "check"})</div>
+          <div class="eq-flow">
+            ${renderMatrix(res.Etotal, { label: "E" })}
+            <span class="op-symbol">·</span>
+            ${renderMatrix(A, { label: "A" })}
+            <span class="op-symbol">=</span>
+            ${renderMatrix(res.R, { label: "R", pivotCols: res.pivotCols, freeCols: res.freeCols })}
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${res.augmented ? `Augmented [A | b] (${res.m} × ${res.n})` : `Matrix A (${res.m} × ${res.n})`}</h2>
+            <p class="card-caption">Enter integers or fractions such as 3/2 or -1/4</p>
+          </div>
+          <div class="matrix-editor-bar">
+            <div class="segmented" role="group" aria-label="Augmented mode">
+              <button class="seg-btn ${!state.rrefAug ? "active" : ""}" data-rref-aug="off">A only</button>
+              <button class="seg-btn ${state.rrefAug ? "active" : ""}" data-rref-aug="on">[A | b]</button>
+            </div>
+            ${renderDimPicker("rref:m", state.rrefM, rowOpts, "Rows")}
+            <span class="op-symbol">×</span>
+            ${renderDimPicker("rref:n", state.rrefN, colOpts, "Columns")}
+            <button class="btn" data-action="rref-transpose">Transpose</button>
+            <button class="btn" data-action="rref-random">Random</button>
+            <button class="btn" data-action="rref-clear">Clear</button>
+          </div>
+        </div>
+        <div class="eq-flow">
+          ${renderEditableMatrix(state.rrefA, "rrefA", "A")}
+          ${state.rrefAug ? `<span class="op-symbol">|</span>${renderEditableVector(state.rrefB, "rrefB", "b")}` : ""}
+        </div>
+        <div class="rref-footer-bar">
+          <div class="rref-preset-group">
+            <span class="rref-preset-label">Examples:</span>
+            <button type="button" class="rref-chip" data-action="rref-strang">Strang 3×4</button>
+            <button type="button" class="rref-chip" data-action="rref-l26">L26 3×5</button>
+            <button type="button" class="rref-chip" data-action="rref-swap">Row swap 3×3</button>
+            <button type="button" class="rref-chip" data-action="rref-inconsistent">Inconsistent</button>
+            <button type="button" class="rref-chip" data-action="rref-unique">Unique 3×3</button>
+          </div>
+          <div class="rref-preset-group">
+            <button type="button" class="rref-chip is-action" data-action="rref-send-subspaces">Open in Column &amp; nullspace</button>
+            <button type="button" class="rref-chip is-action" data-action="rref-practice">${res.augmented ? "Practice Ax = b drill" : "Practice RREF drill"}</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <span class="stat-label">Rank r</span>
+          <span class="stat-value accent">${res.rank}</span>
+          <span class="stat-note">Pivot cols: ${res.pivotCols.length ? res.pivotCols.map(c => c + 1).join(", ") : "none"}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Nullity (n − r)</span>
+          <span class="stat-value">${res.nullity}</span>
+          <span class="stat-note">Free vars: ${res.freeCols.length ? res.freeCols.map(c => `x${c + 1}`).join(", ") : "none"}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Row operations</span>
+          <span class="stat-value">${lastIdx}</span>
+          <span class="stat-note">${lastIdx === 0 ? "Already in RREF" : (uEqualsR ? `U = R at step ${lastIdx}` : `Echelon U at step ${res.echelonStepIndex}`)}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">${res.augmented ? "System Ax = b" : "Rank classification"}</span>
+          <span class="stat-value ${statusCls}" style="font-size:18px;">${escapeHtml(statusVal)}</span>
+          <span class="stat-note">${escapeHtml(statusNote)}</span>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Step-by-step RREF playback</h2>
+            <p class="card-caption">Use playback buttons or [ and ] keys to scrub through every row operation</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" data-rref-step="0" ${isStart ? "disabled" : ""}>Start</button>
+            <button class="btn" data-rref-delta="-1" ${isStart ? "disabled" : ""}>Prev</button>
+            <button class="btn btn-primary" data-rref-delta="1" ${isFinal ? "disabled" : ""}>Next</button>
+            <button class="btn" data-rref-step="${res.echelonStepIndex}" ${state.rrefStep === res.echelonStepIndex ? "disabled" : ""}>Echelon U</button>
+            <button class="btn" data-rref-step="${lastIdx}" ${isFinal ? "disabled" : ""}>Final R</button>
+          </div>
+        </div>
+        <div class="scrubber-bar">
+          <div>
+            <div class="scrubber-op">Step ${state.rrefStep} of ${lastIdx}: ${formatMathHtml(cur.op)}</div>
+            <div class="scrubber-detail">${formatMathHtml(cur.detail)}</div>
+          </div>
+          <span class="status-pill ${isFinal && lastIdx > 0 ? "pos" : "neutral"}">${isFinal && lastIdx > 0 ? "RREF reached" : (phaseLabels[cur.phase] || "Step")}</span>
+        </div>
+        <div class="grid-asymmetric">
+          <div>
+            <div class="eq-flow">${stepMatHtml}</div>
+            <div class="rref-legend">
+              <span class="rref-legend-item"><span class="rref-swatch is-pivot"></span>${isFinal ? "Pivot column" : "Active pivot"}</span>
+              ${isFinal && res.freeCols.length ? `<span class="rref-legend-item"><span class="rref-swatch is-free"></span>Free column</span>` : ""}
+              ${isFinal && res.augmented && !res.consistent ? `<span class="rref-legend-item"><span class="rref-swatch is-bad"></span>Contradiction row</span>` : ""}
+            </div>
+          </div>
+          <div class="step-timeline">
+            ${res.steps.map((s, idx) => {
+              const tag = timelineTag(idx);
+              return `
+                <div class="step-row ${idx === state.rrefStep ? "active" : ""}" data-rref-step="${idx}">
+                  <span class="step-idx">${idx}</span>
+                  <span class="scrubber-op" style="font-size:13px;flex:1;">${formatMathHtml(s.op)}</span>
+                  ${tag.text ? `<span class="step-phase-tag ${tag.landmark ? "is-landmark" : ""}">${tag.text}</span>` : ""}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+        <div style="margin-top:16px;">
+          ${renderMethodPills([D.getDocById("subspaces-col-null"), D.getDocById("subspaces-axb"), D.getDocById("vec-independence-basis")], "Method guides:")}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="tabs">
+          ${rrefTabs.map(t => `<button class="tab-btn ${state.rrefTab === t.id ? "active" : ""}" data-rref-tab="${t.id}">${t.label}</button>`).join("")}
+        </div>
+        <div class="tab-panel">${tabHtml}</div>
+      </section>
+    `;
+  }
+
+  // =========================================================================
   // MODE 3: DETERMINANTS & CRAMER'S RULE STUDIO (§3.1 – §3.3)
   // =========================================================================
   function renderDeterminantMode() {
@@ -931,8 +1429,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const A = parseGrid(state.subA);
     const s = E.analyzeSubspaces(A);
 
-    const rowOpts = [1, 2, 3, 4, 5].map(k => `<option value="${k}" ${state.subM === k ? "selected" : ""}>${k} rows</option>`).join("");
-    const colOpts = [2, 3, 4, 5, 6].map(k => `<option value="${k}" ${state.subN === k ? "selected" : ""}>${k} cols</option>`).join("");
+    const rowOpts = [1, 2, 3, 4, 5].map(k => ({ value: k, label: `${k} ${k === 1 ? "row" : "rows"}` }));
+    const colOpts = [2, 3, 4, 5, 6].map(k => ({ value: k, label: `${k} ${k === 1 ? "col" : "cols"}` }));
 
     const colSpaceHtml = s.colSpaceBasis.length
       ? s.colSpaceBasis.map((v, i) => renderVector(v, `a_${s.pivotCols[i] + 1}`)).join(`<span class="op-symbol">,</span>`)
@@ -950,9 +1448,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
             <p class="card-caption">Pivot columns highlighted in blue · free columns shaded neutral</p>
           </div>
           <div class="matrix-editor-bar">
-            <select class="dim-select" data-sub-dim="m" aria-label="Rows">${rowOpts}</select>
+            ${renderDimPicker("sub:m", state.subM, rowOpts, "Rows")}
             <span class="op-symbol">×</span>
-            <select class="dim-select" data-sub-dim="n" aria-label="Columns">${colOpts}</select>
+            ${renderDimPicker("sub:n", state.subN, colOpts, "Columns")}
             <button class="btn" data-action="sub-l26">Load L26 3×5</button>
             <button class="btn" data-action="sub-rank1">Rank-1 example</button>
           </div>
@@ -1046,8 +1544,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const ATA = E.mul(AT, A);
     const AAT = E.mul(A, AT);
 
-    const optList = [1, 2, 3, 4].map(k => k);
-    const mkSel = (attr, cur) => `<select class="dim-select" data-op-dim="${attr}">${optList.map(k => `<option value="${k}" ${cur === k ? "selected" : ""}>${k}</option>`).join("")}</select>`;
+    const optList = [1, 2, 3, 4].map(k => ({ value: k, label: String(k) }));
+    const mkSel = (attr, cur) => renderDimPicker(`op:${attr}`, cur, optList, `Dimension ${attr}`);
 
     const [hi, hj] = [
       Math.min(state.opHover[0], AB ? AB.length - 1 : 0),
@@ -2619,6 +3117,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (p.tab) state.detTab = p.tab;
       if (p.invTab) state.invTab = p.invTab;
       state.mode = p.mode;
+    } else if (p.mode === "rref") {
+      const mat = p.rrefA || p.subA || p.A;
+      state.rrefM = mat.length; state.rrefN = mat[0].length;
+      state.rrefA = mat.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
+      state.rrefAug = Boolean(p.rrefAug && p.rrefB);
+      state.rrefB = p.rrefB ? p.rrefB.map(v => typeof v === "string" ? v : v.toStr()) : Array(state.rrefM).fill("0");
+      state.rrefStep = 0;
+      if (p.rrefTab) state.rrefTab = p.rrefTab;
+      state.mode = "rref";
     } else if (p.mode === "subspaces") {
       state.subM = p.subA.length; state.subN = p.subA[0].length;
       state.subA = p.subA.map(r => r.map(v => v.toStr()));
@@ -3847,19 +4354,49 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
   }
 
   function saveCurrentMatrixA() {
-    const A = parseGrid(state.A);
-    const d = E.det(A);
     const list = loadSavedMatrices();
     const nextNum = list.length ? Math.max(...list.map(x => x.num || 0)) + 1 : 1;
-    list.unshift({
-      id: `m_${Date.now()}`,
-      num: nextNum,
-      name: `Matrix #${nextNum}`,
-      n: state.n,
-      det: d.toStr(),
-      A: state.A.map(r => [...r]),
-      b: [...state.b],
-    });
+    if (state.mode === "rref") {
+      const A = parseGrid(state.rrefA);
+      const res = E.rrefWithSteps(A, state.rrefAug ? state.rrefB.map(v => Frac.parse(v)) : null);
+      list.unshift({
+        id: `m_${Date.now()}`,
+        num: nextNum,
+        name: `Matrix #${nextNum}`,
+        mode: "rref",
+        m: state.rrefM,
+        n: state.rrefN,
+        rank: res.rank,
+        aug: state.rrefAug,
+        A: state.rrefA.map(r => [...r]),
+        b: [...state.rrefB],
+      });
+    } else if (state.mode === "subspaces") {
+      const A = parseGrid(state.subA);
+      const sub = E.analyzeSubspaces(A);
+      list.unshift({
+        id: `m_${Date.now()}`,
+        num: nextNum,
+        name: `Matrix #${nextNum}`,
+        mode: "subspaces",
+        m: state.subM,
+        n: state.subN,
+        rank: sub.rank,
+        A: state.subA.map(r => [...r]),
+      });
+    } else {
+      const A = parseGrid(state.A);
+      const d = E.det(A);
+      list.unshift({
+        id: `m_${Date.now()}`,
+        num: nextNum,
+        name: `Matrix #${nextNum}`,
+        n: state.n,
+        det: d.toStr(),
+        A: state.A.map(r => [...r]),
+        b: [...state.b],
+      });
+    }
     persistSavedMatrices(list);
     renderSavedMatrices();
   }
@@ -3868,15 +4405,22 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const host = document.getElementById("saved-list");
     if (!host) return;
     const list = loadSavedMatrices();
-    host.innerHTML = list.map((item, idx) => `
-      <div class="saved-row">
-        <button type="button" class="saved-load-btn" data-saved-load="${idx}" title="Load ${escapeHtml(item.name)}">
-          <span>${escapeHtml(item.name)}</span>
-          <span class="saved-meta">${item.n}×${item.n} · det ${escapeHtml(item.det)}</span>
-        </button>
-        <button type="button" class="saved-del-btn" data-saved-del="${idx}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
-      </div>
-    `).join("");
+    host.innerHTML = list.map((item, idx) => {
+      const meta = item.mode === "rref"
+        ? `${item.m}×${item.n}${item.aug ? " [A|b]" : ""} · r=${item.rank}`
+        : (item.mode === "subspaces"
+            ? `${item.m}×${item.n} · r=${item.rank}`
+            : `${item.n}×${item.n} · det ${item.det}`);
+      return `
+        <div class="saved-row">
+          <button type="button" class="saved-load-btn" data-saved-load="${idx}" title="Load ${escapeHtml(item.name)}">
+            <span>${escapeHtml(item.name)}</span>
+            <span class="saved-meta">${escapeHtml(meta)}</span>
+          </button>
+          <button type="button" class="saved-del-btn" data-saved-del="${idx}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
+        </div>
+      `;
+    }).join("");
   }
 
   function render(opts = {}) {
@@ -3894,6 +4438,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     const ws = document.getElementById("workspace");
     if (state.mode === "inverse") ws.innerHTML = pausedPrefix + renderInverseMode();
     else if (state.mode === "elimination") ws.innerHTML = pausedPrefix + renderEliminationMode();
+    else if (state.mode === "rref") ws.innerHTML = pausedPrefix + renderRrefMode();
     else if (state.mode === "determinant") ws.innerHTML = pausedPrefix + renderDeterminantMode();
     else if (state.mode === "subspaces") ws.innerHTML = pausedPrefix + renderSubspacesMode();
     else if (state.mode === "operations") ws.innerHTML = pausedPrefix + renderOperationsMode();
@@ -3996,11 +4541,29 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         if (load) {
           const item = loadSavedMatrices()[Number(load.dataset.savedLoad)];
           if (!item) return;
-          state.n = item.n;
-          state.A = item.A.map(r => [...r]);
-          state.b = item.b ? [...item.b] : resizeVec(state.b, state.n);
-          state.gjStep = 0; state.elimStep = 0; state.cofCell = [0, 0]; state.detExpIdx = 0;
-          if (!["inverse", "elimination", "determinant"].includes(state.mode)) state.mode = "inverse";
+          if (item.mode === "rref") {
+            state.rrefM = item.m; state.rrefN = item.n;
+            state.rrefA = item.A.map(r => [...r]);
+            state.rrefB = item.b ? [...item.b] : Array(item.m).fill("0");
+            state.rrefAug = Boolean(item.aug);
+            state.rrefStep = 0;
+            state.mode = "rref";
+          } else if (item.mode === "subspaces") {
+            state.subM = item.m; state.subN = item.n;
+            state.subA = item.A.map(r => [...r]);
+            state.mode = "subspaces";
+          } else if (state.mode === "rref") {
+            state.rrefM = item.n; state.rrefN = item.n;
+            state.rrefA = item.A.map(r => [...r]);
+            state.rrefB = item.b ? [...item.b] : Array(item.n).fill("0");
+            state.rrefStep = 0;
+          } else {
+            state.n = item.n;
+            state.A = item.A.map(r => [...r]);
+            state.b = item.b ? [...item.b] : resizeVec(state.b, state.n);
+            state.gjStep = 0; state.elimStep = 0; state.cofCell = [0, 0]; state.detExpIdx = 0;
+            if (!["inverse", "elimination", "determinant"].includes(state.mode)) state.mode = "inverse";
+          }
           document.getElementById("sidebar").classList.remove("open");
           render({ animate: true });
         }
@@ -4082,9 +4645,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         const r = Number(el.dataset.r), c = Number(el.dataset.c);
         state[el.dataset.grid][r][c] = el.value.trim() || "0";
         state.gjStep = 0; state.elimStep = 0;
+        if (el.dataset.grid === "rrefA") state.rrefStep = 0;
         render();
       } else if (el.dataset.vec) {
         state[el.dataset.vec][Number(el.dataset.i)] = el.value.trim() || "0";
+        if (el.dataset.vec === "rrefB") state.rrefStep = 0;
         render();
       } else if (el.dataset.scalar) {
         state[el.dataset.scalar] = el.value.trim() || "0";
@@ -4112,6 +4677,13 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         if (el.dataset.subDim === "m") state.subM = Number(el.value);
         if (el.dataset.subDim === "n") state.subN = Number(el.value);
         state.subA = resizeRawGrid(state.subA, state.subM, state.subN, false);
+        render();
+      } else if (el.dataset.rrefDim) {
+        if (el.dataset.rrefDim === "m") state.rrefM = Number(el.value);
+        if (el.dataset.rrefDim === "n") state.rrefN = Number(el.value);
+        state.rrefA = resizeRawGrid(state.rrefA, state.rrefM, state.rrefN, false);
+        state.rrefB = resizeVec(state.rrefB, state.rrefM);
+        state.rrefStep = 0;
         render();
       } else if (el.dataset.opDim) {
         const val = Number(el.value);
@@ -4155,6 +4727,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         el.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
+      if (el.dataset.vec === "rrefB") {
+        const idx = Number(el.dataset.i);
+        let next = null;
+        if (e.key === "ArrowUp") next = ws.querySelector(`input[data-vec="rrefB"][data-i="${idx - 1}"]`);
+        else if (e.key === "ArrowDown") next = ws.querySelector(`input[data-vec="rrefB"][data-i="${idx + 1}"]`);
+        else if (e.key === "ArrowLeft" && el.selectionStart === 0) next = ws.querySelector(`input[data-grid="rrefA"][data-r="${idx}"][data-c="${state.rrefN - 1}"]`);
+        if (next) {
+          e.preventDefault();
+          next.focus();
+          next.select();
+        }
+        return;
+      }
       if (!el.dataset.grid) return;
       const r = Number(el.dataset.r), c = Number(el.dataset.c);
       let nr = r, nc = c;
@@ -4163,7 +4748,10 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       else if (e.key === "ArrowLeft" && el.selectionStart === 0) nc--;
       else if (e.key === "ArrowRight" && el.selectionEnd === el.value.length) nc++;
       else return;
-      const next = ws.querySelector(`input[data-grid="${el.dataset.grid}"][data-r="${nr}"][data-c="${nc}"]`);
+      let next = ws.querySelector(`input[data-grid="${el.dataset.grid}"][data-r="${nr}"][data-c="${nc}"]`);
+      if (!next && el.dataset.grid === "rrefA" && state.rrefAug && nc === state.rrefN) {
+        next = ws.querySelector(`input[data-vec="rrefB"][data-i="${nr}"]`);
+      }
       if (next) {
         e.preventDefault();
         next.focus();
@@ -4215,6 +4803,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     });
 
     document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && state.openDimMenu) {
+        state.openDimMenu = null;
+        render();
+        return;
+      }
       if (e.key === "Escape" && state.exam.open && state.exam.openTopicMenu) {
         state.exam.openTopicMenu = null;
         syncTopicSetupUI();
@@ -4229,13 +4822,54 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         } else if (state.mode === "elimination") {
           state.elimStep = Math.max(0, state.elimStep + delta);
           render();
+        } else if (state.mode === "rref") {
+          state.rrefStep = Math.max(0, state.rrefStep + delta);
+          render();
         }
       }
     });
 
+    document.addEventListener("click", e => {
+      if (state.openDimMenu && !e.target.closest("[data-dim-picker]")) {
+        state.openDimMenu = null;
+        render();
+      }
+    });
+
     ws.addEventListener("click", e => {
-      const t = e.target.closest("button, [data-click-mat], [data-gj-step], [data-elim-step]");
+      const t = e.target.closest("button, [data-click-mat], [data-gj-step], [data-elim-step], [data-rref-step]");
       if (!t) return;
+
+      if (t.dataset.dimToggle) {
+        state.openDimMenu = state.openDimMenu === t.dataset.dimToggle ? null : t.dataset.dimToggle;
+        render();
+        return;
+      }
+      if (t.dataset.dimPick) {
+        const [scope, axis, valStr] = t.dataset.dimPick.split(":");
+        const val = Number(valStr);
+        state.openDimMenu = null;
+        if (scope === "rref") {
+          if (axis === "m") state.rrefM = val;
+          if (axis === "n") state.rrefN = val;
+          state.rrefA = resizeRawGrid(state.rrefA, state.rrefM, state.rrefN, false);
+          state.rrefB = resizeVec(state.rrefB, state.rrefM);
+          state.rrefStep = 0;
+        } else if (scope === "sub") {
+          if (axis === "m") state.subM = val;
+          if (axis === "n") state.subN = val;
+          state.subA = resizeRawGrid(state.subA, state.subM, state.subN, false);
+        } else if (scope === "op") {
+          if (axis === "m") state.opM = val;
+          if (axis === "k") state.opK = val;
+          if (axis === "p") state.opP = val;
+          state.opA = resizeRawGrid(state.opA, state.opM, state.opK, false);
+          state.opB = resizeRawGrid(state.opB, state.opK, state.opP, false);
+          state.opHover = [0, 0];
+        }
+        render();
+        return;
+      }
 
       if (t.dataset.setN) {
         state.n = Number(t.dataset.setN);
@@ -4280,6 +4914,83 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.elimStep = Math.max(0, state.elimStep + Number(t.dataset.elimDelta)); render();
       } else if (t.dataset.elimStep !== undefined) {
         state.elimStep = Number(t.dataset.elimStep); render();
+      } else if (t.dataset.rrefTab) {
+        const changed = state.rrefTab !== t.dataset.rrefTab;
+        state.rrefTab = t.dataset.rrefTab; render({ animateTab: changed });
+      } else if (t.dataset.rrefDelta) {
+        state.rrefStep = Math.max(0, state.rrefStep + Number(t.dataset.rrefDelta)); render();
+      } else if (t.dataset.rrefStep !== undefined) {
+        state.rrefStep = Number(t.dataset.rrefStep); render();
+      } else if (t.dataset.rrefAug) {
+        state.rrefAug = t.dataset.rrefAug === "on";
+        state.rrefStep = 0;
+        render();
+      } else if (t.dataset.action === "rref-transpose") {
+        const T = E.transpose(parseGrid(state.rrefA));
+        const newM = Math.min(5, T.length);
+        const newN = Math.min(6, T[0].length);
+        state.rrefM = newM; state.rrefN = newN;
+        state.rrefA = T.slice(0, newM).map(row => row.slice(0, newN).map(v => v.toStr()));
+        state.rrefB = resizeVec(state.rrefB, newM);
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-random") {
+        const m = state.rrefM, n = state.rrefN;
+        const maxR = Math.min(m, n);
+        const targetR = maxR > 1 && Math.random() < 0.65 ? maxR - 1 : maxR;
+        const randInt = (lo, hi) => Math.floor(Math.random() * (hi - lo + 1)) + lo;
+        const L = Array.from({ length: m }, (_, i) => Array.from({ length: targetR }, (_, j) =>
+          Frac.of(i === j ? 1 : (i > j ? randInt(-2, 2) : 0))
+        ));
+        const U = Array.from({ length: targetR }, (_, i) => Array.from({ length: n }, (_, j) =>
+          Frac.of(j < i ? 0 : (j === i ? (Math.random() < 0.7 ? 1 : 2) : randInt(-2, 2)))
+        ));
+        const M = E.mul(L, U);
+        state.rrefA = M.map(row => row.map(v => v.toStr()));
+        const xTrue = Array.from({ length: n }, () => Frac.of(randInt(-2, 2)));
+        const bVec = E.mulVec(M, xTrue);
+        state.rrefB = bVec.map(v => v.toStr());
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-strang") {
+        state.rrefM = 3; state.rrefN = 4; state.rrefAug = true;
+        state.rrefA = [["1", "2", "2", "2"], ["2", "4", "6", "8"], ["3", "6", "8", "10"]];
+        state.rrefB = ["1", "5", "6"];
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-l26") {
+        state.rrefM = 3; state.rrefN = 5; state.rrefAug = false;
+        state.rrefA = [["1", "2", "2", "4", "6"], ["1", "2", "3", "6", "9"], ["0", "0", "1", "2", "3"]];
+        state.rrefB = ["0", "0", "0"];
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-swap") {
+        state.rrefM = 3; state.rrefN = 3; state.rrefAug = true;
+        state.rrefA = [["0", "2", "1"], ["1", "-2", "-3"], ["-1", "1", "2"]];
+        state.rrefB = ["-8", "0", "3"];
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-inconsistent") {
+        state.rrefM = 3; state.rrefN = 3; state.rrefAug = true;
+        state.rrefA = [["1", "2", "1"], ["2", "4", "2"], ["1", "3", "2"]];
+        state.rrefB = ["1", "5", "2"];
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-unique") {
+        state.rrefM = 3; state.rrefN = 3; state.rrefAug = true;
+        state.rrefA = [["1", "2", "1"], ["2", "5", "2"], ["1", "3", "2"]];
+        state.rrefB = ["2", "5", "4"];
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-clear") {
+        state.rrefA = Array.from({ length: state.rrefM }, () => Array(state.rrefN).fill("0"));
+        state.rrefB = Array(state.rrefM).fill("0");
+        state.rrefStep = 0; render();
+      } else if (t.dataset.action === "rref-send-subspaces") {
+        state.subM = state.rrefM; state.subN = Math.max(2, state.rrefN);
+        state.subA = resizeRawGrid(state.rrefA, state.subM, state.subN, false);
+        state.mode = "subspaces";
+        history.replaceState(null, "", "#subspaces");
+        render({ animate: true });
+      } else if (t.dataset.action === "rref-practice") {
+        state.drillKind = state.rrefAug ? "axb_complete" : "null2x3";
+        ensureDrill(true);
+        state.mode = "drills";
+        history.replaceState(null, "", "#drills");
+        render({ animate: true });
       } else if (t.dataset.detTab) {
         const changed = state.detTab !== t.dataset.detTab;
         state.detTab = t.dataset.detTab; render({ animateTab: changed });
@@ -4359,6 +5070,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           state.mode = doc.tryMode;
           if (doc.tryTab) {
             if (doc.tryMode === "inverse") state.invTab = doc.tryTab;
+            if (doc.tryMode === "rref") state.rrefTab = doc.tryTab;
             if (doc.tryMode === "determinant") state.detTab = doc.tryTab;
             if (doc.tryMode === "operations") state.opTab = doc.tryTab;
           }
@@ -4383,13 +5095,21 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (!d.A) return;
-        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases" || d.kind === "indep_basis_q" || d.kind === "basis_3spaces" || d.kind === "complete_basis") {
+        if (d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases") {
+          state.rrefM = d.A.length; state.rrefN = d.A[0].length;
+          state.rrefA = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
+          state.rrefAug = Boolean(d.b);
+          state.rrefB = d.b ? d.b.map(v => typeof v === "string" ? v : v.toStr()) : Array(state.rrefM).fill("0");
+          state.rrefStep = 0;
+          state.rrefTab = d.kind === "axb_cases" ? "cases" : "solution";
+          state.mode = "rref";
+        } else if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "indep_basis_q" || d.kind === "basis_3spaces" || d.kind === "complete_basis") {
           state.subM = d.A.length; state.subN = d.A[0].length;
-          state.subA = d.A.map(r => r.map(v => v.toStr()));
+          state.subA = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
           state.mode = "subspaces";
         } else {
           state.n = d.A.length;
-          state.A = d.A.map(r => r.map(v => v.toStr()));
+          state.A = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
           state.gjStep = 0; state.elimStep = 0;
           if (d.kind === "cof3") {
             state.mode = "inverse";
@@ -4835,6 +5555,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     if (subPart) {
       if (state.mode === "inverse" && ["gj", "lu", "sub", "cof", "f2"].includes(subPart)) state.invTab = subPart;
+      if (state.mode === "rref" && ["solution", "chain", "bases", "cases"].includes(subPart)) state.rrefTab = subPart;
       if (state.mode === "determinant" && ["cofactor", "pivot", "sarrus", "cramer"].includes(subPart)) state.detTab = subPart;
       if (state.mode === "operations" && ["AB", "BA", "sym", "sum", "pow"].includes(subPart)) state.opTab = subPart;
       if (state.mode === "docs" && D.getDocById(subPart)) state.docActiveId = subPart;

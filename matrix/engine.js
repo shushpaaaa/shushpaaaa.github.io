@@ -825,6 +825,312 @@
     };
   }
 
+  function rrefWithSteps(A, b = null) {
+    const m = A.length;
+    const n = A[0].length;
+    const augmented = Array.isArray(b) && b.length === m;
+    const M = clone(A);
+    const Emat = eye(m);
+    const rhs = augmented ? b.map(v => [v]) : null;
+    const cloneRhs = () => (rhs ? rhs.map(r => [r[0]]) : null);
+
+    const fmtMultOp = (targetIdx, srcIdx, mult) => {
+      const sign = mult.isNeg() ? "+" : "−";
+      const absM = mult.abs();
+      if (absM.eq(Frac.ONE)) return `R_${targetIdx + 1} ← R_${targetIdx + 1} ${sign} R_${srcIdx + 1}`;
+      const coef = absM.d === 1n ? absM.toStr() : `(${absM.toStr()})`;
+      return `R_${targetIdx + 1} ← R_${targetIdx + 1} ${sign} ${coef}·R_${srcIdx + 1}`;
+    };
+
+    const fmtScaleOp = (rowIdx, pVal) => {
+      const invP = Frac.ONE.div(pVal);
+      if (invP.eq(Frac.of(-1))) return `R_${rowIdx + 1} ← −R_${rowIdx + 1}`;
+      if (invP.d === 1n) return `R_${rowIdx + 1} ← ${invP.toStr()}·R_${rowIdx + 1}`;
+      return `R_${rowIdx + 1} ← (${invP.toStr()})·R_${rowIdx + 1}`;
+    };
+
+    const fmtLinComb = (coeffs, varName) => {
+      let out = "";
+      for (let i = 0; i < coeffs.length; i++) {
+        const c = coeffs[i];
+        if (!c || c.isZero()) continue;
+        const neg = c.isNeg();
+        const absC = c.abs();
+        const coefStr = absC.eq(Frac.ONE) ? "" : (absC.d === 1n ? absC.toStr() : `(${absC.toStr()})`);
+        const term = `${coefStr}${varName}_${i + 1}`;
+        if (!out) out += (neg ? "−" : "") + term;
+        else out += (neg ? " − " : " + ") + term;
+      }
+      return out || "0";
+    };
+
+    const normalizePrimitiveRow = (row) => {
+      let lcmD = 1n;
+      for (const c of row) {
+        if (!c.isZero()) lcmD = (lcmD / bgcd(lcmD, c.d)) * c.d;
+      }
+      const ints = row.map(c => c.n * (lcmD / c.d));
+      let g = 0n;
+      for (const v of ints) {
+        const av = v < 0n ? -v : v;
+        if (av !== 0n) g = g === 0n ? av : bgcd(g, av);
+      }
+      if (g === 0n) return row.map(() => Frac.ZERO);
+      let scaled = ints.map(v => v / g);
+      const firstNz = scaled.find(v => v !== 0n);
+      if (firstNz !== undefined && firstNz < 0n) scaled = scaled.map(v => -v);
+      return scaled.map(v => new Frac(v, 1n));
+    };
+
+    const steps = [{
+      phase: "start",
+      op: augmented ? "Start with augmented [A | b]" : "Start with matrix A",
+      detail: augmented
+        ? `Reduce ${m} × ${n} matrix A alongside RHS vector b to [R | d]`
+        : `Reduce ${m} × ${n} matrix A to Reduced Row Echelon Form R`,
+      matrix: clone(M),
+      rhs: cloneRhs(),
+      pivot: null,
+      targetRow: null,
+    }];
+
+    const pivotCols = [];
+    const pivotRows = [];
+    let r = 0;
+
+    // Phase 1: Forward elimination (A -> U)
+    for (let col = 0; col < n && r < m; col++) {
+      let piv = r;
+      while (piv < m && M[piv][col].isZero()) piv++;
+      if (piv === m) continue;
+
+      if (piv !== r) {
+        [M[r], M[piv]] = [M[piv], M[r]];
+        [Emat[r], Emat[piv]] = [Emat[piv], Emat[r]];
+        if (rhs) [rhs[r], rhs[piv]] = [rhs[piv], rhs[r]];
+        steps.push({
+          phase: "forward",
+          op: `R_${r + 1} ↔ R_${piv + 1}`,
+          detail: `Swap Row ${r + 1} and Row ${piv + 1} to place a nonzero pivot in column ${col + 1}`,
+          matrix: clone(M),
+          rhs: cloneRhs(),
+          pivot: [r, col],
+          targetRow: r,
+        });
+      }
+
+      const pVal = M[r][col];
+      for (let row = r + 1; row < m; row++) {
+        if (M[row][col].isZero()) continue;
+        const mult = M[row][col].div(pVal);
+        for (let k = col; k < n; k++) {
+          M[row][k] = M[row][k].sub(mult.mul(M[r][k]));
+        }
+        for (let k = 0; k < m; k++) {
+          Emat[row][k] = Emat[row][k].sub(mult.mul(Emat[r][k]));
+        }
+        if (rhs) rhs[row][0] = rhs[row][0].sub(mult.mul(rhs[r][0]));
+        steps.push({
+          phase: "forward",
+          op: fmtMultOp(row, r, mult),
+          detail: `Eliminate entry (${row + 1}, ${col + 1}) below pivot ${pVal.toStr()}`,
+          matrix: clone(M),
+          rhs: cloneRhs(),
+          pivot: [r, col],
+          targetRow: row,
+        });
+      }
+
+      pivotCols.push(col);
+      pivotRows.push(r);
+      r++;
+    }
+
+    const U = clone(M);
+    const Efwd = clone(Emat);
+    const cVec = rhs ? rhs.map(row => row[0]) : null;
+    const echelonStepIndex = steps.length - 1;
+
+    // Phase 2: Scale each pivot to 1 and eliminate upward (U -> R)
+    for (let idx = pivotCols.length - 1; idx >= 0; idx--) {
+      const pr = pivotRows[idx];
+      const pc = pivotCols[idx];
+      const pVal = M[pr][pc];
+      if (!pVal.eq(Frac.ONE)) {
+        for (let k = pc; k < n; k++) M[pr][k] = M[pr][k].div(pVal);
+        for (let k = 0; k < m; k++) Emat[pr][k] = Emat[pr][k].div(pVal);
+        if (rhs) rhs[pr][0] = rhs[pr][0].div(pVal);
+        steps.push({
+          phase: "scale",
+          op: fmtScaleOp(pr, pVal),
+          detail: `Scale pivot (${pr + 1}, ${pc + 1}) from ${pVal.toStr()} to 1`,
+          matrix: clone(M),
+          rhs: cloneRhs(),
+          pivot: [pr, pc],
+          targetRow: pr,
+        });
+      }
+
+      for (let row = pr - 1; row >= 0; row--) {
+        if (M[row][pc].isZero()) continue;
+        const mult = M[row][pc];
+        for (let k = pc; k < n; k++) {
+          M[row][k] = M[row][k].sub(mult.mul(M[pr][k]));
+        }
+        for (let k = 0; k < m; k++) {
+          Emat[row][k] = Emat[row][k].sub(mult.mul(Emat[pr][k]));
+        }
+        if (rhs) rhs[row][0] = rhs[row][0].sub(mult.mul(rhs[pr][0]));
+        steps.push({
+          phase: "backward",
+          op: fmtMultOp(row, pr, mult),
+          detail: `Clear entry (${row + 1}, ${pc + 1}) above pivot 1 in Row ${pr + 1}`,
+          matrix: clone(M),
+          rhs: cloneRhs(),
+          pivot: [pr, pc],
+          targetRow: row,
+        });
+      }
+    }
+
+    const R = clone(M);
+    const Etotal = clone(Emat);
+    const dVec = rhs ? rhs.map(row => row[0]) : null;
+    const pivotSet = new Set(pivotCols);
+    const freeCols = [];
+    for (let j = 0; j < n; j++) if (!pivotSet.has(j)) freeCols.push(j);
+
+    const rank = pivotCols.length;
+    const nullity = freeCols.length;
+    const colSpaceBasis = pivotCols.map(c => A.map(row => row[c]));
+    const rowSpaceBasis = pivotRows.map(pr => R[pr].slice());
+    const specialSolutions = freeCols.map(fc => {
+      const vec = Array(n).fill(Frac.ZERO);
+      vec[fc] = Frac.ONE;
+      for (let idx = 0; idx < pivotCols.length; idx++) {
+        vec[pivotCols[idx]] = R[pivotRows[idx]][fc].neg();
+      }
+      return vec;
+    });
+
+    const inconsistentRows = [];
+    let xParticular = null;
+    let verifiedParticular = false;
+
+    if (augmented && dVec) {
+      for (let row = rank; row < m; row++) {
+        if (!dVec[row].isZero()) inconsistentRows.push(row);
+      }
+      if (inconsistentRows.length === 0) {
+        xParticular = Array(n).fill(Frac.ZERO);
+        for (let idx = 0; idx < pivotCols.length; idx++) {
+          xParticular[pivotCols[idx]] = dVec[pivotRows[idx]];
+        }
+        verifiedParticular = mulVec(A, xParticular).every((v, i) => v.eq(b[i]));
+      }
+    }
+
+    const consistent = inconsistentRows.length === 0;
+    const inconsistentRow = inconsistentRows.length ? inconsistentRows[0] : -1;
+
+    // Exact symbolic solvability conditions on b = (b_1, ..., b_m)^T from zero rows of U = Efwd * A
+    const solvabilityConditions = [];
+    for (let row = rank; row < m; row++) {
+      const coeffs = normalizePrimitiveRow(Efwd[row]);
+      const expr = `${fmtLinComb(coeffs, "b")} = 0`;
+      let evaluated = null;
+      let satisfied = null;
+      if (augmented && b) {
+        evaluated = coeffs.reduce((acc, c, j) => acc.add(c.mul(b[j])), Frac.ZERO);
+        satisfied = evaluated.isZero();
+      }
+      solvabilityConditions.push({ rowIndex: row, coeffs, expr, evaluated, satisfied });
+    }
+
+    // Simplified equations read directly from [R | d] or Rx = 0
+    const equations = [];
+    for (let i = 0; i < m; i++) {
+      if (i < rank) {
+        const lhs = fmtLinComb(R[i], "x");
+        const rhsVal = augmented && dVec ? dVec[i] : Frac.ZERO;
+        equations.push({
+          kind: "pivot",
+          rowIndex: i,
+          pivotCol: pivotCols[i],
+          lhs,
+          rhs: rhsVal,
+          expr: `${lhs} = ${rhsVal.toStr()}`,
+        });
+      } else {
+        const rhsVal = augmented && dVec ? dVec[i] : Frac.ZERO;
+        const bad = augmented && !rhsVal.isZero();
+        equations.push({
+          kind: bad ? "contradiction" : "zero",
+          rowIndex: i,
+          pivotCol: -1,
+          lhs: "0",
+          rhs: rhsVal,
+          expr: `0 = ${rhsVal.toStr()}`,
+        });
+      }
+    }
+
+    // Exact 4-rule RREF verification certificate
+    const pivotsAreOne = pivotCols.every((pc, idx) => R[pivotRows[idx]][pc].eq(Frac.ONE));
+    const zerosInPivotCols = pivotCols.every((pc, idx) => {
+      const pr = pivotRows[idx];
+      for (let i = 0; i < m; i++) {
+        if (i !== pr && !R[i][pc].isZero()) return false;
+      }
+      return true;
+    });
+    const staircaseOrder = pivotCols.every((pc, idx) => idx === 0 || pc > pivotCols[idx - 1]);
+    const zeroRowsAtBottom = Array.from({ length: m - rank }, (_, k) => rank + k)
+      .every(row => R[row].every(v => v.isZero()));
+    const verifiedTransform = matEq(mul(Etotal, A), R) && (!augmented || mulVec(Etotal, b).every((v, i) => v.eq(dVec[i])));
+    const rrefChecks = {
+      pivotsAreOne,
+      zerosInPivotCols,
+      staircaseOrder,
+      zeroRowsAtBottom,
+      verifiedTransform,
+      allPass: pivotsAreOne && zerosInPivotCols && staircaseOrder && zeroRowsAtBottom && verifiedTransform,
+    };
+
+    const verifiedNull = specialSolutions.every(s => mulVec(A, s).every(v => v.isZero()));
+    const rankCase = (rank === m && rank === n) ? 1
+      : (rank === n && rank < m) ? 2
+      : (rank === m && rank < n) ? 3
+      : 4;
+
+    return {
+      m, n,
+      augmented,
+      steps,
+      echelonStepIndex,
+      U, cVec, Efwd,
+      R, dVec, Etotal,
+      rank,
+      nullity,
+      pivotCols,
+      pivotRows,
+      freeCols,
+      colSpaceBasis,
+      rowSpaceBasis,
+      specialSolutions,
+      consistent,
+      inconsistentRow,
+      inconsistentRows,
+      solvabilityConditions,
+      equations,
+      rrefChecks,
+      xParticular,
+      verifiedParticular,
+      verifiedNull,
+      rankCase,
+    };
+  }
+
   // Vector & Geometry engine
   function analyzeVectors(u, v, c1, c2) {
     const dim = u.length;
@@ -3050,6 +3356,7 @@
             else if (c === "." && !seenDot) { seenDot = true; pos++; }
             else break;
           }
+          if (str[pos] === ".") throw { msg: "Invalid decimal number.", incomplete: false };
           const numStr = str.slice(start, pos);
           const f = tryParseFrac(numStr);
           if (!f) throw { msg: "Invalid number '" + numStr + "'.", incomplete: false };
@@ -4334,7 +4641,7 @@
         freeCols: ax.freeCols,
         hint: ax.hint,
         explanation: ax.explanation,
-        solverPayload: { mode: "subspaces", subA: ax.A },
+        solverPayload: { mode: "rref", rrefA: ax.A, rrefB: ax.b, rrefAug: true },
       };
     }
 
@@ -4351,7 +4658,7 @@
         expectedText: ac.expectedText,
         hint: ac.hint,
         explanation: ac.explanation,
-        solverPayload: { mode: "subspaces", subA: ac.A },
+        solverPayload: { mode: "rref", rrefA: ac.A, rrefAug: false },
       };
     }
 
@@ -4368,7 +4675,7 @@
         expected: rk.expected,
         hint: rk.hint,
         explanation: rk.explanation,
-        solverPayload: rk.A ? { mode: "subspaces", subA: rk.A } : null,
+        solverPayload: rk.A ? { mode: "rref", rrefA: rk.A, rrefAug: false, rrefTab: "cases" } : null,
       };
     }
 
@@ -4388,7 +4695,7 @@
         b_num: ap.b_num || null,
         hint: ap.hint,
         explanation: ap.explanation,
-        solverPayload: { mode: "subspaces", subA: ap.A_num },
+        solverPayload: { mode: "rref", rrefA: ap.A_num, rrefB: ap.b_num || null, rrefAug: Boolean(ap.b_num) },
       };
     }
 
@@ -4470,7 +4777,7 @@
         expected: sub.R,
         hint: "Eliminate downward to U, scale pivot rows to 1, then eliminate upward above every pivot",
         explanation: `Pivot columns are ${sub.pivotCols.map(c => c + 1).join(", ")} (rank ${sub.rank}); exact RREF R verified`,
-        solverPayload: { mode: "subspaces", subA: A },
+        solverPayload: { mode: "rref", rrefA: A, rrefAug: false },
       };
     }
 
@@ -4882,6 +5189,7 @@
     determinantStudio,
     cramersRule,
     analyzeSubspaces,
+    rrefWithSteps,
     analyzeVectors,
     triangleArea,
     boxVolume,
