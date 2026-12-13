@@ -699,33 +699,68 @@
     {
       id: "vec-independence-basis",
       category: "subspaces",
-      section: "§4.1–4.2",
+      section: "§3.4, §4.1–4.4",
       title: "Subspaces, Linear Independence, Span, Basis & Dimension",
       shortLabel: "Subspaces & Basis",
-      summary: "Test whether a set is a valid subspace, check linear independence with pivots, and find a basis and dimension.",
-      tags: ["subspace", "independent", "dependent", "linearly independent", "span", "basis", "dimension", "origin", "vector space", "4.1", "4.2"],
+      summary: "Test subspaces, check linear independence with pivots and instant shortcuts, find bases & dimensions for C(A), C(Aᵀ), and N(A), and complete a basis for ℝ³.",
+      tags: ["subspace", "independent", "dependent", "linearly independent", "span", "basis", "dimension", "row space", "column space", "nullspace", "complete basis", "origin", "vector space", "3.4", "4.1", "4.2", "4.4"],
       tryMode: "subspaces",
-      intuition: "A subspace is a flat sheet (point, line, plane, ...) passing through the origin $0$ that never leaks out under addition or scaling. A basis is a minimal independent spanning set.",
+      drillKind: "basis_3spaces",
+      intuition: "A basis is the minimum 'starter kit' of vectors (like North, East, Up in $\\mathbb{R}^3$) that builds EVERY vector in the space with ZERO wasted/redundant vectors. Dimension is simply the count of vectors in that starter kit.",
       steps: [
         {
-          heading: "Subspace test (always check 0 FIRST!)",
-          text: "A subset $S \\subseteq \\mathbb{R}^n$ is a valid subspace if and only if:",
+          heading: "1. Subspace test (always check 0 FIRST!)",
+          text: "A subset $S \\subseteq \\mathbb{R}^n$ is a valid subspace if and only if it is a flat sheet through the origin:",
           math: [
             R`\text{(1) } 0 \in S, \qquad \text{(2) } v, w \in S \implies v + w \in S, \qquad \text{(3) } v \in S \implies c v \in S \; (\forall c \in \mathbb{R})`,
           ],
         },
         {
-          heading: "Testing Linear Independence & finding a Basis",
-          text: "Put $v_1, \\dots, v_n$ as the columns of $A$ and eliminate to $U$:",
+          heading: "2. Testing Linear Independence (Glue Vectors into Matrix A)",
+          text: "Put $v_1, \\dots, v_n$ side-by-side as the **columns** of $A$ ($m$ rows = entries per vector, $n$ cols = number of vectors) and eliminate to $U$:",
           math: [
-            R`\text{Independent} \iff \text{rank } r = n \iff N(A) = \{0\}`,
-            R`\text{Basis of } \operatorname{span}\{v_1,\dots,v_n\} = \text{original pivot columns of } A, \qquad \dim = r`,
+            R`\begin{aligned}
+            &\text{Independent} && \iff \text{NO free columns } (r = n,\; \text{only } x = 0 \text{ solves } Ax = 0). \\
+            &\text{Dependent} && \iff \text{at least 1 free column } (r < n,\; Ax = 0 \text{ has a non-zero } s).
+            \end{aligned}`,
+            R`\text{Instant traps: } \;\; n > m \text{ (cols} > \text{rows)} \implies \text{DEPENDENT!} \qquad 0 \in \{v_i\} \implies \text{DEPENDENT!}`,
+          ],
+        },
+        {
+          heading: "3. The 3 Fundamental Matrix Bases & Dimensions",
+          text: "For any $m \\times n$ matrix $A$ with rank $r$: **row operations preserve the Row Space** $C(A^T)$, but **change the Column Space** $C(A)$!",
+          math: [
+            R`\begin{array}{l|c|l|c}
+            \textbf{Subspace} & \textbf{Lives in} & \textbf{Exact Basis} & \textbf{Dimension} \\ \hline
+            \text{Column space } C(A) & \mathbb{R}^m \text{ (rows)} & r \text{ ORIGINAL pivot columns of } A \text{ (never } U\text{!)} & r \\
+            \text{Row space } C(A^T) & \mathbb{R}^n \text{ (cols)} & r \text{ non-zero rows of } U \text{ or } R & r \\
+            \text{Nullspace } N(A) & \mathbb{R}^n \text{ (cols)} & n - r \text{ special solutions } s_1, \dots, s_{n-r} \text{ from } R & n - r
+            \end{array}`,
+          ],
+        },
+        {
+          heading: "4. Why C(Aᵀ) Uses U/R While C(A) Must Use Original A",
+          text: "Watch one tiny $2 \\times 2$ row operation: the row `(1, 2)` stays identical, while the column rotates from `[1, 2]ᵀ` to `[1, 0]ᵀ`!",
+          math: [
+            R`A = \begin{bmatrix} 1 & 2 \\ 2 & 4 \end{bmatrix} \xrightarrow{R_2 - 2R_1} U = \begin{bmatrix} 1 & 2 \\ 0 & 0 \end{bmatrix}
+            \implies C(A^T) = C(U^T) = \operatorname{span}\{(1,2)\},\;\; C(A) \neq C(U)`,
+          ],
+        },
+        {
+          heading: "5. Basis for ℝⁿ, Completing a Basis & Invertible AV Theorem",
+          text: "In $\\mathbb{R}^3$: 1 pivot = line ($\\dim 1$), 2 pivots = plane ($\\dim 2$), 3 pivots = full basis for $\\mathbb{R}^3$ ($\\dim 3$):",
+          math: [
+            R`\text{Basis for } \mathbb{R}^n \iff \text{EXACTLY } n \text{ vectors AND } \det(A) \neq 0 \text{ (invertible)}`,
+            R`\text{Complete } \{v_1, v_2\} \text{ to a basis of } \mathbb{R}^3 \iff \text{pick ANY } v_3 \text{ with } \det([v_1, v_2, v_3]) \neq 0`,
+            R`\text{If } V = [v_1,\dots,v_n] \text{ is a basis and } \det(A) \neq 0 \implies \det(AV) = \det(A)\det(V) \neq 0 \implies Av_1,\dots,Av_n \text{ is a basis!}`,
           ],
         },
       ],
       rules: [
-        "Any set containing the zero vector $0$ is automatically linearly DEPENDENT.",
-        "More than $n$ vectors in $\\mathbb{R}^n$ (e.g. 4 vectors in $\\mathbb{R}^3$) are ALWAYS linearly dependent.",
+        "Don't mix up WHERE C(A) lives (ℝᵐ = rows) with its DIMENSION (r = pivots)! A flat sheet in a 3D room lives in ℝ³ (m = 3) but has dimension 2 (r = 2).",
+        "When rows > cols (tall matrix, e.g. 2 vectors in ℝ³), shape alone does NOT decide independence — eliminate to U and check whether r = cols.",
+        "Any set containing the zero vector 0 is automatically linearly DEPENDENT.",
+        "More than m vectors in ℝᵐ (e.g. 4 vectors in ℝ³) are ALWAYS linearly dependent; fewer than m vectors can NEVER span ℝᵐ.",
       ],
     },
 
@@ -912,6 +947,9 @@
     axb_cond: ["subspaces-axb", "subspaces-col-null"],
     axb_param: ["subspaces-axb", "subspaces-col-null"],
     axb_cases: ["subspaces-axb", "subspaces-col-null"],
+    indep_basis_q: ["vec-independence-basis", "subspaces-col-null"],
+    basis_3spaces: ["vec-independence-basis", "subspaces-col-null"],
+    complete_basis: ["vec-independence-basis", "det-3x3-cofactor"],
     inv2_drill: ["inv-formulas", "inv-gauss-jordan"],
     inv3_drill: ["inv-gauss-jordan", "inv-cofactor", "inv-formulas"],
     det3: ["det-3x3-cofactor", "det-sarrus", "det-pivots", "det-4x4-combo"],

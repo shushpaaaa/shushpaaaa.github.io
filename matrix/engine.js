@@ -1371,6 +1371,50 @@
         explanation: ap.explanation,
       };
     }
+    if (kind === "indep_basis_q") {
+      const ib = buildVerifiedIndepBasisQ(diff);
+      return {
+        kind, difficulty: diff,
+        prompt: ib.prompt,
+        ruleBadge: ib.ruleBadge,
+        A: ib.A || null,
+        given: ib.given || [],
+        choices: ib.choices,
+        expectedChoice: ib.expected,
+        hint: ib.hint,
+        explanation: ib.explanation,
+      };
+    }
+    if (kind === "basis_3spaces") {
+      const b3 = buildVerifiedBasis3Spaces(diff);
+      return {
+        kind, difficulty: diff,
+        answerType: "multi_matrix",
+        prompt: b3.prompt,
+        ruleBadge: b3.ruleBadge,
+        A: b3.A,
+        given: b3.given,
+        expectedMatrices: b3.expectedMatrices,
+        hint: b3.hint,
+        explanation: b3.explanation,
+      };
+    }
+    if (kind === "complete_basis") {
+      const cb = buildVerifiedCompleteBasis(diff);
+      return {
+        kind, difficulty: diff,
+        answerType: "vector",
+        prompt: cb.prompt,
+        ruleBadge: cb.ruleBadge,
+        A: cb.A,
+        given: cb.given,
+        answerLabel: "v₃",
+        expectedVec: cb.exampleV3,
+        expected: cb.exampleV3,
+        hint: cb.hint,
+        explanation: cb.explanation,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1429,7 +1473,7 @@
       ],
     },
     {
-      id: "subspaces", name: "Column, nullspace & Ax = b", section: "§4.1–4.3",
+      id: "subspaces", name: "Subspaces, Ax = b & Basis", section: "§4.1–4.4",
       subtypes: [
         { id: "sub_check", label: "Subspace test (Yes / No)" },
         { id: "col_space_q", label: "Column space C(A) mastery" },
@@ -1440,6 +1484,9 @@
         { id: "axb_cond", label: "Solvability condition on (b₁, b₂, b₃)" },
         { id: "axb_param", label: "Find unknown d in b or q in A" },
         { id: "axb_cases", label: "4 Rank Cases (0, 1, or ∞ solutions)" },
+        { id: "indep_basis_q", label: "Independence, span & basis for ℝⁿ" },
+        { id: "basis_3spaces", label: "Bases of C(A), C(Aᵀ) & N(A)" },
+        { id: "complete_basis", label: "Complete a basis for ℝ³ (find v₃)" },
       ],
     },
   ];
@@ -3437,6 +3484,361 @@
     };
   }
 
+  // =========================================================================
+  // INDEPENDENCE, BASIS & DIMENSION GENERATORS (L 29 / §3.4–4.4)
+  // =========================================================================
+  function colsToVectors(A) {
+    const m = A.length, n = A[0].length;
+    const vecs = [];
+    for (let j = 0; j < n; j++) {
+      vecs.push(Array.from({ length: m }, (_, i) => A[i][j]));
+    }
+    return vecs;
+  }
+
+  function vectorsToMatrix(vecs) {
+    const m = vecs[0].length, n = vecs.length;
+    return Array.from({ length: m }, (_, i) => Array.from({ length: n }, (_, j) => vecs[j][i]));
+  }
+
+  function colsToGivenList(A) {
+    const subDigits = ["₁", "₂", "₃", "₄", "₅"];
+    return colsToVectors(A).map((v, j) => ({
+      type: "vector",
+      label: `v${subDigits[j] || (j + 1)}`,
+      data: v,
+    }));
+  }
+
+  let _recentIndepFams = [];
+  function buildVerifiedIndepBasisQ(diff = "normal") {
+    // 1. Are these vectors linearly independent or dependent? (50/50)
+    const makeIndepTest = () => {
+      const wantIndep = Math.random() < 0.5;
+      let A, reason;
+      if (wantIndep) {
+        const shape = diff === "easy" ? pick(["2x2", "3x2", "tri3"]) : pick(["3x3", "3x2", "tri3"]);
+        if (shape === "2x2") {
+          A = buildVerifiedInverse(2, "easy").A;
+          reason = `Gluing v₁, v₂ into 2×2 matrix A gives det(A) = ${det(A).toStr()} ≠ 0 (2 pivots, 0 free columns), so they are linearly independent.`;
+        } else if (shape === "tri3") {
+          const d1 = randNonZero(-2, 2), d2 = randNonZero(-2, 2), d3 = randNonZero(-2, 2);
+          A = fromRaw([
+            [d1, randInt(-2, 2), randInt(-2, 2)],
+            [0, d2, randInt(-2, 2)],
+            [0, 0, d3],
+          ]);
+          reason = `Gluing v₁, v₂, v₃ into A forms an upper triangular matrix with 3 non-zero pivots (${d1}, ${d2}, ${d3}), so rank r = 3 = cols (no free cols) → independent.`;
+        } else if (shape === "3x2") {
+          for (let t = 0; t < 50; t++) {
+            const cand = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-3, 3))));
+            if (analyzeSubspaces(cand).rank === 2) { A = cand; break; }
+          }
+          if (!A) A = fromRaw([[1, 2], [2, 3], [0, 1]]);
+          reason = "Neither vector is a scalar multiple of the other — eliminating the 3×2 matrix A gives 2 pivots (rank r = 2 = cols, 0 free columns) → linearly independent.";
+        } else {
+          A = buildVerifiedInverse(3, "easy").A;
+          reason = `Gluing v₁, v₂, v₃ into 3×3 matrix A gives det(A) = ${det(A).toStr()} ≠ 0 (3 pivots, rank r = 3 = cols), so they are linearly independent.`;
+        }
+      } else {
+        const trap = diff === "easy"
+          ? pick(["wide_2x3", "zero_vec", "mult_3x2", "dep_3x3"])
+          : pick(["wide_3x4", "zero_vec", "dep_3x3", "dep_3x3"]);
+        if (trap === "wide_2x3") {
+          A = Array.from({ length: 2 }, () => Array.from({ length: 3 }, () => Frac.of(randNonZero(-3, 4))));
+          reason = "Instant trap: 3 vectors in ℝ² glue into a 2×3 matrix (cols > rows) — at most 2 pivots, so at least 1 column is ALWAYS free → linearly dependent!";
+        } else if (trap === "wide_3x4") {
+          A = Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => Frac.of(randInt(-3, 3))));
+          reason = "Instant trap: 4 vectors in ℝ³ glue into a 3×4 matrix (cols > rows) — at most 3 pivots, so at least 1 column is ALWAYS free → linearly dependent!";
+        } else if (trap === "zero_vec") {
+          const zIdx = pick([0, 1, 2]);
+          const cols = [
+            [Frac.of(randNonZero(-2, 3)), Frac.of(randInt(-2, 2)), Frac.of(randNonZero(-2, 3))],
+            [Frac.of(randInt(-2, 2)), Frac.of(randNonZero(-2, 3)), Frac.of(randInt(-2, 2))],
+          ];
+          cols.splice(zIdx, 0, [Frac.ZERO, Frac.ZERO, Frac.ZERO]);
+          A = vectorsToMatrix(cols);
+          reason = "Instant trap: any set containing the zero vector (0, 0, 0)ᵀ is ALWAYS linearly dependent (put weight 1 on the zero vector and 0 on the rest!).";
+        } else if (trap === "mult_3x2") {
+          const v = [randNonZero(-2, 3), randNonZero(-2, 3), randNonZero(-2, 3)];
+          const k = pick([-3, -2, 2, 3]);
+          A = vectorsToMatrix([v.map(Frac.of), v.map(x => Frac.of(k * x))]);
+          reason = `v₂ = (${k})·v₁ (they lie on the exact same line), so rank r = 1 < 2 cols → linearly dependent.`;
+        } else {
+          // 3x3 with v3 = a*v1 + b*v2
+          for (let t = 0; t < 50; t++) {
+            const v1 = [randNonZero(-2, 3), randInt(-2, 3), randNonZero(-2, 2)];
+            const v2 = [randInt(-2, 3), randNonZero(-2, 3), randInt(-2, 2)];
+            const a = pick([-2, -1, 1, 2]), b = pick([-2, -1, 1, 2]);
+            const v3 = v1.map((x, i) => a * x + b * v2[i]);
+            const cand = vectorsToMatrix([v1.map(Frac.of), v2.map(Frac.of), v3.map(Frac.of)]);
+            if (analyzeSubspaces(cand).rank === 2 && maxAbsNumDen(cand).maxP <= 9) {
+              A = cand;
+              reason = `v₃ = (${a})·v₁ + (${b})·v₂ — eliminating A yields rank r = 2 < 3 (det(A) = 0, a free column exists), so the 3 vectors lie in one flat plane → linearly dependent.`;
+              break;
+            }
+          }
+          if (!A) {
+            A = fromRaw([[1, 2, 3], [2, 5, 7], [1, 3, 4]]);
+            reason = "v₃ = v₁ + v₂ (rank r = 2 < 3, det(A) = 0) → linearly dependent.";
+          }
+        }
+      }
+      const sub = analyzeSubspaces(A);
+      const isIndep = sub.rank === sub.n;
+      return {
+        fam: isIndep ? "ib_indep_yes" : "ib_indep_no",
+        ruleBadge: `L 29 · Linear independence (${sub.n} vectors in ℝ^${sub.m})`,
+        prompt: "Are these vectors linearly independent or linearly dependent?",
+        A,
+        given: colsToGivenList(A),
+        choices: [
+          { id: "indep", label: "Linearly independent" },
+          { id: "dep", label: "Linearly dependent" },
+        ],
+        expected: isIndep ? "indep" : "dep",
+        hint: "Glue the vectors as columns of matrix A: independent ⇔ NO free columns (rank r = cols, or det(A) ≠ 0 if square). Check cols > rows and zero-vector traps first!",
+        explanation: reason,
+      };
+    };
+
+    // 2. Do these vectors form a BASIS for all of R^3 (or R^2)? (50/50)
+    const makeBasisRn = () => {
+      const wantYes = Math.random() < 0.5;
+      const dim = diff === "easy" ? pick([2, 3]) : 3;
+      let A, reason;
+      if (wantYes) {
+        A = buildVerifiedInverse(dim, "easy").A;
+        reason = `Yes — there are exactly ${dim} vectors in ℝ^${dim} and det(A) = ${det(A).toStr()} ≠ 0 (rank r = ${dim}), so they are both independent AND span all of ℝ^${dim}.`;
+      } else {
+        const failKind = pick(["too_few", "too_many", "singular"]);
+        if (failKind === "too_few") {
+          for (let t = 0; t < 40; t++) {
+            const cand = Array.from({ length: dim }, () => Array.from({ length: dim - 1 }, () => Frac.of(randInt(-2, 3))));
+            if (analyzeSubspaces(cand).rank === dim - 1) { A = cand; break; }
+          }
+          if (!A) A = dim === 3 ? fromRaw([[1, 0], [2, 1], [0, 3]]) : fromRaw([[1], [2]]);
+          reason = `No — you only have ${dim - 1} vector${dim - 1 > 1 ? "s" : ""} in ℝ^${dim} (too few!). A basis for ℝ^${dim} MUST have exactly ${dim} vectors to span the whole space.`;
+        } else if (failKind === "too_many") {
+          A = Array.from({ length: dim }, () => Array.from({ length: dim + 1 }, () => Frac.of(randInt(-2, 3))));
+          reason = `No — you have ${dim + 1} vectors in ℝ^${dim} (too many! cols > rows forces linear dependence). A basis for ℝ^${dim} MUST have exactly ${dim} vectors.`;
+        } else {
+          if (dim === 2) {
+            const v = [randNonZero(-2, 3), randNonZero(-2, 3)];
+            const k = pick([-2, 2, 3]);
+            A = vectorsToMatrix([v.map(Frac.of), v.map(x => Frac.of(k * x))]);
+          } else {
+            const v1 = [1, randInt(-2, 2), randNonZero(-2, 2)];
+            const v2 = [randInt(-2, 2), 1, randInt(-2, 2)];
+            const a = pick([-1, 1, 2]), b = pick([-2, -1, 1, 2]);
+            const v3 = v1.map((x, i) => a * x + b * v2[i]);
+            A = vectorsToMatrix([v1.map(Frac.of), v2.map(Frac.of), v3.map(Frac.of)]);
+          }
+          reason = `No — even though there are ${dim} vectors, det(A) = 0 (rank r < ${dim}), so they are dependent and fail to span all of ℝ^${dim}.`;
+        }
+      }
+      const sub = analyzeSubspaces(A);
+      const isBasis = sub.m === dim && sub.n === dim && sub.rank === dim;
+      return {
+        fam: isBasis ? "ib_basis_yes" : "ib_basis_no",
+        ruleBadge: `L 29 · Basis test for ℝ^${dim}`,
+        prompt: `Do these ${sub.n} vector${sub.n > 1 ? "s" : ""} form a BASIS for all of ℝ^${dim}?`,
+        A,
+        given: colsToGivenList(A),
+        choices: [
+          { id: "yes", label: `Yes, they are a basis for ℝ^${dim}` },
+          { id: "no", label: `No, NOT a basis for ℝ^${dim}` },
+        ],
+        expected: isBasis ? "yes" : "no",
+        hint: `A basis for ℝ^${dim} needs EXACTLY ${dim} vectors AND det(A) ≠ 0 (rank r = ${dim}). Check count first, then det(A) or pivots!`,
+        explanation: reason,
+      };
+    };
+
+    // 3. Prof. Wang Slide 36: If v1..vn is a basis and det(A) = k, is Av1..Avn a basis? (50/50)
+    const makeInvertibleAV = () => {
+      const dim = pick([3, 4]);
+      const invertible = Math.random() < 0.5;
+      const d = invertible ? pick([-5, -3, -2, 2, 4, 5, 7]) : 0;
+      const detPhrase = invertible
+        ? `with det(A) = ${d}`
+        : pick(["with det(A) = 0", `with rank(A) = ${dim - 1}`]);
+      return {
+        fam: invertible ? "ib_av_yes" : "ib_av_no",
+        ruleBadge: `L 29 · Basis theorem (AV)`,
+        prompt: `Suppose v₁, …, v${dim === 3 ? "₃" : "₄"} is a basis for ℝ^${dim}, and A is a ${dim}×${dim} matrix ${detPhrase}. Is Av₁, …, Av${dim === 3 ? "₃" : "₄"} ALSO a basis for ℝ^${dim}?`,
+        A: null,
+        given: [],
+        choices: [
+          { id: "yes", label: `Yes, always a basis for ℝ^${dim}` },
+          { id: "no", label: `No, NOT a basis for ℝ^${dim}` },
+        ],
+        expected: invertible ? "yes" : "no",
+        hint: "Put v₁, …, vₙ as columns of matrix V (det V ≠ 0). Then [Av₁, …, Avₙ] = AV, and det(AV) = det(A)·det(V)!",
+        explanation: invertible
+          ? `Yes — V is invertible (det V ≠ 0) and A is invertible (det A = ${d} ≠ 0), so det(AV) = (${d})·det(V) ≠ 0. Thus the columns of AV still form a basis for ℝ^${dim}!`
+          : `No — since A is singular (det A = 0), det(AV) = 0·det(V) = 0! The transformed vectors become linearly dependent and CANNOT form a basis for ℝ^${dim}.`,
+      };
+    };
+
+    // 4. Dimension of span{v1, v2, v3} in R^3 (1, 2, or 3)
+    const makeSpanDim = () => {
+      const targetRank = pick([1, 2, 3]);
+      let A;
+      if (targetRank === 1) {
+        const v = [randNonZero(-2, 3), randNonZero(-2, 3), randNonZero(-2, 3)];
+        const k1 = pick([-2, 2, 3]), k2 = pick([-3, -1, 2]);
+        A = vectorsToMatrix([v.map(Frac.of), v.map(x => Frac.of(k1 * x)), v.map(x => Frac.of(k2 * x))]);
+      } else if (targetRank === 2) {
+        for (let t = 0; t < 40; t++) {
+          const v1 = [1, randInt(-2, 2), randNonZero(-2, 2)];
+          const v2 = [randInt(-2, 2), 1, randInt(-2, 2)];
+          const a = pick([-1, 1, 2]), b = pick([-2, -1, 1, 2]);
+          const v3 = v1.map((x, i) => a * x + b * v2[i]);
+          const cand = vectorsToMatrix([v1.map(Frac.of), v2.map(Frac.of), v3.map(Frac.of)]);
+          if (analyzeSubspaces(cand).rank === 2) { A = cand; break; }
+        }
+        if (!A) A = fromRaw([[1, 1, 2], [1, 2, 3], [2, 3, 5]]);
+      } else {
+        A = buildVerifiedInverse(3, "easy").A;
+      }
+      const sub = analyzeSubspaces(A);
+      const r = sub.rank;
+      const expected = String(r);
+      return {
+        fam: `ib_dim_${r}`,
+        ruleBadge: "L 29 · Dimension of span in ℝ³",
+        prompt: "What is the dimension of the subspace V = span{v₁, v₂, v₃} inside ℝ³?",
+        A,
+        given: colsToGivenList(A),
+        choices: [
+          { id: "1", label: "dim V = 1 (a line)" },
+          { id: "2", label: "dim V = 2 (a plane)" },
+          { id: "3", label: "dim V = 3 (all of ℝ³)" },
+        ],
+        expected,
+        hint: "Glue v₁, v₂, v₃ into A and count the pivots (rank r): 1 pivot → line (dim 1), 2 pivots → plane (dim 2), 3 pivots → all of ℝ³ (dim 3).",
+        explanation: `Eliminating A = [v₁ v₂ v₃] yields ${r} pivot${r > 1 ? "s" : ""} (rank r = ${r}, pivot col${r > 1 ? "s" : ""}: ${sub.pivotCols.map(c => c + 1).join(", ")}), so dim(V) = ${r}.`,
+      };
+    };
+
+    const gens = diff === "easy"
+      ? [makeIndepTest, makeIndepTest, makeBasisRn, makeBasisRn, makeSpanDim]
+      : [makeIndepTest, makeIndepTest, makeBasisRn, makeBasisRn, makeInvertibleAV, makeSpanDim];
+
+    let chosen = null;
+    for (let t = 0; t < 16; t++) {
+      const cand = pick(gens)();
+      if (!_recentIndepFams.includes(cand.fam)) { chosen = cand; break; }
+      chosen = cand;
+    }
+    _recentIndepFams.push(chosen.fam);
+    if (_recentIndepFams.length > 4) _recentIndepFams.shift();
+    return chosen;
+  }
+
+  function buildVerifiedBasis3Spaces(diff = "normal") {
+    // Easy/Normal: 3x3 rank-2 matrix (2 cols in C(A), 2 rows in C(A^T), 1 col in N(A))
+    // Hard: 3x4 rank-2 matrix (2 cols in C(A), 2 rows in C(A^T), 2 cols in N(A))
+    const ax = buildVerifiedAxbComplete(diff === "hard" ? "hard" : "normal");
+    const A = ax.A;
+    const sub = analyzeSubspaces(A);
+    const m = sub.m, n = sub.n, r = sub.rank, nul = sub.nullity;
+
+    // Canonical Basis of C(A): m x r matrix of ORIGINAL pivot columns of A
+    const colBasisMat = Array.from({ length: m }, (_, i) => sub.pivotCols.map(j => A[i][j]));
+    // Canonical Basis of Row Space C(A^T): r x n matrix of non-zero rows of R (any valid basis of row space is accepted!)
+    const rowBasisMat = sub.R.slice(0, r).map(row => [...row]);
+    // Canonical Basis of N(A): n x (n - r) matrix whose columns are the special solutions s_k
+    const nullBasisMat = Array.from({ length: n }, (_, i) => sub.specialSolutions.map(s => s[i]));
+
+    const pColsStr = sub.pivotCols.map(c => c + 1).join(" & ");
+    const fColsStr = sub.freeCols.map(c => c + 1).join(" & ");
+
+    return {
+      A,
+      given: [{ type: "matrix", label: "A", data: A }],
+      ruleBadge: `L 29 · 3 Fundamental Bases (${m}×${n}, rank ${r})`,
+      prompt: `Find a basis for C(A) (put ${r} column vectors of A as a ${m}×${r} matrix), Row Space C(Aᵀ) (put ${r} row vectors of U or R as a ${r}×${n} matrix), and Nullspace N(A) (put ${nul} s-vector${nul > 1 ? "s" : ""} as a ${n}×${nul} matrix). Any valid basis of each space is accepted!`,
+      expectedMatrices: [
+        { label: "C(A) cols", data: colBasisMat },
+        { label: "C(Aᵀ) rows", data: rowBasisMat },
+        { label: "N(A) cols", data: nullBasisMat },
+      ],
+      hint: `Eliminate A → U → R. Pivot columns are ${pColsStr} (rank r = ${r}); free columns are ${fColsStr} (nullity = ${nul}). Remember: grab C(A) from ORIGINAL A, C(Aᵀ) from non-zero rows of U or R, and N(A) from special solutions of R!`,
+      explanation: `Rank r = ${r} (pivot cols ${pColsStr}, free cols ${fColsStr}). C(A) has dim ${r} (original pivot cols of A), Row Space C(Aᵀ) has dim ${r} (non-zero rows of U or R), and N(A) has dim ${nul} (special solutions of R).`,
+    };
+  }
+
+  function buildVerifiedCompleteBasis(diff = "normal") {
+    let v1, v2, exV3, hint, explanation;
+    if (diff === "easy") {
+      // One coordinate is 0 in both v1 and v2 (Slide 33 style!)
+      const zSlot = pick([0, 1, 2]);
+      let a1, a2, b1, b2;
+      for (let t = 0; t < 40; t++) {
+        a1 = randNonZero(-3, 3); a2 = randNonZero(-3, 3);
+        b1 = randNonZero(-3, 3); b2 = randNonZero(-3, 3);
+        if (a1 * b2 - a2 * b1 !== 0) break;
+      }
+      const mk = (x, y) => {
+        const arr = [x, y];
+        arr.splice(zSlot, 0, 0);
+        return arr.map(Frac.of);
+      };
+      v1 = mk(a1, a2);
+      v2 = mk(b1, b2);
+      exV3 = [Frac.ZERO, Frac.ZERO, Frac.ZERO];
+      exV3[zSlot] = Frac.ONE;
+      const coordNames = ["1st (x)", "2nd (y)", "3rd (z)"];
+      hint = `Notice the ${coordNames[zSlot]} entry is 0 in BOTH v₁ and v₂! Pick ANY vector whose ${coordNames[zSlot]} entry is non-zero (like (${exV3.map(v => v.toStr()).join(", ")})ᵀ).`;
+      explanation = `v₁ and v₂ span the 2D coordinate plane where the ${coordNames[zSlot]} entry is 0. ANY v₃ with a non-zero ${coordNames[zSlot]} entry gives det([v₁, v₂, v₃]) ≠ 0 — e.g. (${exV3.map(v => v.toStr()).join(", ")})ᵀ.`;
+    } else {
+      // Non-trivial plane in R^3 (normal vector n = (nx, ny, nz) all non-zero)
+      for (let t = 0; t < 60; t++) {
+        const cand1 = [randNonZero(-2, 3), randNonZero(-2, 3), randNonZero(-2, 3)];
+        const cand2 = [randNonZero(-2, 3), randNonZero(-2, 3), randNonZero(-2, 3)];
+        // Cross product gives normal vector (nx, ny, nz)
+        const nx = cand1[1] * cand2[2] - cand1[2] * cand2[1];
+        const ny = cand1[2] * cand2[0] - cand1[0] * cand2[2];
+        const nz = cand1[0] * cand2[1] - cand1[1] * cand2[0];
+        if (nx === 0 || ny === 0 || nz === 0) continue;
+        if (diff === "normal" && Math.max(Math.abs(nx), Math.abs(ny), Math.abs(nz)) > 4) continue;
+        v1 = cand1.map(Frac.of);
+        v2 = cand2.map(Frac.of);
+        exV3 = [Frac.ZERO, Frac.ZERO, Frac.ONE];
+        const Mtest = vectorsToMatrix([v1, v2, exV3]);
+        if (!det(Mtest).isZero()) {
+          hint = "Pick a super simple vector like (1, 0, 0)ᵀ, (0, 1, 0)ᵀ, or (0, 0, 1)ᵀ and check that det([v₁, v₂, v₃]) ≠ 0!";
+          explanation = `v₁ and v₂ span a 2D plane in ℝ³. Any vector v₃ with det([v₁, v₂, v₃]) ≠ 0 completes a basis for ℝ³ — for example v₃ = (0, 0, 1)ᵀ gives det = ${det(Mtest).toStr()} ≠ 0.`;
+          break;
+        }
+      }
+      if (!v1) {
+        v1 = [Frac.ONE, Frac.ONE, Frac.of(2)];
+        v2 = [Frac.ONE, Frac.of(2), Frac.of(3)];
+        exV3 = [Frac.ZERO, Frac.ZERO, Frac.ONE];
+        hint = "Notice both v₁ and v₂ satisfy x + y = z. Pick ANY vector with x + y ≠ z (like (0, 0, 1)ᵀ)!";
+        explanation = "Any vector v₃ with det([v₁, v₂, v₃]) ≠ 0 works — e.g. v₃ = (0, 0, 1)ᵀ gives det = 1 ≠ 0.";
+      }
+    }
+
+    const A = vectorsToMatrix([v1, v2]);
+    return {
+      A,
+      v1, v2,
+      exampleV3: exV3,
+      given: [
+        { type: "vector", label: "v₁", data: v1 },
+        { type: "vector", label: "v₂", data: v2 },
+      ],
+      ruleBadge: "L 29 · Complete a basis for ℝ³",
+      prompt: "Enter ANY vector v₃ in ℝ³ that completes {v₁, v₂, v₃} into a basis for all of ℝ³ (any v₃ with det([v₁, v₂, v₃]) ≠ 0 is accepted!).",
+      hint,
+      explanation,
+    };
+  }
+
   function makeQuestion(genId, difficulty) {
     const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
 
@@ -3990,6 +4392,56 @@
       };
     }
 
+    if (genId === "indep_basis_q") {
+      const ib = buildVerifiedIndepBasisQ(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.4", difficulty: diff,
+        title: "Independence & Basis",
+        prompt: ib.prompt,
+        ruleBadge: ib.ruleBadge,
+        given: ib.given || [],
+        answerType: "choice",
+        choices: ib.choices,
+        expected: ib.expected,
+        hint: ib.hint,
+        explanation: ib.explanation,
+        solverPayload: ib.A ? { mode: "subspaces", subA: ib.A } : null,
+      };
+    }
+
+    if (genId === "basis_3spaces") {
+      const b3 = buildVerifiedBasis3Spaces(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.4", difficulty: diff,
+        title: "Bases of C(A), C(Aᵀ) & N(A)",
+        prompt: b3.prompt,
+        ruleBadge: b3.ruleBadge,
+        given: b3.given,
+        answerType: "multi_matrix",
+        expectedMatrices: b3.expectedMatrices,
+        hint: b3.hint,
+        explanation: b3.explanation,
+        solverPayload: { mode: "subspaces", subA: b3.A },
+      };
+    }
+
+    if (genId === "complete_basis") {
+      const cb = buildVerifiedCompleteBasis(diff);
+      return {
+        genId, topic: "subspaces", section: "§4.4", difficulty: diff,
+        title: "Complete a basis for ℝ³",
+        prompt: cb.prompt,
+        ruleBadge: cb.ruleBadge,
+        given: cb.given,
+        answerType: "vector",
+        answerLabel: "v₃",
+        expected: cb.exampleV3,
+        hint: cb.hint,
+        explanation: cb.explanation,
+        solverPayload: { mode: "subspaces", subA: cb.A },
+      };
+    }
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -4143,6 +4595,44 @@
       const parsedVec = [];
       const states = [];
       let right = 0;
+
+      // Algebraic determinant check for Complete a Basis in R^3: ANY v3 with det([v1, v2, v3]) != 0 is 100% CORRECT!
+      if (q.genId === "complete_basis" || q.kind === "complete_basis") {
+        for (let i = 0; i < n; i++) parsedVec.push(tryParseFrac(arr[i]));
+        if (parsedVec.some(v => v === null)) {
+          return {
+            correct: false,
+            rightCount: parsedVec.filter(v => v !== null).length,
+            totalCount: n,
+            cellStates: [parsedVec.map(v => v !== null)],
+            note: "Enter exact integers or fractions for all 3 entries of v₃.",
+          };
+        }
+        const v1 = q.given[0].data;
+        const v2 = q.given[1].data;
+        const M = vectorsToMatrix([v1, v2, parsedVec]);
+        const d = det(M);
+        if (!d.isZero()) {
+          return {
+            correct: true,
+            rightCount: n,
+            totalCount: n,
+            cellStates: [Array(n).fill(true)],
+            note: `Verified det([v₁, v₂, v₃]) = ${d.toStr()} ≠ 0 — valid basis for ℝ³!`,
+          };
+        }
+        const isZero = parsedVec.every(v => v.isZero());
+        return {
+          correct: false,
+          rightCount: 0,
+          totalCount: n,
+          cellStates: [Array(n).fill(false)],
+          note: isZero
+            ? "The zero vector (0, 0, 0)ᵀ is always dependent — pick a vector outside the plane of v₁ and v₂."
+            : "det([v₁, v₂, v₃]) = 0 — your v₃ lies inside the flat plane spanned by v₁ and v₂! Change one entry to pop out of the plane.",
+        };
+      }
+
       for (let i = 0; i < n; i++) {
         const p = tryParseFrac(arr[i]);
         parsedVec.push(p);
@@ -4182,6 +4672,47 @@
           pMat.push(pRow);
         }
         parsedMats.push(pMat);
+      }
+
+      // Algebraic basis equivalence check for 3 Fundamental Bases: C(A), C(A^T), N(A)
+      if ((q.genId === "basis_3spaces" || q.kind === "basis_3spaces") && parsedMats.length === 3) {
+        const A = q.given ? q.given[0].data : q.A;
+        const sub = analyzeSubspaces(A);
+        const r = sub.rank, nul = sub.nullity;
+        const AT = transpose(A);
+
+        const isMatParsed = M => M.every(row => row.every(v => v !== null));
+        const okCol = isMatParsed(parsedMats[0])
+          && analyzeSubspaces(parsedMats[0]).rank === r
+          && colsToVectors(parsedMats[0]).every(col => isInColumnSpace(A, col));
+        const okRow = isMatParsed(parsedMats[1])
+          && analyzeSubspaces(parsedMats[1]).rank === r
+          && parsedMats[1].every(row => isInColumnSpace(AT, row));
+        const okNull = isMatParsed(parsedMats[2])
+          && analyzeSubspaces(parsedMats[2]).rank === nul
+          && mul(A, parsedMats[2]).every(row => row.every(v => v.isZero()));
+
+        const blockOk = [okCol, okRow, okNull];
+        const cellStates = specs.map((sp, k) => {
+          if (blockOk[k]) return sp.data.map(row => row.map(() => true));
+          return sp.data.map((row, i) => row.map((v, j) => parsedMats[k][i][j] !== null && parsedMats[k][i][j].eq(v)));
+        });
+        const rightCount = cellStates.reduce((acc, mSt) => acc + mSt.reduce((a, rSt) => a + rSt.filter(Boolean).length, 0), 0);
+
+        if (okCol && okRow && okNull) {
+          return { correct: true, rightCount: totalCells, totalCount: totalCells, cellStates, note: "" };
+        }
+        const notes = [];
+        if (!okCol) {
+          if (isMatParsed(parsedMats[0]) && colsToVectors(parsedMats[0]).every(col => isInColumnSpace(sub.R, col))) {
+            notes.push("C(A) trap: you entered columns from U/R instead of the ORIGINAL pivot columns of A (row ops change C(A)!)");
+          } else {
+            notes.push("C(A) basis must be r independent columns from ORIGINAL A.");
+          }
+        }
+        if (!okRow) notes.push("C(Aᵀ) basis must be r independent rows of U, R, or A.");
+        if (!okNull) notes.push("N(A) basis must be independent non-zero vectors satisfying A·s = 0.");
+        return { correct: false, rightCount, totalCount: totalCells, cellStates, note: notes.join(" ") };
       }
 
       // Algebraic verification for PA = LU (accepts ANY valid permutation P, unit lower L, upper U with PA = LU!)

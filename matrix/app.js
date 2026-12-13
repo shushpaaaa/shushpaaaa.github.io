@@ -1475,11 +1475,11 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         state.drillInputs = state.drill.expectedMatrices.map(sp =>
           Array.from({ length: sp.data.length }, () => Array(sp.data[0].length).fill(""))
         );
+      } else if (state.drill.expectedVec) {
+        state.drillInputs = [Array(state.drill.expectedVec.length).fill("")];
       } else if (state.drill.expected) {
         const m = state.drill.expected.length, n = state.drill.expected[0].length;
         state.drillInputs = Array.from({ length: m }, () => Array(n).fill(""));
-      } else if (state.drill.expectedVec) {
-        state.drillInputs = [Array(state.drill.expectedVec.length).fill("")];
       } else {
         state.drillInputs = [[""]];
       }
@@ -1505,6 +1505,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       { id: "axb_cond", label: "b₁,b₂,b₃" },
       { id: "axb_param", label: "Find d / q" },
       { id: "axb_cases", label: "Rank cases" },
+      { id: "indep_basis_q", label: "Indep / Basis" },
+      { id: "basis_3spaces", label: "3 Bases" },
+      { id: "complete_basis", label: "Complete v₃" },
     ];
 
     const diffs = [
@@ -1584,6 +1587,35 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 48px);">${cells.join("")}</div></div>`;
       });
       inputArea = `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
+    } else if (d.expectedVec) {
+      const n = d.expectedVec.length;
+      const grade = (state.drillChecked && d.kind === "complete_basis")
+        ? E.gradeExamAnswer(d, state.drillInputs)
+        : null;
+      const cells = [];
+      for (let i = 0; i < n; i++) {
+        totalCells++;
+        const raw = state.drillInputs[0][i];
+        let ok;
+        if (grade) {
+          ok = grade.cellStates[0][i];
+        } else {
+          const parsed = E.tryParseFrac(raw);
+          ok = parsed !== null && parsed.eq(d.expectedVec[i]);
+        }
+        if (ok) rightCells++;
+        const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        cells.push(`<input type="text" class="${cls}" data-drill="0:${i}" value="${escapeHtml(raw)}">`);
+      }
+      if (grade) {
+        allCorrect = grade.correct;
+        rightCells = grade.rightCount;
+        drillNote = grade.note || "";
+      } else {
+        allCorrect = state.drillChecked && rightCells === totalCells;
+      }
+      const vecLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "s";
+      inputArea = `<div class="mat-wrap"><span class="mat-label">${vecLbl} =</span><div class="mat-frame" style="grid-template-columns: 60px;">${cells.join("")}</div></div>`;
     } else if (d.expected) {
       const m = d.expected.length, n = d.expected[0].length;
       const cells = [];
@@ -1599,20 +1631,6 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
         }
       }
       inputArea = `<div class="mat-wrap"><span class="mat-label">Your answer =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div></div>`;
-      allCorrect = state.drillChecked && rightCells === totalCells;
-    } else if (d.expectedVec) {
-      const n = d.expectedVec.length;
-      const cells = [];
-      for (let i = 0; i < n; i++) {
-        totalCells++;
-        const raw = state.drillInputs[0][i];
-        const parsed = E.tryParseFrac(raw);
-        const ok = parsed !== null && parsed.eq(d.expectedVec[i]);
-        if (ok) rightCells++;
-        const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
-        cells.push(`<input type="text" class="${cls}" data-drill="0:${i}" value="${escapeHtml(raw)}">`);
-      }
-      inputArea = `<div class="mat-wrap"><span class="mat-label">s =</span><div class="mat-frame" style="grid-template-columns: 60px;">${cells.join("")}</div></div>`;
       allCorrect = state.drillChecked && rightCells === totalCells;
     } else {
       totalCells = 1;
@@ -1637,10 +1655,12 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       if (d.expectedMatrices) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => sp.isScalar ? `<div class="mono-block">${formatMathHtml(sp.label)} = ${escapeHtml(fmt(sp.data[0][0]))}</div>` : renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
           + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
+      } else if (d.expectedVec) {
+        const vecLbl = d.answerLabel ? d.answerLabel : "s";
+        revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderVector(d.expectedVec, d.kind === "complete_basis" ? "Example v₃" : vecLbl)}</div>`
+          + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else if (d.expected) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.kind === "lu3" ? "U" : "A⁻¹" })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`;
-      } else if (d.expectedVec) {
-        revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderVector(d.expectedVec, "s")}</div>`;
       } else {
         const scalarLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "det(A)";
         revealHtml = `<div class="mono-block" style="margin-top:16px;">${scalarLbl} = ${fmt(d.expectedScalar)}</div>`
@@ -1684,13 +1704,15 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
               ? "Eliminate [A | b] to [U | c] (you can stop at U!) and set the zero row's right-hand side equal to 0"
               : (d.kind === "axb_cases"
                   ? "Use the 2 switches: zero rows = m − r (0 possible?) and free cols = n − r (1 vs ∞?)"
-                  : formatMathHtml(d.prompt))));
+                  : (d.kind === "indep_basis_q"
+                      ? "Glue vectors into A: test independence (no free cols), basis for ℝⁿ (exact count & det ≠ 0), and dimension"
+                      : formatMathHtml(d.prompt)))));
 
     return `
       <section class="exam-launch-card">
         <div class="exam-launch-copy">
           <h2 class="exam-launch-title">Full-screen exam mode</h2>
-          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§4.3, Easy / Normal / Hard difficulty, and step-by-step or end-of-exam grading.</p>
+          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§4.4, Easy / Normal / Hard difficulty, and step-by-step or end-of-exam grading.</p>
         </div>
         <button class="btn btn-primary btn-lg" data-action="open-exam-setup">
           <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -3233,7 +3255,9 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
                 ? "Eliminate [A | b] to [U | c] or plug Col 1 and Col 2 of A into each condition and try again"
                 : (q.genId === "axb_cases"
                     ? "Check both switches: zero rows = m − r (0 possible?) and free cols = n − r (1 vs ∞?) and try again"
-                    : "Re-check all 3 subspace rules (zero, scaling, and addition) and try again")))
+                    : (q.genId === "indep_basis_q"
+                        ? "Glue the vectors as columns of A: check count (cols vs rows), zero vector, pivots r, or det(A) and try again"
+                        : "Re-check all 3 subspace rules (zero, scaling, and addition) and try again"))))
         : `${grade.rightCount} of ${grade.totalCount} entries match — fix the highlighted cells and try again`);
       feedbackHtml = `
         <div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--hairline);">
@@ -3322,7 +3346,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : "Select your verdict (test zero, scaling, and addition)")) : "Your answer (exact integer or fraction such as -3/2)")}</span>
+            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : "Select your verdict (test zero, scaling, and addition)"))) : (q.genId === "complete_basis" ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : "Your answer (exact integer or fraction such as -3/2)")))}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -4289,7 +4313,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (!d.A) return;
-        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases") {
+        if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases" || d.kind === "indep_basis_q" || d.kind === "basis_3spaces" || d.kind === "complete_basis") {
           state.subM = d.A.length; state.subN = d.A[0].length;
           state.subA = d.A.map(r => r.map(v => v.toStr()));
           state.mode = "subspaces";
