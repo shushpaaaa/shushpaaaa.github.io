@@ -1438,7 +1438,6 @@
         ${ev.questions.map((q, i) => {
           const g = ev.grades[i];
           const ok = g && g.correct;
-          const userText = S.formatUserAnswerText(q, ev.answers[i]);
           const maxAtt = Number((t.settings && t.settings.maxAttempts) || 0);
           const usedAtt = sub.grades_snapshot && Array.isArray(sub.grades_snapshot.attemptsUsed) ? Number(sub.grades_snapshot.attemptsUsed[i] || 0) : 0;
           return `
@@ -1453,13 +1452,19 @@
               </div>
               <p class="exam-q-prompt" style="font-size:14px;">${S.formatMathHtml(q.prompt)}</p>
               ${S.renderGiven(q.given)}
-              <div class="grid-2">
-                <div>
-                  <div class="stat-label" style="margin-bottom:6px;">${S.escapeHtml(sub.student_name)}'s answer</div>
-                  <div class="mono-block">${S.formatMathHtml(userText)}</div>
+              <div class="review-compare">
+                <div class="review-pane review-pane-user">
+                  <div class="review-pane-head">
+                    <span class="review-pane-title">${S.escapeHtml(sub.student_name)}'s answer</span>
+                    <span class="review-pane-tag ${ok ? "is-pos" : "is-neg"}">${ok ? "Verified" : "Needs fix"}</span>
+                  </div>
+                  <div class="eq-flow">${S.renderUserSolution(q, ev.answers[i], g)}</div>
                 </div>
-                <div>
-                  <div class="stat-label" style="margin-bottom:6px;">Exact solution</div>
+                <div class="review-pane review-pane-exact">
+                  <div class="review-pane-head">
+                    <span class="review-pane-title">Exact solution</span>
+                    <span class="review-pane-tag">Reference</span>
+                  </div>
                   <div class="eq-flow">${S.renderExpectedSolution(q)}</div>
                 </div>
               </div>

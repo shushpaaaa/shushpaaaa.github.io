@@ -864,6 +864,83 @@ html.theme-transitioning *::after {
   font-weight: 500;
 }
 
+.mat-cell.cell-wrong {
+  color: var(--neg);
+  font-weight: 600;
+}
+
+.mat-cell.cell-right {
+  color: var(--pos);
+}
+
+.mono-block.is-pos-text {
+  color: var(--pos);
+}
+
+.mono-block.is-neg-text {
+  color: var(--neg);
+}
+
+/* Side-by-side Exam Review Panes (Your answer vs Exact solution) */
+.review-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.review-pane {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  min-width: 0;
+}
+
+.review-pane-user {
+  background: var(--bg-page);
+}
+
+.review-pane-exact {
+  background: var(--bg-raised);
+}
+
+.review-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.review-pane-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.review-pane-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.review-pane-tag.is-pos {
+  color: var(--pos);
+}
+
+.review-pane-tag.is-neg {
+  color: var(--neg);
+}
+
+@media (max-width: 720px) {
+  .review-compare {
+    grid-template-columns: 1fr;
+  }
+}
+
 .mat-cell.pivot {
   background: var(--accent-soft);
   border-color: var(--accent-border);

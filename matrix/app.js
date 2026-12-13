@@ -3063,6 +3063,71 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     `;
   }
 
+  function renderRawMatrix(rawGrid, opts = {}) {
+    const { label = "", cellStates = null, showDiff = false } = opts;
+    const m = rawGrid.length, n = (rawGrid[0] || []).length;
+    const cells = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < n; j++) {
+        const raw = rawGrid[i] && rawGrid[i][j] !== undefined ? String(rawGrid[i][j]).trim() : "";
+        const txt = raw === "" ? "—" : raw;
+        const cls = ["mat-cell"];
+        if (raw === "" || raw === "0") cls.push("zero");
+        if (showDiff && cellStates && cellStates[i] && cellStates[i][j] === false) cls.push("cell-wrong");
+        else if (showDiff && cellStates && cellStates[i] && cellStates[i][j] === true) cls.push("cell-right");
+        cells.push(`<span class="${cls.join(" ")}">${escapeHtml(txt)}</span>`);
+      }
+    }
+    const lblHtml = label ? `<span class="mat-label">${formatMathHtml(label)} =</span>` : "";
+    return `<div class="mat-wrap">${lblHtml}<div class="mat-frame" style="grid-template-columns: repeat(${n}, auto);">${cells.join("")}</div></div>`;
+  }
+
+  function renderUserSolution(q, raw, grade) {
+    if (!hasAnyInput(raw)) {
+      return `<div class="mono-block" style="color:var(--text-muted);">No answer entered</div>`;
+    }
+    const ok = Boolean(grade && grade.correct);
+    const showDiff = Boolean(grade && !grade.correct && grade.cellStates);
+    if (q.answerType === "choice") {
+      const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
+      const lbl = mChoice ? mChoice.label : String(raw[0][0] || "—");
+      return `<span class="status-pill ${ok ? "pos" : "neg"}">${formatMathHtml(lbl)}</span>`;
+    }
+    if (q.answerType === "b_equation") {
+      const txt = (raw && raw[0] && raw[0][0]) ? String(raw[0][0]).trim() : "—";
+      const rendered = txt === "—" ? "—" : renderLatexSnippet(txt);
+      return `<div class="mono-block ${ok ? "is-pos-text" : (grade ? "is-neg-text" : "")}" style="font-size:15px;">${rendered}</div>`;
+    }
+    if (q.answerType === "scalar") {
+      const val = (raw && raw[0] && raw[0][0]) ? String(raw[0][0]).trim() : "—";
+      return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(val)}</div>`;
+    }
+    if (q.answerType === "pair") {
+      const v0 = (raw && raw[0] && raw[0][0]) ? String(raw[0][0]).trim() : "—";
+      const v1 = (raw && raw[0] && raw[0][1]) ? String(raw[0][1]).trim() : "—";
+      return `<div class="mono-block">${formatMathHtml(q.answerLabels[0])} = ${escapeHtml(v0)}  ·  ${formatMathHtml(q.answerLabels[1])} = ${escapeHtml(v1)}</div>`;
+    }
+    if (q.answerType === "vector") {
+      const vec = (raw && raw[0]) || [];
+      const colGrid = vec.map(v => [v]);
+      const colStates = showDiff && grade.cellStates[0] ? grade.cellStates[0].map(st => [st]) : null;
+      return renderRawMatrix(colGrid, { label: q.answerLabel || "x", cellStates: colStates, showDiff });
+    }
+    if (q.answerType === "multi_matrix") {
+      return q.expectedMatrices.map((sp, k) => {
+        const mat = (raw && raw[k]) || sp.data.map(r => r.map(() => ""));
+        const mStates = showDiff && grade.cellStates[k] ? grade.cellStates[k] : null;
+        if (sp.isScalar && sp.data.length === 1 && sp.data[0].length === 1) {
+          const val = (mat[0] && mat[0][0] !== undefined && String(mat[0][0]).trim() !== "") ? String(mat[0][0]).trim() : "—";
+          const badCls = (showDiff && mStates && mStates[0] && mStates[0][0] === false) ? " is-neg-text" : "";
+          return `<div class="mono-block${badCls}">${formatMathHtml(sp.label)} = ${escapeHtml(val)}</div>`;
+        }
+        return renderRawMatrix(mat, { label: sp.label, cellStates: mStates, showDiff });
+      }).join("");
+    }
+    return renderRawMatrix(raw, { label: q.answerLabel || "Answer", cellStates: showDiff ? grade.cellStates : null, showDiff });
+  }
+
   function renderExpectedSolution(q) {
     if (q.answerType === "choice") {
       const match = (q.choices || []).find(c => c.id === q.expected);
@@ -3070,7 +3135,7 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
     }
     if (q.answerType === "b_equation") {
       const txt = q.expectedText || E.formatBExprFrac(q.expected);
-      return `<div class="mono-block">${formatMathHtml(txt)}</div>`;
+      return `<div class="mono-block" style="font-size:15px;">${renderLatexSnippet(txt)}</div>`;
     }
     if (q.answerType === "scalar") {
       return `<div class="mono-block">${formatMathHtml(q.answerLabel || "Answer")} = ${escapeHtml(fmt(q.expected))}</div>`;
@@ -3424,23 +3489,6 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
       const ok = g && g.correct;
       const meta = E.EXAM_TOPICS.find(t => t.id === q.topic) || { name: q.topic };
       const raw = ex.answers[i];
-      let userText = "No answer entered";
-      if (hasAnyInput(raw)) {
-        if (q.answerType === "choice") {
-          const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
-          userText = mChoice ? mChoice.label : raw[0][0];
-        } else if (q.answerType === "b_equation") {
-          userText = (raw && raw[0] && raw[0][0]) ? raw[0][0] : "—";
-        } else if (q.answerType === "scalar") userText = raw[0][0];
-        else if (q.answerType === "pair") userText = `${q.answerLabels[0]} = ${raw[0][0] || "—"}, ${q.answerLabels[1]} = ${raw[0][1] || "—"}`;
-        else if (q.answerType === "vector") userText = `[ ${raw[0].map(v => v || "—").join(", ")} ]ᵀ`;
-        else if (q.answerType === "multi_matrix") {
-          userText = q.expectedMatrices.map((sp, k) =>
-            `${sp.label} =\n` + (raw[k] || []).map(r => `  [ ${r.map(v => v || "—").join("  ")} ]`).join("\n")
-          ).join("\n");
-        } else userText = raw.map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
-      }
-
       const extraAtt = Number(ex.maxAttempts) || 0;
       const usedAtt = Array.isArray(ex.attemptsUsed) ? Number(ex.attemptsUsed[i] || 0) : 0;
 
@@ -3459,13 +3507,19 @@ det = ${fmt(tri.det3)}  →  Area = |${fmt(tri.det3)}| / 2 = ${fmt(tri.area)}${t
           </div>
           <p class="exam-q-prompt" style="font-size:14px;">${formatMathHtml(q.prompt)}</p>
           ${q.given && q.given.length ? `<div class="eq-flow">${q.given.map(item => item.type === "vector" ? renderVector(item.data, item.label) : renderMatrix(item.data, { label: item.label })).join("")}</div>` : ""}
-          <div class="grid-2">
-            <div>
-              <div class="stat-label" style="margin-bottom:6px;">${isSharedView ? "Submitted answer" : "Your answer"}</div>
-              <div class="mono-block">${formatMathHtml(userText)}</div>
+          <div class="review-compare">
+            <div class="review-pane review-pane-user">
+              <div class="review-pane-head">
+                <span class="review-pane-title">${isSharedView ? "Submitted answer" : "Your answer"}</span>
+                <span class="review-pane-tag ${ok ? "is-pos" : "is-neg"}">${ok ? "Verified" : "Needs fix"}</span>
+              </div>
+              <div class="eq-flow">${renderUserSolution(q, raw, g)}</div>
             </div>
-            <div>
-              <div class="stat-label" style="margin-bottom:6px;">Exact solution</div>
+            <div class="review-pane review-pane-exact">
+              <div class="review-pane-head">
+                <span class="review-pane-title">Exact solution</span>
+                <span class="review-pane-tag">Reference</span>
+              </div>
               <div class="eq-flow">${renderExpectedSolution(q)}</div>
             </div>
           </div>
