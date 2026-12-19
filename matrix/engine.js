@@ -1374,41 +1374,182 @@
     return { A, L: f.L, U: f.U };
   }
 
-  function buildVerifiedNullspace(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
-    for (let attempt = 0; attempt < 60; attempt++) {
-      let R;
-      if (diff === "hard") {
-        const f1 = new Frac(BigInt(randNonZero(-3, 3)), BigInt(pick([2, 3])));
-        const f2 = new Frac(BigInt(randNonZero(-3, 3)), BigInt(pick([2, 3])));
-        R = [[Frac.ONE, Frac.ZERO, f1], [Frac.ZERO, Frac.ONE, f2]];
-        const s1 = Frac.of(Number(f1.d));
-        const s2 = Frac.of(Number(f2.d));
-        const mix = [[s1, Frac.ZERO], [Frac.of(randNonZero(-1, 1) * Number(f1.d)), s2]];
-        const A = mul(mix, R);
-        if (hasFractionalEntry(A)) continue;
-        const sub = analyzeSubspaces(A);
-        if (sub.specialSolutions.length === 1 && sub.verifiedNull && hasFractionalEntry([sub.specialSolutions[0]])) {
-          return { A, special: sub.specialSolutions[0], freeCol: sub.freeCols[0], sub };
-        }
-        continue;
-      } else {
-        const lim = diff === "easy" ? 2 : 3;
-        const f1 = randNonZero(-lim, lim), f2 = randNonZero(-lim, lim);
-        R = [[Frac.ONE, Frac.ZERO, Frac.of(f1)], [Frac.ZERO, Frac.ONE, Frac.of(f2)]];
-        const a1 = diff === "easy" ? 1 : randNonZero(-2, 2);
-        const b1 = randNonZero(-2, 2);
-        const mix = [[Frac.ONE, Frac.of(a1)], [Frac.of(b1), Frac.of(a1 * b1 + 1)]];
-        const A = mul(mix, R);
-        const sub = analyzeSubspaces(A);
-        if (sub.specialSolutions.length === 1 && sub.verifiedNull && maxAbsNumDen(A).maxP <= 12) {
-          return { A, special: sub.specialSolutions[0], freeCol: sub.freeCols[0], sub };
+  function buildUnimodularMix(m, diff = "normal") {
+    const E = eye(m);
+    const lim = diff === "easy" ? 1 : 2;
+    const ops = m <= 2 ? 2 : (m === 3 ? 4 : 5);
+    for (let step = 0; step < ops; step++) {
+      const i = step % m;
+      const j = (i + 1 + (step % (m - 1))) % m;
+      const k = randNonZero(-lim, lim);
+      for (let col = 0; col < m; col++) {
+        E[i][col] = E[i][col].add(E[j][col].mul(Frac.of(k)));
+      }
+    }
+    // Ensure bottom rows (when m >= 3) mix non-trivially with upper rows
+    if (m >= 3) {
+      for (let i = 2; i < m; i++) {
+        const k0 = randNonZero(-lim, lim);
+        const k1 = randNonZero(-lim, lim);
+        for (let col = 0; col < m; col++) {
+          E[i][col] = E[i][col]
+            .add(E[0][col].mul(Frac.of(k0)))
+            .add(E[1][col].mul(Frac.of(k1)));
         }
       }
     }
-    const A = fromRaw([[1, 2, 5], [2, 3, 8]]);
+    // Occasional row swap on normal/hard for realistic elimination
+    if (diff !== "easy" && m >= 3 && Math.random() < 0.35) {
+      const r1 = randInt(0, m - 1);
+      const r2 = (r1 + 1) % m;
+      [E[r1], E[r2]] = [E[r2], E[r1]];
+    }
+    return E;
+  }
+
+  function pickPivotCols(n, r) {
+    // Choose r sorted pivot column indices from 0..n-1, biasing col 0 to be a pivot most of the time
+    const all = Array.from({ length: n }, (_, i) => i);
+    const chosen = [];
+    if (Math.random() < 0.8) {
+      chosen.push(0);
+      const rest = all.slice(1);
+      while (chosen.length < r && rest.length) {
+        const idx = randInt(0, rest.length - 1);
+        chosen.push(rest.splice(idx, 1)[0]);
+      }
+    } else {
+      const pool = all.slice();
+      while (chosen.length < r && pool.length) {
+        const idx = randInt(0, pool.length - 1);
+        chosen.push(pool.splice(idx, 1)[0]);
+      }
+    }
+    return chosen.sort((a, b) => a - b);
+  }
+
+  function buildVerifiedNullspace(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    // Always 1 free variable (nullity = 1) so special solution s is a single vector,
+    // with varied shapes across difficulties:
+    const shapes = diff === "easy"
+      ? [[2, 3, 2], [3, 3, 2]]
+      : diff === "normal"
+        ? [[3, 3, 2], [3, 4, 3], [4, 3, 2], [2, 3, 2]]
+        : [[3, 4, 3], [4, 4, 3], [4, 3, 2], [3, 3, 2]];
+
+    const [m, n, targetRank] = pick(shapes);
+    const wantFracs = diff === "hard" && Math.random() < 0.55;
+
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const pCols = pickPivotCols(n, targetRank);
+      const freeCol = Array.from({ length: n }, (_, j) => j).find(j => !pCols.includes(j));
+      if (freeCol === undefined) continue;
+
+      const R = Array.from({ length: m }, () => Array(n).fill(Frac.ZERO));
+      for (let i = 0; i < targetRank; i++) R[i][pCols[i]] = Frac.ONE;
+
+      const lim = diff === "easy" ? 2 : 3;
+      let hasNzInFree = false;
+      for (let i = 0; i < targetRank; i++) {
+        if (freeCol > pCols[i]) {
+          if (wantFracs) {
+            const den = pick([1, 2, 3]);
+            const num = randInt(-3, 3);
+            R[i][freeCol] = new Frac(BigInt(num), BigInt(den));
+          } else {
+            R[i][freeCol] = Frac.of(randInt(-lim, lim));
+          }
+          if (!R[i][freeCol].isZero()) hasNzInFree = true;
+        }
+      }
+      if (!hasNzInFree) continue;
+
+      // Clear row denominators first so A = E * scaledR stays 100% integer
+      const scaledR = R.map(row => {
+        let lcmD = 1n;
+        for (const v of row) if (!v.isZero()) lcmD = (lcmD / bgcd(lcmD, v.d)) * v.d;
+        const mult = new Frac(lcmD, 1n);
+        return row.map(v => v.mul(mult));
+      });
+
+      const E = buildUnimodularMix(m, diff);
+      const A = mul(E, scaledR);
+      if (hasFractionalEntry(A)) continue;
+      if (maxAbsNumDen(A).maxP > (m >= 4 ? 14 : 12)) continue;
+      if (A.some(row => row.every(v => v.isZero()))) continue;
+
+      const sub = analyzeSubspaces(A);
+      if (sub.rank !== targetRank || sub.specialSolutions.length !== 1 || !sub.verifiedNull) continue;
+      if (wantFracs && !hasFractionalEntry([sub.specialSolutions[0]])) continue;
+      return { A, special: sub.specialSolutions[0], freeCol: sub.freeCols[0], sub };
+    }
+    const A = fromRaw([[1, 2, 1, 4], [2, 5, 2, 9], [1, 3, 2, 7]]);
     const sub = analyzeSubspaces(A);
     return { A, special: sub.specialSolutions[0], freeCol: sub.freeCols[0], sub };
+  }
+
+  function buildVerifiedRREF(difficulty = "normal") {
+    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const shapes = diff === "easy"
+      ? [[2, 3, 2], [2, 4, 2], [3, 3, 2]]
+      : diff === "normal"
+        ? [[3, 3, 2], [3, 4, 2], [3, 4, 3], [2, 4, 2], [4, 3, 2]]
+        : [[3, 4, 2], [3, 5, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]];
+
+    const [m, n, targetRank] = pick(shapes);
+    const wantFracs = diff === "hard" && Math.random() < 0.45;
+
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const pCols = pickPivotCols(n, targetRank);
+      const pSet = new Set(pCols);
+      const fCols = Array.from({ length: n }, (_, j) => j).filter(j => !pSet.has(j));
+
+      const R = Array.from({ length: m }, () => Array(n).fill(Frac.ZERO));
+      for (let i = 0; i < targetRank; i++) R[i][pCols[i]] = Frac.ONE;
+
+      const lim = diff === "easy" ? 2 : 3;
+      let anyFrac = false;
+      for (const fc of fCols) {
+        let colNz = false;
+        for (let i = 0; i < targetRank; i++) {
+          if (fc > pCols[i]) {
+            if (wantFracs && Math.random() < 0.45) {
+              const den = pick([2, 3]);
+              const num = randNonZero(-3, 3);
+              const val = new Frac(BigInt(num), BigInt(den));
+              R[i][fc] = val;
+              if (val.d > 1n) anyFrac = true;
+            } else {
+              R[i][fc] = Frac.of(randInt(-lim, lim));
+            }
+            if (!R[i][fc].isZero()) colNz = true;
+          }
+        }
+        if (!colNz && fc > pCols[0]) R[0][fc] = Frac.of(randNonZero(-2, 2));
+      }
+      if (wantFracs && !anyFrac) continue;
+
+      const scaledR = R.map(row => {
+        let lcmD = 1n;
+        for (const v of row) if (!v.isZero()) lcmD = (lcmD / bgcd(lcmD, v.d)) * v.d;
+        const mult = new Frac(lcmD, 1n);
+        return row.map(v => v.mul(mult));
+      });
+
+      const E = buildUnimodularMix(m, diff);
+      const A = mul(E, scaledR);
+      if (hasFractionalEntry(A)) continue;
+      if (maxAbsNumDen(A).maxP > (m >= 4 ? 14 : 12)) continue;
+      if (A.some(row => row.every(v => v.isZero()))) continue;
+      if (matEq(A, R)) continue; // Don't give an already-reduced matrix
+
+      const sub = analyzeSubspaces(A);
+      if (sub.rank !== targetRank || !matEq(sub.R, R)) continue;
+      return { A, sub };
+    }
+    const A = fromRaw([[1, 2, 2, 2], [2, 4, 6, 8], [3, 6, 8, 10]]);
+    return { A, sub: analyzeSubspaces(A) };
   }
 
   function maxLineZeros(A) {
@@ -3063,67 +3204,54 @@
   }
 
   function buildVerifiedAxbComplete(diff = "normal") {
-    // Easy: 2x3 (rank 2, 1 free col, [x_p, s])
-    // Normal: 3x3 (rank 2, 1 free col, 1 zero row, [x_p, s])
-    // Hard: 3x4 (rank 2, 2 free cols, 1 zero row, [x_p, s1, s2])
-    const m = diff === "easy" ? 2 : 3;
-    const n = diff === "easy" ? 3 : diff === "normal" ? 3 : 4;
-    const targetRank = 2;
-    const freeCount = n - targetRank;
-    const pivotChoices = n === 3 ? [[0, 1], [0, 2]] : [[0, 1], [0, 2], [0, 3], [1, 2]];
+    // Varied rectangular & square shapes by difficulty (all with 1 or 2 free variables):
+    // Easy:   2x3 (r=2, 1 free) or 3x3 (r=2, 1 free)
+    // Normal: 3x3 (r=2, 1 free), 2x4 (r=2, 2 free), 3x4 (r=2, 2 free), 3x4 (r=3, 1 free), or 4x3 (r=2, 1 free)
+    // Hard:   3x4 (r=2, 2 free), 3x5 (r=3, 2 free), 4x4 (r=2, 2 free), 4x4 (r=3, 1 free), or 4x5 (r=3, 2 free)
+    const shapes = diff === "easy"
+      ? [[2, 3, 2], [3, 3, 2]]
+      : diff === "normal"
+        ? [[3, 3, 2], [2, 4, 2], [3, 4, 2], [3, 4, 3], [4, 3, 2]]
+        : [[3, 4, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]];
 
-    for (let attempt = 0; attempt < 90; attempt++) {
-      const pCols = pick(pivotChoices);
-      const fCols = [];
-      for (let j = 0; j < n; j++) if (!pCols.includes(j)) fCols.push(j);
+    const [m, n, targetRank] = pick(shapes);
+    const freeCount = n - targetRank;
+
+    for (let attempt = 0; attempt < 110; attempt++) {
+      const pCols = pickPivotCols(n, targetRank);
+      const pSet = new Set(pCols);
+      const fCols = Array.from({ length: n }, (_, j) => j).filter(j => !pSet.has(j));
+      if (fCols.length !== freeCount) continue;
 
       // Build clean integer RREF R (m x n)
       const R = Array.from({ length: m }, () => Array(n).fill(Frac.ZERO));
-      R[0][pCols[0]] = Frac.ONE;
-      R[1][pCols[1]] = Frac.ONE;
+      for (let i = 0; i < targetRank; i++) R[i][pCols[i]] = Frac.ONE;
+
+      const lim = diff === "easy" ? 2 : 3;
       for (const fc of fCols) {
-        if (fc > pCols[0]) R[0][fc] = Frac.of(randInt(-3, 3));
-        if (fc > pCols[1]) R[1][fc] = Frac.of(randInt(-3, 3));
-      }
-      // Guarantee every free column is non-zero so special solutions are non-trivial
-      if (fCols.some(fc => R[0][fc].isZero() && R[1][fc].isZero())) continue;
-
-      // Pick clean non-zero integer d for pivot rows, 0 for zero row
-      const d = Array(m).fill(Frac.ZERO);
-      d[0] = Frac.of(randNonZero(-4, 4));
-      d[1] = Frac.of(randNonZero(-4, 4));
-
-      // Build unimodular integer mixing matrix E (det = ±1) so [A | b] reduces cleanly to [R | d]
-      const E = eye(m);
-      if (m === 2) {
-        const k1 = randNonZero(-2, 2);
-        const k2 = randNonZero(-2, 2);
-        // Row 1 += k1 * Row 2, then Row 2 += k2 * Row 1
-        for (let j = 0; j < m; j++) E[0][j] = E[0][j].add(E[1][j].mul(Frac.of(k1)));
-        for (let j = 0; j < m; j++) E[1][j] = E[1][j].add(E[0][j].mul(Frac.of(k2)));
-      } else {
-        const k12 = randNonZero(-2, 2);
-        const k21 = randNonZero(-2, 2);
-        const k31 = randNonZero(-2, 2);
-        const k32 = randNonZero(-2, 2);
-        // Mix row 1 and row 2 first, then populate row 3 as a combination of both
-        for (let j = 0; j < m; j++) E[0][j] = E[0][j].add(E[1][j].mul(Frac.of(k12)));
-        for (let j = 0; j < m; j++) E[1][j] = E[1][j].add(E[0][j].mul(Frac.of(k21)));
-        for (let j = 0; j < m; j++) {
-          E[2][j] = E[2][j]
-            .add(E[0][j].mul(Frac.of(k31)))
-            .add(E[1][j].mul(Frac.of(k32)));
+        for (let i = 0; i < targetRank; i++) {
+          if (fc > pCols[i]) R[i][fc] = Frac.of(randInt(-lim, lim));
         }
       }
+      // Guarantee every free column is non-zero so special solutions are non-trivial
+      if (fCols.some(fc => R.slice(0, targetRank).every(row => row[fc].isZero()))) continue;
 
+      // Pick clean non-zero integer d for pivot rows, 0 for zero rows
+      const d = Array(m).fill(Frac.ZERO);
+      for (let i = 0; i < targetRank; i++) d[i] = Frac.of(randNonZero(-4, 4));
+
+      // Build unimodular integer mixing matrix E (det = ±1) so [A | b] reduces cleanly to [R | d]
+      const E = buildUnimodularMix(m, diff);
       const A = mul(E, R);
       const b = mulVec(E, d);
 
-      // Keep numbers friendly and ensure no trivial all-zero row or identical rows in A
-      if (maxAbsNumDen(A).maxP > 9) continue;
-      if (b.some(v => Number(v.abs().n) > 16 || v.d !== 1n)) continue;
+      // Keep numbers friendly and ensure no trivial all-zero row
+      const maxA = m >= 4 ? 12 : 10;
+      const maxB = m >= 4 ? 24 : 18;
+      if (maxAbsNumDen(A).maxP > maxA) continue;
+      if (b.some(v => Number(v.abs().n) > maxB || v.d !== 1n)) continue;
       if (A.some(row => row.every(v => v.isZero()))) continue;
-      if (A[0][0].isZero()) continue;
+      if (matEq(A, R)) continue;
 
       const sub = analyzeSubspaces(A);
       if (sub.rank !== targetRank || sub.freeCols.length !== freeCount) continue;
@@ -3131,8 +3259,7 @@
 
       // Build exact particular solution x_p (all free vars = 0)
       const xp = Array(n).fill(Frac.ZERO);
-      xp[sub.pivotCols[0]] = d[0];
-      xp[sub.pivotCols[1]] = d[1];
+      for (let i = 0; i < targetRank; i++) xp[sub.pivotCols[i]] = d[i];
 
       // Independently verify A * xp == b and A * s_k == 0 for every special solution
       const checkB = mulVec(A, xp);
@@ -4045,9 +4172,11 @@
   }
 
   function buildVerifiedBasis3Spaces(diff = "normal") {
-    // Easy/Normal: 3x3 rank-2 matrix (2 cols in C(A), 2 rows in C(A^T), 1 col in N(A))
-    // Hard: 3x4 rank-2 matrix (2 cols in C(A), 2 rows in C(A^T), 2 cols in N(A))
-    const ax = buildVerifiedAxbComplete(diff === "hard" ? "hard" : "normal");
+    // Varied dimensions by difficulty:
+    // Easy:   2x3 or 3x3 (r=2, nul=1)
+    // Normal: 3x3, 2x4, 3x4, or 4x3 (r=2 or 3, nul=1 or 2)
+    // Hard:   3x4, 3x5, 4x4, or 4x5 (r=2 or 3, nul=1 or 2)
+    const ax = buildVerifiedAxbComplete(diff);
     const A = ax.A;
     const sub = analyzeSubspaces(A);
     const m = sub.m, n = sub.n, r = sub.rank, nul = sub.nullity;
@@ -4766,30 +4895,35 @@
     }
 
     if (genId === "rref_find") {
-      const { A, sub } = buildVerifiedNullspace(diff);
+      const { A, sub } = buildVerifiedRREF(diff);
       return {
         genId, topic: "subspaces", section: "§4.2", difficulty: diff,
         title: "Reduced row echelon form R",
-        prompt: `Row-reduce A completely to its Reduced Row Echelon Form R (pivots = 1, zeros above and below pivots)`,
+        prompt: `Row-reduce this ${sub.m}×${sub.n} matrix A completely to its Reduced Row Echelon Form R (pivots = 1, zeros above and below pivots)`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "R",
         expected: sub.R,
         hint: "Eliminate downward to U, scale pivot rows to 1, then eliminate upward above every pivot",
-        explanation: `Pivot columns are ${sub.pivotCols.map(c => c + 1).join(", ")} (rank ${sub.rank}); exact RREF R verified`,
+        explanation: `Pivot columns are ${sub.pivotCols.map(c => c + 1).join(", ")} (rank ${sub.rank}, ${sub.m}×${sub.n}); exact RREF R verified`,
         solverPayload: { mode: "rref", rrefA: A, rrefAug: false },
       };
     }
 
-    // Default: rank_null (Rank r and Nullity n - r)
-    const m = diff === "easy" ? 2 : 3;
-    const n = diff === "easy" ? 3 : diff === "normal" ? 4 : 5;
-    const targetRank = pick([1, 2]);
+    // Default: rank_null (Rank r and Nullity n - r) — varied rectangular, tall, wide, and square dimensions
+    const rankShapes = diff === "easy"
+      ? [[2, 3, [1, 2]], [2, 4, [1, 2]], [3, 3, [1, 2]], [3, 2, [1, 2]]]
+      : diff === "normal"
+        ? [[3, 3, [1, 2, 3]], [3, 4, [1, 2, 3]], [4, 3, [1, 2, 3]], [3, 5, [1, 2, 3]], [4, 4, [2, 3]], [2, 5, [1, 2]]]
+        : [[3, 5, [2, 3]], [4, 4, [2, 3, 4]], [4, 5, [2, 3, 4]], [5, 4, [2, 3, 4]], [4, 3, [2, 3]], [5, 3, [2, 3]]];
+    const [m, n, rankPool] = pick(rankShapes);
+    const targetRank = pick(rankPool);
     let A;
-    for (let attempt = 0; attempt < 40; attempt++) {
+    for (let attempt = 0; attempt < 60; attempt++) {
       const L = Array.from({ length: m }, () => Array.from({ length: targetRank }, () => Frac.of(randInt(-2, 2))));
       const R = Array.from({ length: targetRank }, () => Array.from({ length: n }, () => Frac.of(randInt(-2, 3))));
       const cand = mul(L, R);
+      if (cand.some(row => row.every(v => v.isZero()))) continue;
       const sub = analyzeSubspaces(cand);
       if (sub.rank === targetRank && maxAbsNumDen(cand).maxP <= 12) {
         A = cand;
@@ -4808,7 +4942,7 @@
       expected: [Frac.of(sub.rank), Frac.of(sub.nullity)],
       hint: `Eliminate A to echelon form U and count non-zero pivot rows r. Then nullity = ${sub.n} − r`,
       explanation: `Pivot columns are ${sub.pivotCols.map(c => c + 1).join(", ")} → rank r = ${sub.rank}, nullity = ${sub.n} − ${sub.rank} = ${sub.nullity}`,
-      solverPayload: { mode: "subspaces", subA: A },
+      solverPayload: { mode: "rref", rrefA: A, rrefAug: false },
     };
   }
 

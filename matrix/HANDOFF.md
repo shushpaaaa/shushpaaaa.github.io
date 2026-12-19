@@ -43,6 +43,7 @@ Directory: `/Users/oljashuseynzade/Documents/aurarium/Generated_Study_Materials/
 - **Exact rational type:** `Frac(n, d)` with `BigInt` fields `.n` (numerator) and `.d` (denominator, always `> 0n`), auto-reduced via `bgcd`. Strict input grader `tryParseFrac(str)` rejects empty/malformed/divide-by-zero strings while accepting equivalent fractions and decimals (`2/4` or `0.5` for `1/2`).
 - **Algebraic multi-matrix grading:** `PA = LU` accepts any valid permutation matrix `P`, unit lower triangular `L`, and upper triangular `U` satisfying `P·A = L·U`. `S = L D Lᵀ` verifies unit lower `L`, diagonal `D`, and `Lᵀ` with `L·D·Lᵀ = S`.
 - **Anti-exploit bounds:** `generateExam({ count })` truncates and clamps `count` to exact integers `[1, 30]`; timer clamps to `[1, 120]` minutes.
+- **Varied rectangular/tall/wide/square generator shapes (`Subspaces, Ax = b & Basis`):** `rref_find`, `null_vec`, `rank_null`, `axb_complete`, and `basis_3spaces` use unimodular mixing (`buildUnimodularMix`) and randomized pivot columns (`pickPivotCols`) across Easy (`2×3`, `2×4`, `3×2`, `3×3`), Normal (`2×4`, `2×5`, `3×3`, `3×4`, `3×5`, `4×3`, `4×4`), and Hard (`3×4`, `3×5`, `4×3`, `4×4`, `4×5`, `5×3`, `5×4`, including clean fractional RREF/special-solution entries while keeping input `A` integer).
 
 ---
 
