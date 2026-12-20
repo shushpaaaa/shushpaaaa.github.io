@@ -259,6 +259,11 @@
         expectedMatrices: q.expectedMatrices ? serializeVal(q.expectedMatrices) : undefined,
         A_num: q.A_num ? serializeVal(q.A_num) : undefined,
         b_num: q.b_num ? serializeVal(q.b_num) : undefined,
+        unorderedPair: q.unorderedPair ? true : undefined,
+        unorderedSet: q.unorderedSet ? true : undefined,
+        targetLambda: q.targetLambda ? serializeVal(q.targetLambda) : undefined,
+        eigenVals: q.eigenVals ? serializeVal(q.eigenVals) : undefined,
+        orthoTargets: q.orthoTargets ? serializeVal(q.orthoTargets) : undefined,
         explanation: q.explanation || "",
       };
       pub._verify = encodeUtf8Base64(JSON.stringify(payload));
@@ -281,6 +286,11 @@
           ...(parsed.expectedMatrices !== undefined ? { expectedMatrices: parsed.expectedMatrices } : {}),
           ...(parsed.A_num !== undefined ? { A_num: parsed.A_num } : {}),
           ...(parsed.b_num !== undefined ? { b_num: parsed.b_num } : {}),
+          ...(parsed.unorderedPair ? { unorderedPair: true } : {}),
+          ...(parsed.unorderedSet ? { unorderedSet: true } : {}),
+          ...(parsed.targetLambda !== undefined ? { targetLambda: parsed.targetLambda } : {}),
+          ...(parsed.eigenVals !== undefined ? { eigenVals: parsed.eigenVals } : {}),
+          ...(parsed.orthoTargets !== undefined ? { orthoTargets: parsed.orthoTargets } : {}),
           ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
         };
       } catch (_) {}
@@ -322,8 +332,8 @@
     out = out.replace(/_\{([^{}]+)\}/g, "<sub>$1</sub>");
     out = out.replace(/\^\{([^{}]+)\}/g, "<sup>$1</sup>");
     out = out.replace(/\^\(([^()]+)\)/g, "<sup>$1</sup>");
-    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
-    out = out.replace(/(?<![A-Za-z0-9_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnrsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
+    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹λΛαβγμ])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
+    out = out.replace(/(?<![A-Za-z_λ])([A-Za-zλ])_(\d+(?:,\d+)?|[ijkmnprsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
     return out;
   }
 
@@ -346,8 +356,12 @@
       for (let j = 0; j < n; j++) {
         const rawCell = M[i][j];
         const cls = ["mat-cell"];
-        if (typeof rawCell === "string" && !(rawCell.trim() && /^-?\d+(\/\d+)?$/.test(rawCell.trim()))) {
-          cls.push("sym-var");
+        if (typeof rawCell === "string") {
+          const trimmed = rawCell.trim();
+          const isZeroVal = /^-?0(?:\.0+)?$/.test(trimmed);
+          const isSym = /[a-hj-zA-Z]/.test(trimmed);
+          if (isSym) cls.push("sym-var");
+          else if (isZeroVal) cls.push("zero");
           cells.push(`<span class="${cls.join(" ")}">${escapeHtml(rawCell)}</span>`);
         } else {
           const val = rawCell instanceof Frac ? rawCell : Frac.parse(rawCell && rawCell.__frac ? rawCell.__frac : rawCell);

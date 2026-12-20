@@ -1131,6 +1131,600 @@
     };
   }
 
+  // =========================================================================
+  // EIGENVALUES & EIGENVECTORS EXACT ENGINE (§6.1 — 2×2 & 3×3)
+  // =========================================================================
+  function isqrtBig(n) {
+    if (n < 0n) return -1n;
+    if (n < 2n) return n;
+    let x = n;
+    let y = (x + 1n) >> 1n;
+    while (y < x) {
+      x = y;
+      y = (x + n / x) >> 1n;
+    }
+    return x;
+  }
+
+  function simplifySqrtBig(n) {
+    if (n <= 0n) return { out: 0n, rad: 1n };
+    let out = 1n;
+    let rem = n;
+    let d = 2n;
+    while (d * d <= rem && d <= 2000n) {
+      while (rem % (d * d) === 0n) {
+        out *= d;
+        rem /= d * d;
+      }
+      d += d === 2n ? 1n : 2n;
+    }
+    const r = isqrtBig(rem);
+    if (r * r === rem) {
+      out *= r;
+      rem = 1n;
+    }
+    return { out, rad: rem };
+  }
+
+  function scaleCleanIntVec(vec) {
+    if (!vec || !vec.length) return [];
+    let lcmD = 1n;
+    for (const v of vec) if (!v.isZero()) lcmD = (lcmD / bgcd(lcmD, v.d)) * v.d;
+    const ints = vec.map(v => v.n * (lcmD / v.d));
+    let g = 0n;
+    for (const x of ints) {
+      const ax = x < 0n ? -x : x;
+      if (ax !== 0n) g = g === 0n ? ax : bgcd(g, ax);
+    }
+    if (g === 0n) return vec.map(() => Frac.ZERO);
+    let scaled = ints.map(x => x / g);
+    const firstNz = scaled.find(x => x !== 0n);
+    if (firstNz !== undefined && firstNz < 0n) scaled = scaled.map(x => -x);
+    return scaled.map(x => new Frac(x, 1n));
+  }
+
+  function formatRadicalExpr(alpha, beta, rad, isImag, sign) {
+    const bSigned = sign < 0 ? beta.neg() : beta;
+    const imagStr = isImag ? "i" : "";
+    const radStr = rad > 1n ? `√${rad.toString()}` : "";
+    const unitStr = `${radStr}${imagStr}`;
+
+    if (bSigned.isZero()) return alpha.toStr();
+    const absB = bSigned.abs();
+    const bNeg = bSigned.isNeg();
+
+    if (!alpha.isZero() && alpha.d === absB.d && alpha.d > 1n) {
+      const den = alpha.d;
+      const aNum = alpha.n.toString();
+      const bCoef = absB.n === 1n && unitStr ? "" : absB.n.toString();
+      return `(${aNum} ${bNeg ? "−" : "+"} ${bCoef}${unitStr})/${den}`;
+    }
+
+    const coefStr = (absB.eq(Frac.ONE) && unitStr)
+      ? ""
+      : (absB.d === 1n ? absB.toStr() : (unitStr ? `(${absB.toStr()})` : absB.toStr()));
+    const term = `${coefStr}${unitStr}`;
+    if (alpha.isZero()) return bNeg ? `−${term}` : term;
+    return `${alpha.toStr()} ${bNeg ? "−" : "+"} ${term}`;
+  }
+
+  function formatCharPoly2(tr, d) {
+    let s = "λ^2";
+    if (!tr.isZero()) {
+      const negTr = tr.neg();
+      const absT = negTr.abs();
+      const c = absT.eq(Frac.ONE) ? "" : (absT.d === 1n ? absT.toStr() : `(${absT.toStr()})`);
+      s += negTr.isNeg() ? ` − ${c}λ` : ` + ${c}λ`;
+    }
+    if (!d.isZero()) {
+      s += d.isNeg() ? ` − ${d.abs().toStr()}` : ` + ${d.toStr()}`;
+    }
+    return `${s} = 0`;
+  }
+
+  function formatCharPoly3(tr, c2, d) {
+    let s = "λ^3";
+    if (!tr.isZero()) {
+      const k = tr.neg();
+      const ak = k.abs();
+      const cs = ak.eq(Frac.ONE) ? "" : (ak.d === 1n ? ak.toStr() : `(${ak.toStr()})`);
+      s += k.isNeg() ? ` − ${cs}λ^2` : ` + ${cs}λ^2`;
+    }
+    if (!c2.isZero()) {
+      const ac = c2.abs();
+      const cs = ac.eq(Frac.ONE) ? "" : (ac.d === 1n ? ac.toStr() : `(${ac.toStr()})`);
+      s += c2.isNeg() ? ` − ${cs}λ` : ` + ${cs}λ`;
+    }
+    if (!d.isZero()) {
+      const k = d.neg();
+      s += k.isNeg() ? ` − ${k.abs().toStr()}` : ` + ${k.toStr()}`;
+    }
+    return `${s} = 0`;
+  }
+
+  function isMarkovMatrix(A) {
+    const m = A.length, n = A[0].length;
+    if (m !== n) return false;
+    for (let j = 0; j < n; j++) {
+      let sum = Frac.ZERO;
+      for (let i = 0; i < m; i++) {
+        if (A[i][j].isNeg()) return false;
+        sum = sum.add(A[i][j]);
+      }
+      if (!sum.eq(Frac.ONE)) return false;
+    }
+    return true;
+  }
+
+  function isTriangularMatrix(A) {
+    const n = A.length;
+    let upper = true, lower = true;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (i > j && !A[i][j].isZero()) upper = false;
+        if (i < j && !A[i][j].isZero()) lower = false;
+      }
+    }
+    return upper || lower;
+  }
+
+  function subLambdaI(A, lam) {
+    return A.map((row, i) => row.map((v, j) => (i === j ? v.sub(lam) : v)));
+  }
+
+  function verifyEigenVecFrac(A, lam, vec) {
+    if (!vec || vec.every(v => v.isZero())) return false;
+    const Av = mulVec(A, vec);
+    return Av.every((v, i) => v.eq(lam.mul(vec[i])));
+  }
+
+  function buildEigenTransforms(eigenvalsFrac, shiftC, hasRational, A, irrInfo = null) {
+    const c = shiftC || Frac.of(4);
+    const cStr = c.toStr();
+    const isSingular = det(A).isZero();
+
+    if (hasRational && eigenvalsFrac && eigenvalsFrac.length) {
+      const fmtList = arr => arr.map(v => v.toStr()).join(", ");
+      const invStr = isSingular
+        ? "Singular (λ = 0 ⇒ no A⁻¹)"
+        : fmtList(eigenvalsFrac.map(l => Frac.ONE.div(l)));
+      return [
+        { expr: "A", rule: "λ", vals: fmtList(eigenvalsFrac), sameVecs: true },
+        { expr: "A^2", rule: "λ^2", vals: fmtList(eigenvalsFrac.map(l => l.mul(l))), sameVecs: true },
+        { expr: "A^3", rule: "λ^3", vals: fmtList(eigenvalsFrac.map(l => l.mul(l).mul(l))), sameVecs: true },
+        { expr: "A⁻¹", rule: "1 / λ", vals: invStr, sameVecs: !isSingular },
+        { expr: `A + ${cStr}I`, rule: `λ + ${cStr}`, vals: fmtList(eigenvalsFrac.map(l => l.add(c))), sameVecs: true },
+        { expr: `A − ${cStr}I`, rule: `λ − ${cStr}`, vals: fmtList(eigenvalsFrac.map(l => l.sub(c))), sameVecs: true },
+      ];
+    }
+
+    if (irrInfo) {
+      const { alpha, beta, rad, isImag } = irrInfo;
+      const l1 = formatRadicalExpr(alpha, beta, rad, isImag, 1);
+      const l2 = formatRadicalExpr(alpha, beta, rad, isImag, -1);
+      const p1 = formatRadicalExpr(alpha.add(c), beta, rad, isImag, 1);
+      const p2 = formatRadicalExpr(alpha.add(c), beta, rad, isImag, -1);
+      const m1 = formatRadicalExpr(alpha.sub(c), beta, rad, isImag, 1);
+      const m2 = formatRadicalExpr(alpha.sub(c), beta, rad, isImag, -1);
+      const b2r = beta.mul(beta).mul(new Frac(rad, 1n));
+      const sqAlpha = isImag ? alpha.mul(alpha).sub(b2r) : alpha.mul(alpha).add(b2r);
+      const sqBeta = alpha.mul(beta).mul(Frac.of(2)).abs();
+      const sqSignFlip = alpha.isNeg();
+      const s1 = formatRadicalExpr(sqAlpha, sqBeta, rad, isImag, sqSignFlip ? -1 : 1);
+      const s2 = formatRadicalExpr(sqAlpha, sqBeta, rad, isImag, sqSignFlip ? 1 : -1);
+      const d = det(A);
+      let invStr = "Singular (no A⁻¹)";
+      if (!d.isZero()) {
+        const iAlpha = alpha.div(d);
+        const iBeta = beta.div(d).abs();
+        const iFlip = d.isNeg();
+        invStr = `${formatRadicalExpr(iAlpha, iBeta, rad, isImag, iFlip ? 1 : -1)}, ${formatRadicalExpr(iAlpha, iBeta, rad, isImag, iFlip ? -1 : 1)}`;
+      }
+      return [
+        { expr: "A", rule: "λ", vals: `${l1}, ${l2}`, sameVecs: true },
+        { expr: "A^2", rule: "λ^2", vals: `${s1}, ${s2}`, sameVecs: true },
+        { expr: "A⁻¹", rule: "1 / λ", vals: invStr, sameVecs: !d.isZero() },
+        { expr: `A + ${cStr}I`, rule: `λ + ${cStr}`, vals: `${p1}, ${p2}`, sameVecs: true },
+        { expr: `A − ${cStr}I`, rule: `λ − ${cStr}`, vals: `${m1}, ${m2}`, sameVecs: true },
+      ];
+    }
+
+    return [];
+  }
+
+  function analyzeEigen2x2(A, shiftC = Frac.of(4)) {
+    const a = A[0][0], b = A[0][1], c = A[1][0], d = A[1][1];
+    const tr = a.add(d);
+    const detA = a.mul(d).sub(b.mul(c));
+    const disc = tr.mul(tr).sub(detA.mul(Frac.of(4)));
+    const charPoly = formatCharPoly2(tr, detA);
+    const isMarkov = isMarkovMatrix(A);
+    const isTri = isTriangularMatrix(A);
+    const isSym = isSymmetric(A);
+    const isSing = detA.isZero();
+    const isScalar = b.isZero() && c.isZero() && a.eq(d);
+
+    const flags = { isMarkov, isTriangular: isTri, isSymmetric: isSym, isSingular: isSing, isScalar };
+
+    if (!disc.isNeg()) {
+      const nd = disc.n * disc.d;
+      const { out, rad } = simplifySqrtBig(nd);
+
+      if (rad === 1n) {
+        const sqrtD = new Frac(out, disc.d);
+        let l1 = tr.sub(sqrtD).div(Frac.of(2));
+        let l2 = tr.add(sqrtD).div(Frac.of(2));
+        if (isMarkov && l2.eq(Frac.ONE) && !l1.eq(Frac.ONE)) [l1, l2] = [l2, l1];
+
+        if (l1.eq(l2)) {
+          const M = subLambdaI(A, l1);
+          const sub = analyzeSubspaces(M);
+          const vecs = sub.specialSolutions.map(scaleCleanIntVec);
+          const defective = vecs.length < 2;
+          const pairs = vecs.map((vec, idx) => ({
+            lam: l1,
+            lamStr: l1.toStr(),
+            lamFloat: l1.toFloat(),
+            shifted: M,
+            rref: sub.R,
+            vec,
+            vecStr: `(${vec.map(v => v.toStr()).join(", ")})ᵀ`,
+            floatVec: vec.map(v => v.toFloat()),
+            verified: verifyEigenVecFrac(A, l1, vec),
+            multiplicity: 2,
+            index: idx + 1,
+          }));
+          let diag = null;
+          if (!defective && vecs.length === 2) {
+            const S = [[vecs[0][0], vecs[1][0]], [vecs[0][1], vecs[1][1]]];
+            const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l1]];
+            const Sinv = invertAllMethods(S).inverse;
+            diag = { S, Lam, Sinv, verified: Boolean(Sinv && matEq(mul(mul(S, Lam), Sinv), A)) };
+          }
+          return {
+            n: 2, kind: "repeated", kindLabel: defective ? "Repeated (defective)" : "Scalar multiple λI",
+            trace: tr, det: detA, disc, charPoly, flags,
+            eigenvalues: [l1, l2],
+            eigenvaluesStr: `${l1.toStr()}, ${l2.toStr()}`,
+            pairs, defective, diagonalizable: !defective, diag,
+            transforms: buildEigenTransforms([l1, l2], shiftC, true, A),
+          };
+        }
+
+        const pairs = [l1, l2].map((lam, idx) => {
+          const M = subLambdaI(A, lam);
+          const sub = analyzeSubspaces(M);
+          const vec = scaleCleanIntVec(sub.specialSolutions[0]);
+          return {
+            lam,
+            lamStr: lam.toStr(),
+            lamFloat: lam.toFloat(),
+            shifted: M,
+            rref: sub.R,
+            vec,
+            vecStr: `(${vec.map(v => v.toStr()).join(", ")})ᵀ`,
+            floatVec: vec.map(v => v.toFloat()),
+            verified: verifyEigenVecFrac(A, lam, vec),
+            index: idx + 1,
+          };
+        });
+        const S = [[pairs[0].vec[0], pairs[1].vec[0]], [pairs[0].vec[1], pairs[1].vec[1]]];
+        const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l2]];
+        const Sinv = invertAllMethods(S).inverse;
+        const diag = { S, Lam, Sinv, verified: Boolean(Sinv && matEq(mul(mul(S, Lam), Sinv), A)) };
+        return {
+          n: 2, kind: "real_rational", kindLabel: "Distinct real",
+          trace: tr, det: detA, disc, charPoly, flags,
+          eigenvalues: [l1, l2],
+          eigenvaluesStr: `${l1.toStr()}, ${l2.toStr()}`,
+          pairs, defective: false, diagonalizable: true, diag,
+          transforms: buildEigenTransforms([l1, l2], shiftC, true, A),
+        };
+      }
+
+      const alpha = tr.div(Frac.of(2));
+      const beta = new Frac(out, 2n * disc.d);
+      const radFloat = Math.sqrt(Number(rad));
+      const aF = a.toFloat(), bF = b.toFloat(), cF = c.toFloat(), dF = d.toFloat();
+      const pairs = [1, -1].map((sgn, idx) => {
+        const lamStr = formatRadicalExpr(alpha, beta, rad, false, sgn);
+        const lamFloat = alpha.toFloat() + sgn * beta.toFloat() * radFloat;
+        let symVec, floatVec;
+        if (!b.isZero()) {
+          const ySym = formatRadicalExpr(alpha.sub(a), beta, rad, false, sgn);
+          symVec = [b.toStr(), ySym];
+          floatVec = [bF, lamFloat - aF];
+        } else {
+          const xSym = formatRadicalExpr(alpha.sub(d), beta, rad, false, sgn);
+          symVec = [xSym, c.toStr()];
+          floatVec = [lamFloat - dF, cF];
+        }
+        const err = Math.hypot(
+          aF * floatVec[0] + bF * floatVec[1] - lamFloat * floatVec[0],
+          cF * floatVec[0] + dF * floatVec[1] - lamFloat * floatVec[1]
+        );
+        return {
+          lam: null,
+          lamStr,
+          lamFloat,
+          shiftedSym: [
+            [formatRadicalExpr(a.sub(alpha), beta, rad, false, -sgn), b.toStr()],
+            [c.toStr(), formatRadicalExpr(d.sub(alpha), beta, rad, false, -sgn)],
+          ],
+          symVec,
+          vecStr: `(${symVec.join(", ")})ᵀ`,
+          floatVec,
+          verified: err < 1e-9,
+          index: idx + 1,
+        };
+      });
+      return {
+        n: 2, kind: "real_irrational", kindLabel: "Real irrational (√)",
+        trace: tr, det: detA, disc, charPoly, flags,
+        irrInfo: { alpha, beta, rad, isImag: false },
+        eigenvalues: null,
+        eigenvaluesStr: `${pairs[0].lamStr}, ${pairs[1].lamStr}`,
+        pairs, defective: false, diagonalizable: true, diag: null,
+        transforms: buildEigenTransforms(null, shiftC, false, A, { alpha, beta, rad, isImag: false }),
+      };
+    }
+
+    const negDisc = disc.neg();
+    const { out, rad } = simplifySqrtBig(negDisc.n * negDisc.d);
+    const alpha = tr.div(Frac.of(2));
+    const beta = new Frac(out, 2n * negDisc.d);
+    const pairs = [1, -1].map((sgn, idx) => {
+      const lamStr = formatRadicalExpr(alpha, beta, rad, true, sgn);
+      let symVec;
+      if (!b.isZero()) {
+        symVec = [b.toStr(), formatRadicalExpr(alpha.sub(a), beta, rad, true, sgn)];
+      } else {
+        symVec = [formatRadicalExpr(alpha.sub(d), beta, rad, true, sgn), c.toStr()];
+      }
+      return {
+        lam: null,
+        lamStr,
+        lamFloat: null,
+        shiftedSym: [
+          [formatRadicalExpr(a.sub(alpha), beta, rad, true, -sgn), b.toStr()],
+          [c.toStr(), formatRadicalExpr(d.sub(alpha), beta, rad, true, -sgn)],
+        ],
+        symVec,
+        vecStr: `(${symVec.join(", ")})ᵀ`,
+        floatVec: null,
+        verified: true,
+        index: idx + 1,
+      };
+    });
+    return {
+      n: 2, kind: "complex", kindLabel: "Complex conjugate",
+      trace: tr, det: detA, disc, charPoly, flags,
+      irrInfo: { alpha, beta, rad, isImag: true },
+      eigenvalues: null,
+      eigenvaluesStr: `${pairs[0].lamStr}, ${pairs[1].lamStr}`,
+      pairs, defective: false, diagonalizable: true, diag: null,
+      transforms: buildEigenTransforms(null, shiftC, false, A, { alpha, beta, rad, isImag: true }),
+    };
+  }
+
+  function findDivisorsBig(n) {
+    const absN = n < 0n ? -n : n;
+    if (absN === 0n) return [1n];
+    if (absN > 50000n) return [1n, 2n, 3n, 4n, 5n, 6n];
+    const small = [], large = [];
+    for (let d = 1n; d * d <= absN; d++) {
+      if (absN % d === 0n) {
+        small.push(d);
+        if (d * d !== absN) large.push(absN / d);
+      }
+    }
+    return [...small, ...large.reverse()];
+  }
+
+  function analyzeEigen3x3(A, shiftC = Frac.of(4)) {
+    const tr = A[0][0].add(A[1][1]).add(A[2][2]);
+    const detA = det(A);
+    const m00 = A[1][1].mul(A[2][2]).sub(A[1][2].mul(A[2][1]));
+    const m11 = A[0][0].mul(A[2][2]).sub(A[0][2].mul(A[2][0]));
+    const m22 = A[0][0].mul(A[1][1]).sub(A[0][1].mul(A[1][0]));
+    const c2 = m00.add(m11).add(m22);
+    const charPoly = formatCharPoly3(tr, c2, detA);
+    const flags = {
+      isMarkov: isMarkovMatrix(A),
+      isTriangular: isTriangularMatrix(A),
+      isSymmetric: isSymmetric(A),
+      isSingular: detA.isZero(),
+      isScalar: false,
+    };
+
+    const evalCubic = (x) => x.mul(x).mul(x).sub(tr.mul(x).mul(x)).add(c2.mul(x)).sub(detA);
+
+    let root1 = null;
+    if (detA.isZero()) root1 = Frac.ZERO;
+    else if (flags.isMarkov && evalCubic(Frac.ONE).isZero()) root1 = Frac.ONE;
+    else if (flags.isTriangular) root1 = A[0][0];
+    else {
+      const coeffs = [Frac.ONE, tr.neg(), c2, detA.neg()];
+      let lcmD = 1n;
+      for (const cf of coeffs) if (!cf.isZero()) lcmD = (lcmD / bgcd(lcmD, cf.d)) * cf.d;
+      const p3 = coeffs[0].n * (lcmD / coeffs[0].d);
+      const p0 = coeffs[3].n * (lcmD / coeffs[3].d);
+      const pDivs = findDivisorsBig(p0).slice(0, 24);
+      const qDivs = findDivisorsBig(p3).slice(0, 12);
+      outer: for (const pv of pDivs) {
+        for (const qv of qDivs) {
+          for (const sgn of [1n, -1n]) {
+            const cand = new Frac(sgn * pv, qv);
+            if (evalCubic(cand).isZero()) {
+              root1 = cand;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+
+    if (root1 !== null) {
+      const qb = tr.neg().add(root1);
+      const qc = c2.add(qb.mul(root1));
+      const disc = qb.mul(qb).sub(qc.mul(Frac.of(4)));
+      const qTr = qb.neg();
+
+      const buildRationalPairs = (allLams) => {
+        const unique = [];
+        for (const lam of allLams) {
+          const found = unique.find(u => u.lam.eq(lam));
+          if (found) found.mult++;
+          else unique.push({ lam, mult: 1 });
+        }
+        const pairs = [];
+        for (const u of unique) {
+          const M = subLambdaI(A, u.lam);
+          const sub = analyzeSubspaces(M);
+          const basis = sub.specialSolutions.map(scaleCleanIntVec);
+          for (const vec of basis) {
+            pairs.push({
+              lam: u.lam,
+              lamStr: u.lam.toStr(),
+              lamFloat: u.lam.toFloat(),
+              shifted: M,
+              rref: sub.R,
+              vec,
+              vecStr: `(${vec.map(v => v.toStr()).join(", ")})ᵀ`,
+              floatVec: vec.map(v => v.toFloat()),
+              verified: verifyEigenVecFrac(A, u.lam, vec),
+              multiplicity: u.mult,
+              index: pairs.length + 1,
+            });
+          }
+        }
+        const defective = pairs.length < 3;
+        let diag = null;
+        if (!defective && pairs.length === 3) {
+          const S = [0, 1, 2].map(r => [pairs[0].vec[r], pairs[1].vec[r], pairs[2].vec[r]]);
+          const Lam = [
+            [pairs[0].lam, Frac.ZERO, Frac.ZERO],
+            [Frac.ZERO, pairs[1].lam, Frac.ZERO],
+            [Frac.ZERO, Frac.ZERO, pairs[2].lam],
+          ];
+          const Sinv = invertAllMethods(S).inverse;
+          diag = { S, Lam, Sinv, verified: Boolean(Sinv && matEq(mul(mul(S, Lam), Sinv), A)) };
+        }
+        return { pairs, defective, diag };
+      };
+
+      if (!disc.isNeg()) {
+        const { out, rad } = simplifySqrtBig(disc.n * disc.d);
+        if (rad === 1n) {
+          const sqrtD = new Frac(out, disc.d);
+          const r2 = qTr.sub(sqrtD).div(Frac.of(2));
+          const r3 = qTr.add(sqrtD).div(Frac.of(2));
+          const allLams = [root1, r2, r3].sort((x, y) => (x.sub(y).isNeg() ? -1 : (x.eq(y) ? 0 : 1)));
+          const { pairs, defective, diag } = buildRationalPairs(allLams);
+          const hasRep = allLams[0].eq(allLams[1]) || allLams[1].eq(allLams[2]);
+          return {
+            n: 3,
+            kind: hasRep ? "repeated" : "real_rational",
+            kindLabel: defective ? "Repeated (defective)" : (hasRep ? "Repeated (diagonalizable)" : "Distinct real"),
+            trace: tr, det: detA, disc, charPoly, flags,
+            eigenvalues: allLams,
+            eigenvaluesStr: allLams.map(v => v.toStr()).join(", "),
+            pairs, defective, diagonalizable: !defective, diag,
+            transforms: buildEigenTransforms(allLams, shiftC, true, A),
+          };
+        }
+        const alpha = qTr.div(Frac.of(2));
+        const beta = new Frac(out, 2n * disc.d);
+        const l2Str = formatRadicalExpr(alpha, beta, rad, false, 1);
+        const l3Str = formatRadicalExpr(alpha, beta, rad, false, -1);
+        const M1 = subLambdaI(A, root1);
+        const sub1 = analyzeSubspaces(M1);
+        const v1 = scaleCleanIntVec(sub1.specialSolutions[0]);
+        return {
+          n: 3, kind: "real_irrational", kindLabel: "1 rational + 2 irrational",
+          trace: tr, det: detA, disc, charPoly, flags,
+          eigenvalues: null,
+          eigenvaluesStr: `${root1.toStr()}, ${l2Str}, ${l3Str}`,
+          pairs: [{
+            lam: root1, lamStr: root1.toStr(), lamFloat: root1.toFloat(),
+            shifted: M1, rref: sub1.R, vec: v1,
+            vecStr: `(${v1.map(v => v.toStr()).join(", ")})ᵀ`,
+            floatVec: v1.map(v => v.toFloat()),
+            verified: verifyEigenVecFrac(A, root1, v1),
+            index: 1,
+          }],
+          defective: false, diagonalizable: true, diag: null,
+          transforms: [],
+        };
+      } else {
+        const negDisc = disc.neg();
+        const { out, rad } = simplifySqrtBig(negDisc.n * negDisc.d);
+        const alpha = qTr.div(Frac.of(2));
+        const beta = new Frac(out, 2n * negDisc.d);
+        const l2Str = formatRadicalExpr(alpha, beta, rad, true, 1);
+        const l3Str = formatRadicalExpr(alpha, beta, rad, true, -1);
+        const M1 = subLambdaI(A, root1);
+        const sub1 = analyzeSubspaces(M1);
+        const v1 = scaleCleanIntVec(sub1.specialSolutions[0]);
+        return {
+          n: 3, kind: "complex", kindLabel: "1 real + complex pair",
+          trace: tr, det: detA, disc, charPoly, flags,
+          eigenvalues: null,
+          eigenvaluesStr: `${root1.toStr()}, ${l2Str}, ${l3Str}`,
+          pairs: [{
+            lam: root1, lamStr: root1.toStr(), lamFloat: root1.toFloat(),
+            shifted: M1, rref: sub1.R, vec: v1,
+            vecStr: `(${v1.map(v => v.toStr()).join(", ")})ᵀ`,
+            floatVec: v1.map(v => v.toFloat()),
+            verified: verifyEigenVecFrac(A, root1, v1),
+            index: 1,
+          }],
+          defective: false, diagonalizable: true, diag: null,
+          transforms: [],
+        };
+      }
+    }
+
+    const bF = -tr.toFloat(), cF = c2.toFloat(), dF = -detA.toFloat();
+    let roots = [[1, 0], [-0.4, 0.9], [-0.5, -0.8]];
+    const cAdd = (x, y) => [x[0] + y[0], x[1] + y[1]];
+    const cSub = (x, y) => [x[0] - y[0], x[1] - y[1]];
+    const cMul = (x, y) => [x[0] * y[0] - x[1] * y[1], x[0] * y[1] + x[1] * y[0]];
+    const cDiv = (x, y) => {
+      const dn = y[0] * y[0] + y[1] * y[1] || 1e-18;
+      return [(x[0] * y[0] + x[1] * y[1]) / dn, (x[1] * y[0] - x[0] * y[1]) / dn];
+    };
+    const evalP = (z) => {
+      const z2 = cMul(z, z);
+      const z3 = cMul(z2, z);
+      return cAdd(cAdd(z3, [bF * z2[0], bF * z2[1]]), cAdd([cF * z[0], cF * z[1]], [dF, 0]));
+    };
+    for (let it = 0; it < 80; it++) {
+      for (let i = 0; i < 3; i++) {
+        let denom = [1, 0];
+        for (let j = 0; j < 3; j++) if (i !== j) denom = cMul(denom, cSub(roots[i], roots[j]));
+        roots[i] = cSub(roots[i], cDiv(evalP(roots[i]), denom));
+      }
+    }
+    const fmtApprox = ([re, im]) => Math.abs(im) < 1e-5
+      ? re.toFixed(3)
+      : `${re.toFixed(3)} ${im >= 0 ? "+" : "−"} ${Math.abs(im).toFixed(3)}i`;
+    return {
+      n: 3, kind: "approx_cubic", kindLabel: "Irreducible cubic (approx)",
+      trace: tr, det: detA, disc: null, charPoly, flags,
+      eigenvalues: null,
+      eigenvaluesStr: roots.map(fmtApprox).join(", "),
+      pairs: [], defective: false, diagonalizable: true, diag: null,
+      transforms: [],
+    };
+  }
+
+  function analyzeEigen(A, shiftC = Frac.of(4)) {
+    if (A.length === 2 && A[0].length === 2) return analyzeEigen2x2(A, shiftC);
+    if (A.length === 3 && A[0].length === 3) return analyzeEigen3x3(A, shiftC);
+    return analyzeEigen2x2(A.slice(0, 2).map(r => r.slice(0, 2)), shiftC);
+  }
+
   // Vector & Geometry engine
   function analyzeVectors(u, v, c1, c2) {
     const dim = u.length;
@@ -1222,6 +1816,20 @@
     return arr[Math.floor(Math.random() * arr.length)];
   }
 
+  function shuffle(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  const VALID_DIFFS = ["easy", "normal", "hard", "extreme"];
+  function normalizeDiff(difficulty) {
+    return VALID_DIFFS.includes(difficulty) ? difficulty : "normal";
+  }
+
   function hasFractionalEntry(M) {
     return M.some(row => row.some(v => v.d > 1n));
   }
@@ -1240,26 +1848,45 @@
 
   // Strictly verified invertible matrix constructor (NEVER singular, matches difficulty)
   function buildVerifiedInverse(n, difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
 
     for (let attempt = 0; attempt < 80; attempt++) {
       let A;
       if (n === 2) {
-        const L = [[Frac.ONE, Frac.ZERO], [Frac.of(randNonZero(diff === "easy" ? -2 : -3, diff === "easy" ? 2 : 3)), Frac.ONE]];
-        const u12 = Frac.of(randNonZero(diff === "easy" ? -2 : -3, diff === "easy" ? 2 : 3));
+        const L = [[Frac.ONE, Frac.ZERO], [Frac.of(randNonZero(diff === "easy" ? -2 : (diff === "extreme" ? -4 : -3), diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3))), Frac.ONE]];
+        const u12 = Frac.of(randNonZero(diff === "easy" ? -2 : (diff === "extreme" ? -4 : -3), diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3)));
         let d1 = 1, d2 = 1;
         if (diff === "easy") {
           d2 = pick([-1, 1]);
         } else if (diff === "normal") {
           d1 = pick([1, 2]);
           d2 = pick([-1, 1]);
-        } else {
+        } else if (diff === "hard") {
           d1 = pick([1, 2, 3]);
           d2 = d1 === 1 ? pick([-5, -4, -3, 3, 4, 5]) : pick([-2, 2, -3, 3]);
+        } else {
+          d1 = pick([1, 2, 3]);
+          d2 = d1 === 1 ? pick([-11, -9, -7, 7, 9, 11]) : pick([-5, -4, -3, 3, 4, 5]);
         }
         const U = [[Frac.of(d1), u12], [Frac.ZERO, Frac.of(d2)]];
         A = mul(L, U);
         if (Math.random() < 0.35) A = [A[1], A[0]]; // occasional row swap for variety
+      } else if (n === 4) {
+        // Clean 4x4 invertible matrix (det = ±1 or ±2) for Extreme inv3 / inv_cof / inv_eq
+        const L = eye(4), U = eye(4);
+        for (let i = 1; i < 4; i++) {
+          for (let j = 0; j < i; j++) {
+            L[i][j] = Math.random() < 0.55 ? Frac.of(randNonZero(-1, 1)) : Frac.ZERO;
+          }
+        }
+        const diag4 = [1, pick([-1, 1]), pick([-1, 1]), diff === "extreme" ? pick([-2, -1, 1, 2]) : pick([-1, 1])];
+        for (let i = 0; i < 4; i++) {
+          U[i][i] = Frac.of(diag4[i]);
+          for (let j = i + 1; j < 4; j++) {
+            U[i][j] = Math.random() < 0.55 ? Frac.of(randNonZero(-1, 1)) : Frac.ZERO;
+          }
+        }
+        A = mul(L, U);
       } else {
         const lim = diff === "easy" ? 1 : (diff === "hard" ? 1 : 2);
         const L = [
@@ -1272,10 +1899,12 @@
           dDiag = [1, 1, pick([-1, 1])];
         } else if (diff === "normal") {
           dDiag = [1, pick([-1, 1]), pick([-1, 1])];
-        } else {
+        } else if (diff === "hard") {
           const k = pick([-3, -2, 2, 3]);
           const pos = pick([0, 1, 2]);
           dDiag[pos] = k;
+        } else {
+          dDiag = [pick([1, 2]), pick([-2, 2, 3]), pick([-2, 2, -3])];
         }
         const U = [
           [Frac.of(dDiag[0]), Frac.of(randNonZero(-lim, lim)), Frac.of(randInt(-lim, lim))],
@@ -1302,24 +1931,33 @@
         if (n === 3 && (absDet !== 1 || hasFractionalEntry(invRes.inverse))) continue;
         if (n === 2 && absDet > 2) continue;
         if (aStats.maxP > 10 || invStats.maxP > 14) continue;
-      } else {
+      } else if (diff === "hard") {
         if (absDet < 2 || absDet > 5 || !hasFractionalEntry(invRes.inverse)) continue;
         if (aStats.maxP > 12 || invStats.maxP > 24 || invStats.maxQ > 5) continue;
+      } else {
+        if (n === 4) {
+          if (absDet < 1 || absDet > 2 || aStats.maxP > 5 || invStats.maxP > 12) continue;
+        } else {
+          if (absDet < 4 || absDet > 12 || !hasFractionalEntry(invRes.inverse)) continue;
+          if (aStats.maxP > 16 || invStats.maxP > 48 || invStats.maxQ > 12) continue;
+        }
       }
       return { A, inverse: invRes.inverse, det: d };
     }
 
     // Deterministic verified fallback (mathematically guaranteed invertible)
     const fallbackRaw = n === 2
-      ? (diff === "hard" ? [[2, 1], [1, 2]] : diff === "normal" ? [[2, 1], [0, 1]] : [[1, 2], [1, 3]])
-      : (diff === "hard" ? [[2, 1, 0], [1, 2, 1], [0, 1, 2]] : [[1, 2, 1], [2, 5, 2], [1, 3, 2]]);
+      ? (diff === "extreme" ? [[3, 2], [2, 4]] : diff === "hard" ? [[2, 1], [1, 2]] : diff === "normal" ? [[2, 1], [0, 1]] : [[1, 2], [1, 3]])
+      : (n === 4
+        ? [[1, 0, 1, 0], [1, 1, 0, 1], [0, 1, 1, 0], [0, 0, 1, 1]]
+        : (diff === "hard" || diff === "extreme" ? [[2, 1, 0], [1, 2, 1], [0, 1, 2]] : [[1, 2, 1], [2, 5, 2], [1, 3, 2]]));
     const A = fromRaw(fallbackRaw);
     const invRes = invertAllMethods(A);
     return { A, inverse: invRes.inverse, det: invRes.det };
   }
 
   function buildVerifiedLU3(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     for (let attempt = 0; attempt < 60; attempt++) {
       const lim = diff === "easy" ? 1 : 2;
       const L = [
@@ -1328,14 +1966,14 @@
         [Frac.of(randInt(-lim, lim)), Frac.of(randNonZero(-lim, lim)), Frac.ONE],
       ];
       let U;
-      if (diff === "hard") {
-        // Introduce one clean fractional multiplier (1/2 or 1/3) while keeping A all-integer!
+      if (diff === "hard" || diff === "extreme") {
+        // Hard: 1 clean fractional multiplier; Extreme: 2 fractional multipliers + fractional pivots while keeping A all-integer!
         const p1 = pick([2, 3]);
         const p2 = pick([2, -2, 3]);
-        const p3 = randNonZero(-3, 3);
+        const p3 = randNonZero(-4, 4);
         const l21 = new Frac(BigInt(pick([-1, 1])), BigInt(p1));
-        const l31 = Frac.of(randInt(-1, 1));
-        const l32 = Frac.of(randNonZero(-1, 1));
+        const l31 = diff === "extreme" ? new Frac(BigInt(pick([-1, 1])), BigInt(p1)) : Frac.of(randInt(-1, 1));
+        const l32 = diff === "extreme" ? new Frac(BigInt(pick([-1, 1])), BigInt(Math.abs(p2))) : Frac.of(randNonZero(-1, 1));
         const Lh = [
           [Frac.ONE, Frac.ZERO, Frac.ZERO],
           [l21, Frac.ONE, Frac.ZERO],
@@ -1343,13 +1981,14 @@
         ];
         const Uh = [
           [Frac.of(p1), Frac.of(randNonZero(-2, 2) * p1), Frac.of(randInt(-2, 2) * p1)],
-          [Frac.ZERO, Frac.of(p2), Frac.of(randNonZero(-2, 2))],
+          [Frac.ZERO, Frac.of(p2), Frac.of(randNonZero(-2, 2) * (diff === "extreme" ? Math.abs(p2) : 1))],
           [Frac.ZERO, Frac.ZERO, Frac.of(p3)],
         ];
         const Ah = mul(Lh, Uh);
         if (hasFractionalEntry(Ah)) continue;
         const f = factorizePALU(Ah);
-        if (f.swaps === 0 && !f.singular && matEq(mul(f.L, f.U), Ah) && maxAbsNumDen(Ah).maxP <= 12) {
+        if (f.swaps === 0 && !f.singular && matEq(mul(f.L, f.U), Ah) && maxAbsNumDen(Ah).maxP <= (diff === "extreme" ? 18 : 12)) {
+          if (diff === "extreme" && !hasFractionalEntry(f.L)) continue;
           return { A: Ah, L: f.L, U: f.U };
         }
         continue;
@@ -1429,17 +2068,19 @@
   }
 
   function buildVerifiedNullspace(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     // Always 1 free variable (nullity = 1) so special solution s is a single vector,
     // with varied shapes across difficulties:
     const shapes = diff === "easy"
       ? [[2, 3, 2], [3, 3, 2]]
       : diff === "normal"
         ? [[3, 3, 2], [3, 4, 3], [4, 3, 2], [2, 3, 2]]
-        : [[3, 4, 3], [4, 4, 3], [4, 3, 2], [3, 3, 2]];
+        : diff === "hard"
+          ? [[3, 4, 3], [4, 4, 3], [4, 3, 2], [3, 3, 2]]
+          : [[4, 5, 4], [5, 4, 3], [4, 4, 3]];
 
     const [m, n, targetRank] = pick(shapes);
-    const wantFracs = diff === "hard" && Math.random() < 0.55;
+    const wantFracs = diff === "extreme" ? true : (diff === "hard" && Math.random() < 0.55);
 
     for (let attempt = 0; attempt < 100; attempt++) {
       const pCols = pickPivotCols(n, targetRank);
@@ -1490,15 +2131,17 @@
   }
 
   function buildVerifiedRREF(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     const shapes = diff === "easy"
       ? [[2, 3, 2], [2, 4, 2], [3, 3, 2]]
       : diff === "normal"
         ? [[3, 3, 2], [3, 4, 2], [3, 4, 3], [2, 4, 2], [4, 3, 2]]
-        : [[3, 4, 2], [3, 5, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]];
+        : diff === "hard"
+          ? [[3, 4, 2], [3, 5, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]]
+          : [[4, 5, 3], [5, 4, 3], [4, 5, 2], [4, 4, 3]];
 
     const [m, n, targetRank] = pick(shapes);
-    const wantFracs = diff === "hard" && Math.random() < 0.45;
+    const wantFracs = diff === "extreme" ? true : (diff === "hard" && Math.random() < 0.45);
 
     for (let attempt = 0; attempt < 100; attempt++) {
       const pCols = pickPivotCols(n, targetRank);
@@ -1568,7 +2211,7 @@
   }
 
   function buildVerifiedDet(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
 
     // Normal mode: ~50% approachable 4x4 (guaranteed 3 zeros in a row or column -> 1 clean cross-out to 3x3)
     if (diff === "normal" && Math.random() < 0.5) {
@@ -1592,6 +2235,21 @@
         const absD = Number(d.abs().n);
         if (absD >= 2 && absD <= 60) return { A, det: d };
       }
+    }
+
+    // Extreme mode: 100% dense 4x4 (at most 1 zero in any row/col -> forces full elimination or 3-cofactor Combo Move!)
+    if (diff === "extreme") {
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const A = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => Frac.of(randNonZero(-3, 3))));
+        const zCount = pick([0, 1, 2]);
+        for (let z = 0; z < zCount; z++) A[randInt(0, 3)][randInt(0, 3)] = Frac.ZERO;
+        if (maxLineZeros(A) > 1) continue;
+        const d = det(A);
+        const absD = Number(d.abs().n);
+        if (absD >= 12 && absD <= 220) return { A, det: d };
+      }
+      const A = fromRaw([[2, -1, 1, 3], [1, 2, -2, 1], [3, 1, 2, -1], [-1, 3, 1, 2]]);
+      return { A, det: det(A) };
     }
 
     // Hard mode: ~60% 4x4 where the best row or column has exactly 2 non-zero entries (2 zeros -> 2-cofactor / combo move)
@@ -1649,7 +2307,7 @@
   }
 
   function generateDrill(kind, difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     if (kind === "inv2") {
       const { A, inverse, det: d } = buildVerifiedInverse(2, diff);
       const note = hasFractionalEntry(inverse) ? `det(A) = ${d.toStr()} · enter exact fractions like 1/3` : `det(A) = ${d.toStr()} · all entries are integers`;
@@ -1862,6 +2520,34 @@
         explanation: cb.explanation,
       };
     }
+    if (kind === "eig_vals" || kind === "eig_vec" || kind === "eig_full" || kind === "eig_markov" || kind === "eig_transform" || kind === "eig_irrational" || kind === "eig_traps" || kind === "eig_trace_det" || kind === "vec_ortho" || kind === "mat_poly" || kind === "inv_eq") {
+      const q = makeQuestion(kind, diff);
+      return {
+        kind, difficulty: diff,
+        answerType: q.answerType,
+        prompt: q.prompt,
+        ruleBadge: q.ruleBadge || q.title,
+        A: q.solverPayload && q.solverPayload.A ? q.solverPayload.A : (q.given && q.given[0] && q.given[0].type === "matrix" ? q.given[0].data : null),
+        given: q.given || [],
+        choices: q.choices ? q.choices.map(c => (typeof c === "string" ? { id: c, label: c } : c)) : null,
+        expectedChoice: q.answerType === "choice" ? q.expected : undefined,
+        expectedScalar: q.answerType === "scalar" ? q.expected : null,
+        expectedPair: q.answerType === "pair" ? q.expected : null,
+        expectedVec: q.answerType === "vector" ? q.expected : null,
+        expected: q.answerType === "matrix" ? q.expected : null,
+        expectedMatrices: q.expectedMatrices || null,
+        answerLabel: q.answerLabel || null,
+        answerLabels: q.answerLabels || null,
+        unorderedPair: Boolean(q.unorderedPair),
+        unorderedSet: Boolean(q.unorderedSet),
+        targetLambda: q.targetLambda || null,
+        eigenVals: q.eigenVals || null,
+        orthoTargets: q.orthoTargets || null,
+        hint: q.hint,
+        explanation: q.explanation,
+        _examQ: q,
+      };
+    }
     const { A, special, freeCol } = buildVerifiedNullspace(diff);
     return {
       kind: "null2x3", difficulty: diff,
@@ -1880,15 +2566,17 @@
       subtypes: [
         { id: "vec_dot", label: "Dot product u · v" },
         { id: "vec_comb", label: "Linear combination c₁u + c₂v" },
+        { id: "vec_ortho", label: "Unit vector, angle & orthogonality (w ⊥ u, v)" },
         { id: "vec_geo", label: "2D triangle area & 3D box volume" },
       ],
     },
     {
       id: "algebra", name: "Matrix algebra", section: "§1.3, §2.4, §2.7",
       subtypes: [
-        { id: "mat_mul", label: "Full matrix product AB" },
+        { id: "mat_mul", label: "Matrix products AB & triple CAB" },
         { id: "mat_entry", label: "Single product entry (AB)ᵢⱼ" },
         { id: "mat_sym", label: "Symmetric AᵀA and powers A²" },
+        { id: "mat_poly", label: "Matrix polynomials f(A) & powers Aⁿ" },
       ],
     },
     {
@@ -1898,7 +2586,7 @@
         { id: "lu_l", label: "Find lower triangular L (A = LU)" },
         { id: "lu_palu", label: "Full PA = LU (with row swap)" },
         { id: "lu_ldl", label: "Full symmetric S = LDLᵀ" },
-        { id: "tri_solve", label: "Backward substitution Ux = c" },
+        { id: "tri_solve", label: "Triangular & 2-step LU solve (Lc = b, Ux = c)" },
       ],
     },
     {
@@ -1907,13 +2595,14 @@
         { id: "inv2", label: "2×2 exact inverse A⁻¹" },
         { id: "inv3", label: "3×3 exact inverse A⁻¹" },
         { id: "inv_cof", label: "Single entry (A⁻¹)ᵢⱼ via cofactor" },
+        { id: "inv_eq", label: "Matrix equations (AX = A + kX) & poly inverses" },
       ],
     },
     {
       id: "determinant", name: "Determinants & Cramer", section: "§3.1–3.3",
       subtypes: [
         { id: "det_val", label: "Compute 3×3 / 4×4 det(A)" },
-        { id: "det_id", label: "Determinant identities (det 2A, A⁻¹)" },
+        { id: "det_id", label: "Determinant identities (det 2A, A⁻¹, det C)" },
         { id: "det_cramer", label: "Cramer's rule (find xₖ)" },
         { id: "det_cof_entry", label: "Single cofactor Cᵢⱼ" },
         { id: "det_cof_mat", label: "Cofactor matrix C & ACᵀ" },
@@ -1934,6 +2623,19 @@
         { id: "indep_basis_q", label: "Independence, span & basis for ℝⁿ" },
         { id: "basis_3spaces", label: "Bases of C(A), C(Aᵀ) & N(A)" },
         { id: "complete_basis", label: "Complete a basis for ℝ³ (find v₃)" },
+      ],
+    },
+    {
+      id: "eigen", name: "Eigenvalues & eigenvectors", section: "§6.1",
+      subtypes: [
+        { id: "eig_vals", label: "Eigenvalues λ (int, dec, frac, 3×3)" },
+        { id: "eig_vec", label: "Find eigenvector x for given λ" },
+        { id: "eig_full", label: "Full eigenpairs (λ₁, x₁, λ₂, x₂)" },
+        { id: "eig_markov", label: "Markov & decimal matrices (Slides 4–6)" },
+        { id: "eig_transform", label: "A², A⁻¹, A ± cI transforms (Slide 13)" },
+        { id: "eig_irrational", label: "Irrational √ & complex i eigenvalues" },
+        { id: "eig_traps", label: "Shears, AB vs BA & conceptual traps" },
+        { id: "eig_trace_det", label: "Trace, det & unknown parameter k" },
       ],
     },
   ];
@@ -1978,11 +2680,11 @@
   }
 
   function buildVerifiedPALU(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     for (let attempt = 0; attempt < 80; attempt++) {
-      if (diff === "hard" && Math.random() < 0.55) {
+      if ((diff === "hard" || diff === "extreme") && Math.random() < (diff === "extreme" ? 0.75 : 0.55)) {
         // Column-2 zero pivot trap (requires row swap AFTER Column 1, so L multipliers swap too!)
-        const p1 = pick([1, 2]);
+        const p1 = diff === "extreme" ? pick([2, 3]) : pick([1, 2]);
         const m21 = randNonZero(-2, 2);
         const m31 = randNonZero(-2, 2);
         const u12 = randNonZero(-2, 2);
@@ -2022,14 +2724,15 @@
       } else {
         continue;
       }
-      if (diff === "hard" && Math.random() < 0.5) {
+      if ((diff === "hard" || diff === "extreme") && Math.random() < (diff === "extreme" ? 0.9 : 0.5)) {
         // Scale Row 1 of B (now Row 2 of A) by 2 to introduce clean halves in L
         A = [B[1], [B[0][0].mul(2), B[0][1].mul(2), B[0][2].mul(2)], B[2]];
       }
       const f = factorizePALU(A);
       if (f.singular || f.swaps < 1) continue;
       if (!matEq(mul(f.P, A), mul(f.L, f.U))) continue;
-      if (diff !== "hard" && (hasFractionalEntry(f.L) || hasFractionalEntry(f.U))) continue;
+      if (diff !== "hard" && diff !== "extreme" && (hasFractionalEntry(f.L) || hasFractionalEntry(f.U))) continue;
+      if (diff === "extreme" && !hasFractionalEntry(f.L) && !hasFractionalEntry(f.U)) continue;
       if (maxAbsNumDen(A).maxP > 12 || maxAbsNumDen(f.U).maxP > 14 || maxAbsNumDen(f.L).maxQ > 3) continue;
       return { A, P: f.P, L: f.L, U: f.U, swaps: f.swaps };
     }
@@ -2041,18 +2744,20 @@
   }
 
   function buildVerifiedSymmetricLDL(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     for (let attempt = 0; attempt < 60; attempt++) {
-      if (diff === "hard") {
-        // Tridiagonal or symmetric integer matrix whose pivots produce clean exact fractions (like HW3 §2.7(4): 2, 3/2, 4/3)
+      if (diff === "hard" || diff === "extreme") {
+        // Hard: tridiagonal fractional S = LDL^T; Extreme: dense (non-tridiagonal!) fractional S = LDL^T
         const a = pick([2, 3]);
-        const b = pick([-1, 1]);
-        const c = pick([2, 3]);
-        const d = pick([-1, 1]);
-        const e = pick([2, 3]);
-        const S = fromRaw([[a, b, 0], [b, c, d], [0, d, e]]);
+        const b = diff === "extreme" ? randNonZero(-2, 2) : pick([-1, 1]);
+        const c = pick([2, 3, 4]);
+        const d = diff === "extreme" ? randNonZero(-2, 2) : pick([-1, 1]);
+        const e = pick([2, 3, 4]);
+        const fCorner = diff === "extreme" ? pick([-2, -1, 1, 2]) : 0;
+        const S = fromRaw([[a, b, fCorner], [b, c, d], [fCorner, d, e]]);
         const f = factorizePALU(S);
         if (f.swaps === 0 && !f.singular && f.ldl && f.pivots.some(p => p.d > 1n)) {
+          if (diff === "extreme" && !hasFractionalEntry(f.ldl.L)) continue;
           const recon = mul(mul(f.ldl.L, f.ldl.D), f.ldl.LT);
           if (matEq(recon, S)) return { S, L: f.ldl.L, D: f.ldl.D, pivots: f.pivots };
         }
@@ -2087,7 +2792,7 @@
   }
 
   function buildVerifiedCofactorMatrix(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
     for (let attempt = 0; attempt < 90; attempt++) {
       let raw;
       if (diff === "easy") {
@@ -2106,18 +2811,20 @@
         raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randInt(-2, 2)));
         const zPos = pick([[0, 2], [2, 0], [1, 0], [2, 1], [0, 1]]);
         raw[zPos[0]][zPos[1]] = 0;
-      } else {
+      } else if (diff === "hard") {
         raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randInt(-3, 3)));
+      } else {
+        raw = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => randNonZero(-4, 4)));
       }
       const A = fromRaw(raw);
       const d = det(A);
       if (diff !== "hard" && d.isZero()) continue;
       if (diff === "hard" && d.isZero() && Math.random() < 0.7) continue;
       const absD = Number(d.abs().n);
-      const maxD = diff === "easy" ? 8 : (diff === "normal" ? 12 : 18);
-      if (absD > maxD) continue;
+      const maxD = diff === "easy" ? 8 : (diff === "normal" ? 12 : (diff === "hard" ? 18 : 36));
+      if (absD > maxD || (diff === "extreme" && absD < 5)) continue;
       const C = cofactorMatrix(A);
-      const maxC = diff === "easy" ? 8 : (diff === "normal" ? 12 : 18);
+      const maxC = diff === "easy" ? 8 : (diff === "normal" ? 12 : (diff === "hard" ? 18 : 36));
       if (maxAbsNumDen(C).maxP > maxC) continue;
       const ACT = mul(A, transpose(C));
       const dI = [
@@ -2152,7 +2859,7 @@
   }
 
   function buildVerifiedSubspaceCheck(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
 
     const yesEasy = [
       () => {
@@ -2855,8 +3562,10 @@
       pool = wantYes ? yesEasy : noEasy;
     } else if (diff === "normal") {
       pool = wantYes ? [...yesEasy.slice(0, 3), ...yesNormal] : [...noEasy.slice(0, 2), ...noNormal];
-    } else {
+    } else if (diff === "hard") {
       pool = wantYes ? [...yesNormal.slice(5), ...yesHard] : [...noNormal.slice(4), ...noHard];
+    } else {
+      pool = wantYes ? yesHard : noHard;
     }
 
     let chosen = null;
@@ -2884,7 +3593,7 @@
   }
 
   function buildVerifiedColSpaceCheck(difficulty = "normal") {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
 
     // 1. Which space R^m does C(A) live in?
     const makeAmbientQ = () => {
@@ -3212,7 +3921,9 @@
       ? [[2, 3, 2], [3, 3, 2]]
       : diff === "normal"
         ? [[3, 3, 2], [2, 4, 2], [3, 4, 2], [3, 4, 3], [4, 3, 2]]
-        : [[3, 4, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]];
+        : diff === "hard"
+          ? [[3, 4, 2], [3, 5, 3], [4, 4, 2], [4, 4, 3], [4, 5, 3]]
+          : [[4, 5, 3], [5, 4, 3], [4, 4, 2], [4, 5, 3]];
 
     const [m, n, targetRank] = pick(shapes);
     const freeCount = n - targetRank;
@@ -3298,7 +4009,7 @@
     }
 
     // Guaranteed clean deterministic fallback (verified by hand)
-    if (diff === "hard") {
+    if (diff === "hard" || diff === "extreme") {
       const A = fromRaw([[1, 2, 1, 2], [2, 4, 3, 7], [3, 6, 4, 9]]);
       const b = [Frac.of(7), Frac.of(16), Frac.of(23)];
       const xp = [Frac.of(5), Frac.ZERO, Frac.of(2), Frac.ZERO];
@@ -3525,8 +4236,8 @@
 
   function buildVerifiedAxbCondition(diff = "normal") {
     // Symbolic b = (b1, b2, b3)^T solvability condition: R3 = alpha*R1 + beta*R2 => (-alpha)b1 + (-beta)b2 + b3 = 0
-    const cols = diff === "easy" ? 2 : 3;
-    const coeffPool = diff === "easy" ? [-2, -1, 1, 2] : [-3, -2, -1, 1, 2, 3];
+    const cols = diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3);
+    const coeffPool = diff === "easy" ? [-2, -1, 1, 2] : (diff === "extreme" ? [-4, -3, -2, 2, 3, 4] : [-3, -2, -1, 1, 2, 3]);
 
     for (let attempt = 0; attempt < 90; attempt++) {
       const alpha = pick(coeffPool);
@@ -3551,11 +4262,17 @@
         const u23 = randInt(-2, 2);
         r1 = [p1, u12, u13];
         r2 = [k * p1, k * u12 + p2, k * u13 + u23];
+        if (cols === 4) {
+          const u14 = randNonZero(-3, 3);
+          const u24 = randNonZero(-2, 2);
+          r1.push(u14);
+          r2.push(k * u14 + u24);
+        }
       }
       const r3 = r1.map((v, j) => alpha * v + beta * r2[j]);
       const A = fromRaw([r1, r2, r3]);
 
-      if (maxAbsNumDen(A).maxP > 10) continue;
+      if (maxAbsNumDen(A).maxP > (diff === "extreme" ? 18 : 10)) continue;
       if (A.some(row => row.every(v => v.isZero()))) continue;
       const sub = analyzeSubspaces(A);
       if (sub.rank !== 2) continue;
@@ -3617,7 +4334,7 @@
     // Easy: explicit dimensions + rank r
     // Normal: 50% explicit dimensions + rank, 50% visual RREF matrix R
     // Hard: raw unreduced matrix A (must find rank r by elimination!)
-    const showMatrix = diff === "hard" ? "raw" : (diff === "normal" && Math.random() < 0.55 ? "rref" : "text");
+    const showMatrix = (diff === "hard" || diff === "extreme") ? "raw" : (diff === "normal" && Math.random() < 0.55 ? "rref" : "text");
 
     if (showMatrix === "text") {
       let m, n, r;
@@ -3740,6 +4457,38 @@
     _lastAxbParamMode = mode;
 
     if (mode === "d") {
+      // HITSZ Final 2024 Problem III variant: 3x4 rank-2 system with unknown c in b (Normal/Hard)
+      if ((diff === "normal" || diff === "hard" || diff === "extreme") && Math.random() < 0.35) {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const r1 = [Frac.of(randNonZero(-2, 2)), Frac.of(randInt(-2, 2)), Frac.of(randInt(-2, 2)), Frac.of(randInt(-2, 3))];
+          const r2 = [Frac.of(randInt(-2, 2)), Frac.of(randNonZero(-2, 2)), Frac.of(randInt(-2, 2)), Frac.of(randInt(-2, 3))];
+          if (analyzeSubspaces([r1, r2]).rank !== 2) continue;
+          const k1 = Frac.of(pick([-2, -1, 1, 2]));
+          const k2 = Frac.of(pick([-2, -1, 1, 2]));
+          const r3 = r1.map((v, j) => v.mul(k1).add(r2[j].mul(k2)));
+          const A4 = [r1, r2, r3];
+          const b1 = Frac.of(randInt(-3, 5)), b2 = Frac.of(randInt(-3, 5));
+          const cVal = b1.mul(k1).add(b2.mul(k2));
+          if (maxAbsNumDen(A4).maxP > 8 || cVal.abs().n > 15n) continue;
+          const sub4 = analyzeSubspaces(A4);
+          if (sub4.rank !== 2) continue;
+          const freeNames = sub4.freeCols.map(fc => `x${["₁", "₂", "₃", "₄"][fc]}`).join(" and ");
+          return {
+            mode: "d",
+            answerType: "scalar",
+            A_num: A4,
+            b_num: [b1, b2, cVal],
+            given: [{ type: "matrix", label: "A", data: A4 }, { type: "vector", label: "b", data: [b1, b2, "c"] }],
+            answerLabel: "c",
+            expected: cVal,
+            ruleBadge: "Final 2024 Style · 3×4 Consistency (find c)",
+            prompt: "Use row reduction on this 3×4 system Ax = b to find the exact value of c that makes Ax = b consistent.",
+            hint: `Eliminate [A | b] → [U | rhs]. Row 3 becomes all zeros on the left because R₃ = (${k1.toStr()})R₁ + (${k2.toStr()})R₂, so set the bottom right-hand side to 0!`,
+            explanation: `Row 3 is (${k1.toStr()})R₁ + (${k2.toStr()})R₂, so consistency forces c = (${k1.toStr()})(${b1.toStr()}) + (${k2.toStr()})(${b2.toStr()}) = ${cVal.toStr()}. (Bonus check: the free variables of Ax = 0 are ${freeNames}.)`,
+          };
+        }
+      }
+
       // Build a rank-2 3x3 system where Rows 1 & 2 are independent so Row 3 uniquely fixes d = b[2]
       for (let attempt = 0; attempt < 90; attempt++) {
         const ax = buildVerifiedAxbComplete("normal");
@@ -3758,7 +4507,7 @@
         const freeCol = ax.freeCols[0];
         const given = [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: bDisp }];
 
-        if (diff === "hard") {
+        if (diff === "hard" || diff === "extreme") {
           return {
             mode: "d",
             answerType: "multi_matrix",
@@ -3798,7 +4547,7 @@
       const xp = [Frac.of(-1), Frac.of(2), Frac.ZERO];
       const s = [Frac.ONE, Frac.of(-1), Frac.ONE];
       const given = [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: [b[0], b[1], "d"] }];
-      if (diff === "hard") {
+      if (diff === "hard" || diff === "extreme") {
         return {
           mode: "d", answerType: "multi_matrix", A_num: A, b_num: b, given,
           ruleBadge: "Ax = b · Find d, xₚ & s (3×3)",
@@ -3857,7 +4606,7 @@
       const given = [{ type: "matrix", label: "A", data: ADisp }];
       const freeCol = sub.freeCols[0];
 
-      if (diff === "hard") {
+      if (diff === "hard" || diff === "extreme") {
         return {
           mode: "q",
           answerType: "multi_matrix",
@@ -3896,7 +4645,7 @@
     ADisp[2][2] = "q";
     const s = [Frac.of(2), Frac.of(-1), Frac.ONE];
     const given = [{ type: "matrix", label: "A", data: ADisp }];
-    if (diff === "hard") {
+    if (diff === "hard" || diff === "extreme") {
       return {
         mode: "q", answerType: "multi_matrix", A_num: Asing, b_num: null, given,
         ruleBadge: "Ax = b · Find q & nullspace s (3×3)",
@@ -4156,9 +4905,93 @@
       };
     };
 
+    // 5. HITSZ Midterm 2025 Q4: Maximal linearly independent subset of 4 vectors in R^3
+    const makeMaximalIndep = () => {
+      const pivotPatterns = [
+        { piv: [0, 1], dep: [2, 3] },
+        { piv: [0, 2], dep: [1, 3] },
+        { piv: [0, 1, 2], dep: [3] },
+        { piv: [0, 1, 3], dep: [2] },
+        { piv: [0, 2, 3], dep: [1] },
+      ];
+      const pat = pick(pivotPatterns);
+      let A = null;
+      for (let t = 0; t < 60; t++) {
+        const cols = Array(4).fill(null);
+        const basisCols = [];
+        for (const pi of pat.piv) {
+          const v = [Frac.of(randInt(-2, 3)), Frac.of(randInt(-2, 3)), Frac.of(randInt(-2, 3))];
+          cols[pi] = v;
+          basisCols.push(v);
+        }
+        if (analyzeSubspaces(vectorsToMatrix(basisCols)).rank !== pat.piv.length) continue;
+        // Fill dependent columns as combinations of earlier pivot columns ONLY (so exact pivotCols === pat.piv!)
+        let ok = true;
+        for (const di of pat.dep) {
+          const earlier = pat.piv.filter(p => p < di);
+          if (!earlier.length) { ok = false; break; }
+          const comb = [Frac.ZERO, Frac.ZERO, Frac.ZERO];
+          for (const ei of earlier) {
+            const w = Frac.of(pick([-2, -1, 1, 2]));
+            for (let r = 0; r < 3; r++) comb[r] = comb[r].add(cols[ei][r].mul(w));
+          }
+          cols[di] = comb;
+        }
+        if (!ok) continue;
+        const cand = vectorsToMatrix(cols);
+        const subC = analyzeSubspaces(cand);
+        if (subC.rank === pat.piv.length && subC.pivotCols.length === pat.piv.length && subC.pivotCols.every((c, i) => c === pat.piv[i]) && maxAbsNumDen(cand).maxP <= 9) {
+          A = cand;
+          break;
+        }
+      }
+      if (!A) {
+        A = fromRaw([[1, 2, 3, 1], [2, 5, 7, 2], [0, 1, 1, 0]]);
+      }
+      const sub = analyzeSubspaces(A);
+      const subNames = ["α₁", "α₂", "α₃", "α₄"];
+      const fmtSet = idxs => `{${idxs.map(i => subNames[i]).join(", ")}}`;
+      const correctLabel = fmtSet(sub.pivotCols);
+      const distractors = [];
+      const candSets = [
+        [0, 1, 2, 3],
+        [0, 1],
+        [0, 2],
+        [1, 2],
+        [0, 1, 2],
+        [0, 1, 3],
+        [0, 2, 3],
+        [1, 2, 3],
+      ];
+      for (const cs of candSets) {
+        const lbl = fmtSet(cs);
+        if (lbl === correctLabel || distractors.includes(lbl)) continue;
+        // Ensure distractor is NOT itself a valid maximal independent subset of the same rank!
+        if (cs.length === sub.rank) {
+          const testMat = vectorsToMatrix(cs.map(c => A.map(row => row[c])));
+          if (analyzeSubspaces(testMat).rank === sub.rank) continue;
+        }
+        distractors.push(lbl);
+        if (distractors.length === 3) break;
+      }
+      while (distractors.length < 3) distractors.push(`{α₁} (only 1 vector)`);
+      const allOpts = shuffle([correctLabel, ...distractors]).map(lbl => ({ id: lbl, label: lbl }));
+      return {
+        fam: "ib_max_indep",
+        ruleBadge: "Midterm 2025 Style · Maximal Independent Subset",
+        prompt: "Reduce [α₁ α₂ α₃ α₄] to echelon form U. Which set of ORIGINAL vectors is a valid maximal linearly independent subset (pivot-column basis)?",
+        A,
+        given: [0, 1, 2, 3].map(c => ({ type: "vector", label: subNames[c], data: A.map(r => r[c]) })),
+        choices: allOpts,
+        expected: correctLabel,
+        hint: "Glue α₁, α₂, α₃, α₄ as columns of a 3×4 matrix and row-reduce to U. The pivot columns tell you the exact maximal linearly independent subset!",
+        explanation: `Row-reducing [α₁ α₂ α₃ α₄] yields rank r = ${sub.rank} with pivot columns ${sub.pivotCols.map(c => c + 1).join(", ")}, so ${correctLabel} is a maximal linearly independent subset (any subset with > ${sub.rank} vectors is dependent, and any with < ${sub.rank} isn't maximal).`,
+      };
+    };
+
     const gens = diff === "easy"
       ? [makeIndepTest, makeIndepTest, makeBasisRn, makeBasisRn, makeSpanDim]
-      : [makeIndepTest, makeIndepTest, makeBasisRn, makeBasisRn, makeInvertibleAV, makeSpanDim];
+      : [makeIndepTest, makeBasisRn, makeInvertibleAV, makeSpanDim, makeMaximalIndep, makeMaximalIndep];
 
     let chosen = null;
     for (let t = 0; t < 16; t++) {
@@ -4275,17 +5108,1824 @@
     };
   }
 
+  // =========================================================================
+  // VERIFIED EIGENVALUE & EIGENVECTOR GENERATORS (§6.1 — L 30–31, ALL VARIATIONS)
+  // =========================================================================
+  function buildCleanEigen2x2(l1, l2, forceSymmetric = false) {
+    if (forceSymmetric) {
+      const S = fromRaw([[1, -1], [1, 1]]);
+      const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l2]];
+      const Sinv = invertAllMethods(S).inverse;
+      return mul(mul(S, Lam), Sinv);
+    }
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const a = randNonZero(-2, 2);
+      const b = randNonZero(-2, 2);
+      const c = randNonZero(-2, 2);
+      const sgn = pick([1, -1]);
+      if ((sgn + b * c) % a !== 0) continue;
+      const d = (sgn + b * c) / a;
+      if (Math.abs(d) > 3) continue;
+      const S = fromRaw([[a, b], [c, d]]);
+      const Sinv = invertAllMethods(S).inverse;
+      if (!Sinv) continue;
+      const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l2]];
+      const A = mul(mul(S, Lam), Sinv);
+      if (A[0][1].isZero() && A[1][0].isZero()) continue;
+      if (maxAbsNumDen(A).maxP <= 12) return A;
+    }
+    return fromRaw([[4, 1], [2, 3]]);
+  }
+
+  function buildCleanEigen3x3(l1, l2, l3) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const S = eye(3);
+      S[1][0] = Frac.of(randNonZero(-1, 1));
+      S[2][1] = Frac.of(randNonZero(-1, 1));
+      S[0][2] = Frac.of(randInt(-1, 1));
+      const Sinv = invertAllMethods(S).inverse;
+      if (!Sinv) continue;
+      const Lam = [
+        [l1, Frac.ZERO, Frac.ZERO],
+        [Frac.ZERO, l2, Frac.ZERO],
+        [Frac.ZERO, Frac.ZERO, l3],
+      ];
+      const A = mul(mul(S, Lam), Sinv);
+      if (maxAbsNumDen(A).maxP <= 10) return A;
+    }
+    return fromRaw([[2, 1, 0], [0, 3, 1], [0, 0, 5]]);
+  }
+
+  function buildMarkov2x2(diff = "normal") {
+    const pools = diff === "easy"
+      ? [
+          ["0.8", "0.3", "0.2", "0.7"],
+          ["0.9", "0.2", "0.1", "0.8"],
+          ["0.7", "0.4", "0.3", "0.6"],
+          ["0.6", "0.2", "0.4", "0.8"],
+          ["0.8", "0.4", "0.2", "0.6"],
+        ]
+      : diff === "normal"
+        ? [
+            ["0.7", "0.2", "0.3", "0.8"],
+            ["0.6", "0.3", "0.4", "0.7"],
+            ["0.9", "0.4", "0.1", "0.6"],
+            ["0.5", "0.3", "0.5", "0.7"],
+            ["0.8", "0.1", "0.2", "0.9"],
+          ]
+        : [
+            ["0.75", "0.15", "0.25", "0.85"],
+            ["0.65", "0.25", "0.35", "0.75"],
+            ["0.85", "0.35", "0.15", "0.65"],
+            ["2/3", "1/4", "1/3", "3/4"],
+            ["3/5", "1/5", "2/5", "4/5"],
+          ];
+    const [a, b, c, d] = pick(pools);
+    const A = [[Frac.parse(a), Frac.parse(b)], [Frac.parse(c), Frac.parse(d)]];
+    const disp = [[a, b], [c, d]];
+    const eig = analyzeEigen2x2(A);
+    return { A, disp, eig };
+  }
+
+  function buildNonMarkovDecimal2x2() {
+    const bank = [
+      [["0.6", "0.2"], ["0.2", "0.9"]], // λ = 1, 0.5
+      [["0.7", "0.2"], ["0.2", "0.4"]], // λ = 0.8, 0.3
+      [["0.8", "0.4"], ["0.2", "0.6"]], // λ = 1.0, 0.4
+      [["0.9", "0.3"], ["0.1", "0.7"]], // λ = 1.0, 0.6
+      [["0.5", "0.2"], ["0.2", "0.8"]], // λ = 0.9, 0.4
+      [["1.1", "0.3"], ["0.2", "0.6"]], // λ = 1.2, 0.5
+    ];
+    const disp = pick(bank);
+    const A = disp.map(r => r.map(s => Frac.parse(s)));
+    const eig = analyzeEigen2x2(A);
+    return { A, disp, eig };
+  }
+
+  function buildVerifiedEigVals(diff = "normal") {
+    if (diff === "easy") {
+      const mode = pick(["int", "int", "tri", "singular"]);
+      let A;
+      if (mode === "tri") {
+        const l1 = Frac.of(randInt(-4, 5));
+        const l2 = Frac.of(randInt(-4, 5));
+        const off = Frac.of(randNonZero(-4, 4));
+        A = Math.random() < 0.5 ? [[l1, off], [Frac.ZERO, l2]] : [[l1, Frac.ZERO], [off, l2]];
+      } else if (mode === "singular") {
+        const l2 = Frac.of(randNonZero(-5, 5));
+        A = buildCleanEigen2x2(Frac.ZERO, l2, false);
+      } else {
+        const l1 = Frac.of(randInt(-4, 4));
+        let l2 = Frac.of(randInt(-4, 5));
+        if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+        A = buildCleanEigen2x2(l1, l2, Math.random() < 0.4 && Number(l1.add(l2).n) % 2 === 0);
+      }
+      const eig = analyzeEigen2x2(A);
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "2×2 Eigenvalues",
+        ruleBadge: `Eigenvalues · 2×2 (${mode === "tri" ? "Triangular" : (mode === "singular" ? "Singular" : "Integer")})`,
+        prompt: `Find both eigenvalues λ₁ and λ₂ of A (in any order).`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["λ₁", "λ₂"],
+        expected: eig.eigenvalues,
+        hint: `Solve det(A − λI) = ${eig.charPoly}. Check: λ₁ + λ₂ = trace(A) = ${eig.trace.toStr()} and λ₁·λ₂ = det(A) = ${eig.det.toStr()}.`,
+        explanation: `Characteristic equation: ${eig.charPoly} ⇒ eigenvalues are ${eig.eigenvaluesStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "normal") {
+      const mode = pick(["int", "markov", "non_markov_dec", "int"]);
+      if (mode === "markov" || mode === "non_markov_dec") {
+        const { A, disp, eig } = mode === "markov" ? buildMarkov2x2("normal") : buildNonMarkovDecimal2x2();
+        return {
+          genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: mode === "markov" ? "Markov Decimal Eigenvalues" : "Decimal Matrix Eigenvalues",
+          ruleBadge: mode === "markov" ? "Eigenvalues · Markov Decimal (Slides 4–6)" : "Eigenvalues · Decimal Matrix",
+          prompt: `Find both eigenvalues λ₁ and λ₂ of this decimal matrix A (enter decimals like 0.5 or exact fractions like 1/2, in any order).`,
+          given: [{ type: "matrix", label: "A", data: disp }],
+          answerType: "pair",
+          unorderedPair: true,
+          answerLabels: ["λ₁", "λ₂"],
+          expected: eig.eigenvalues,
+          hint: mode === "markov"
+            ? `Columns sum to 1 (Markov matrix) ⇒ λ₁ = 1 automatically! Then use λ₁ + λ₂ = trace(A) = ${eig.trace.toFloat().toFixed(2)}.`
+            : `Columns do NOT sum to 1 — compute trace(A) = ${eig.trace.toFloat().toFixed(2)} and det(A) = ${eig.det.toFloat().toFixed(2)}, then solve λ² − (tr)λ + det = 0.`,
+          explanation: `trace(A) = ${eig.trace.toStr()}, det(A) = ${eig.det.toStr()} ⇒ ${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr}.`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+      const l1 = Frac.of(randInt(-6, 3));
+      let l2 = Frac.of(randInt(-2, 7));
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(3));
+      const A = buildCleanEigen2x2(l1, l2, false);
+      const eig = analyzeEigen2x2(A);
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "2×2 Eigenvalues",
+        ruleBadge: "Eigenvalues · 2×2 General",
+        prompt: `Find both eigenvalues λ₁ and λ₂ of A (in any order).`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["λ₁", "λ₂"],
+        expected: eig.eigenvalues,
+        hint: `Use λ² − (trace)λ + det(A) = 0 with trace = ${eig.trace.toStr()} and det = ${eig.det.toStr()}.`,
+        explanation: `${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr} (sum = ${eig.trace.toStr()}, product = ${eig.det.toStr()}).`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    const mode = pick(["frac2", "tri3", "block3"]);
+    if (mode === "frac2") {
+      const den = BigInt(pick([2, 3, 4]));
+      const l1 = new Frac(BigInt(randNonZero(-5, 5)), den);
+      let l2 = new Frac(BigInt(randNonZero(-5, 5)), den);
+      if (l2.eq(l1)) l2 = l1.add(new Frac(2n, den));
+      const A = buildCleanEigen2x2(l1, l2, false);
+      const eig = analyzeEigen2x2(A);
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Fractional 2×2 Eigenvalues",
+        ruleBadge: "Eigenvalues · Fractional 2×2",
+        prompt: `Find both exact rational eigenvalues λ₁ and λ₂ of A (enter fractions such as -3/2 or decimals, in any order).`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["λ₁", "λ₂"],
+        expected: eig.eigenvalues,
+        hint: `Compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, clear denominators in ${eig.charPoly}, and factor or use the quadratic formula.`,
+        explanation: `${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    if (mode === "block3") {
+      const l1 = Frac.of(randInt(-3, 4));
+      let l2 = Frac.of(randInt(-3, 5));
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+      const l3 = Frac.of(randInt(-4, 5));
+      const B2 = buildCleanEigen2x2(l1, l2, false);
+      const A = [
+        [B2[0][0], B2[0][1], Frac.of(randInt(-2, 2))],
+        [B2[1][0], B2[1][1], Frac.of(randInt(-2, 2))],
+        [Frac.ZERO, Frac.ZERO, l3],
+      ];
+      const eig = analyzeEigen3x3(A);
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "3×3 Block-Triangular Eigenvalues",
+        ruleBadge: "Eigenvalues · 3×3 Block-Triangular",
+        prompt: `Find all 3 eigenvalues of this 3×3 block-triangular matrix A (enter in any order as a 3-entry list).`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "vector",
+        unorderedSet: true,
+        answerLabel: "λ",
+        expected: eig.eigenvalues,
+        hint: `Expand det(A − λI) along Row 3: (${l3.toStr()} − λ) · det(top-left 2×2 block − λI) = 0!`,
+        explanation: `Row 3 gives λ = ${l3.toStr()}, and the 2×2 block gives ${l1.toStr()} and ${l2.toStr()} ⇒ all 3 eigenvalues are ${eig.eigenvaluesStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    if (diff === "extreme") {
+      // Extreme eig_vals: Dense 3x3 with exact rational/fractional eigenvalues (halves & mixed signs!)
+      const l1 = new Frac(BigInt(pick([-5, -3, -1])), 2n);
+      const l2 = new Frac(BigInt(pick([1, 3, 5])), 2n);
+      const l3 = Frac.of(randNonZero(-4, 4));
+      const A3 = buildCleanEigen3x3(l1, l2, l3);
+      const eig3 = analyzeEigen3x3(A3);
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Extreme 3×3 Fractional Eigenvalues",
+        ruleBadge: "Extreme · 3×3 Rational/Fractional λ",
+        prompt: `Find all 3 exact rational eigenvalues of this 3×3 matrix A (enter fractions like -3/2 or decimals, in any order).`,
+        given: [{ type: "matrix", label: "A", data: A3 }],
+        answerType: "vector",
+        unorderedSet: true,
+        answerLabel: "λ",
+        expected: eig3.eigenvalues,
+        hint: `Solve ${eig3.charPoly}. Test integer root λ = ${l3.toStr()} first, divide out (λ − (${l3.toStr()})), and solve the remaining quadratic!`,
+        explanation: `${eig3.charPoly} factors into exact eigenvalues ${eig3.eigenvaluesStr}.`,
+        solverPayload: { mode: "eigen", A: A3 },
+      };
+    }
+
+    const l1 = Frac.of(randInt(-3, 2));
+    const l2 = l1.add(Frac.of(pick([1, 2])));
+    const l3 = l2.add(Frac.of(pick([1, 2, 3])));
+    const A = buildCleanEigen3x3(l1, l2, l3);
+    const eig = analyzeEigen3x3(A);
+    return {
+      genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "3×3 Eigenvalues",
+      ruleBadge: "Eigenvalues · 3×3 Matrix",
+      prompt: `Find all 3 eigenvalues of this 3×3 matrix A (enter in any order).`,
+      given: [{ type: "matrix", label: "A", data: A }],
+      answerType: "vector",
+      unorderedSet: true,
+      answerLabel: "λ",
+      expected: eig.eigenvalues,
+      hint: `Solve det(A − λI) = ${eig.charPoly}. Check sum = trace(A) = ${eig.trace.toStr()} and product = det(A) = ${eig.det.toStr()}.`,
+      explanation: `${eig.charPoly} factors into exact roots ${eig.eigenvaluesStr}.`,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  function buildVerifiedEigVec(diff = "normal") {
+    if (diff === "easy") {
+      const l1 = Frac.of(randInt(-3, 4));
+      let l2 = Frac.of(randInt(-2, 5));
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+      const A = buildCleanEigen2x2(l1, l2, false);
+      const eig = analyzeEigen2x2(A);
+      const chosen = pick(eig.pairs);
+      return {
+        genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Find Eigenvector x",
+        ruleBadge: "Eigenvector · 2×2 Integer",
+        prompt: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x satisfying Ax = (${chosen.lamStr})x.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "vector",
+        answerLabel: "x",
+        expected: chosen.vec,
+        targetLambda: chosen.lam,
+        hint: `Compute (A − (${chosen.lamStr})I), then solve (A − λI)x = 0. 2×2 shortcut: for row [p, q], swap and flip one sign → (q, −p)ᵀ!`,
+        explanation: `(A − (${chosen.lamStr})I)x = 0 gives eigenvector x = ${chosen.vecStr} (any non-zero multiple is accepted!).`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "normal") {
+      const mode = pick(["neg", "shear", "markov"]);
+      if (mode === "shear") {
+        const lam = Frac.of(randNonZero(-4, 5));
+        const off = Frac.of(randNonZero(-5, 5));
+        const upper = Math.random() < 0.5;
+        const A = upper ? [[lam, off], [Frac.ZERO, lam]] : [[lam, Frac.ZERO], [off, lam]];
+        const eig = analyzeEigen2x2(A);
+        const chosen = eig.pairs[0];
+        return {
+          genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Triangular Shear Eigenvector",
+          ruleBadge: "Eigenvector · Repeated λ Shear (Slides 15–16)",
+          prompt: `This triangular matrix has repeated eigenvalue λ = ${lam.toStr()}. Find a non-zero eigenvector x satisfying Ax = (${lam.toStr()})x.`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "vector",
+          answerLabel: "x",
+          expected: chosen.vec,
+          targetLambda: lam,
+          hint: `Compute A − (${lam.toStr()})I — one column is all zeros! That zero column is the FREE variable (set it = 1); the pivot variable must be 0.`,
+          explanation: `A − (${lam.toStr()})I has rank 1, so only ONE independent eigenvector exists: x = ${chosen.vecStr}.`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+      if (mode === "markov") {
+        const { A, disp, eig } = buildMarkov2x2("normal");
+        const chosen = eig.pairs[0];
+        return {
+          genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Markov Steady-State Eigenvector",
+          ruleBadge: "Eigenvector · Markov Decimal (Slides 4–6)",
+          prompt: `Find ANY non-zero eigenvector x of this Markov matrix A for eigenvalue λ = ${chosen.lamStr} (clean integers like (3, 2) or decimals like (0.3, 0.2) are both accepted!).`,
+          given: [{ type: "matrix", label: "A", data: disp }],
+          answerType: "vector",
+          answerLabel: "x",
+          expected: chosen.vec,
+          targetLambda: chosen.lam,
+          hint: `Subtract 1 from the diagonal to get A − I, then swap-and-flip Row 1 (you can multiply by 10 to clear decimals!).`,
+          explanation: `A − I reduces to a single equation giving x = ${chosen.vecStr} (any non-zero multiple works).`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+      const l1 = Frac.of(randInt(-5, -1));
+      const l2 = Frac.of(randInt(1, 5));
+      const A = buildCleanEigen2x2(l1, l2, false);
+      const eig = analyzeEigen2x2(A);
+      const chosen = eig.pairs.find(p => p.lam.isNeg()) || eig.pairs[0];
+      return {
+        genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Negative-λ Eigenvector",
+        ruleBadge: "Eigenvector · Negative λ Trap",
+        prompt: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x satisfying Ax = (${chosen.lamStr})x.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "vector",
+        answerLabel: "x",
+        expected: chosen.vec,
+        targetLambda: chosen.lam,
+        hint: `Watch the double minus! A − (${chosen.lamStr})I = A + ${chosen.lam.abs().toStr()}I. Check your answer by testing Ax = (${chosen.lamStr})x.`,
+        explanation: `A + ${chosen.lam.abs().toStr()}I has nullspace spanned by x = ${chosen.vecStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (Math.random() < 0.65 || diff === "extreme") {
+      if (diff === "extreme") {
+        // Extreme eig_vec: Dense 3x3 with a fractional eigenvalue λ = p/2!
+        const l1 = new Frac(BigInt(pick([-5, -3, -1, 1, 3, 5])), 2n);
+        const l2 = l1.add(Frac.of(2));
+        const l3 = Frac.of(randNonZero(-3, 3));
+        const A3 = buildCleanEigen3x3(l1, l2, l3);
+        const eig3 = analyzeEigen3x3(A3);
+        const chosen = eig3.pairs.find(p => p.lam.eq(l1)) || eig3.pairs[0];
+        return {
+          genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Extreme 3×3 Fractional Eigenvector",
+          ruleBadge: "Extreme · 3×3 Fractional λ Nullspace",
+          prompt: `This 3×3 matrix A has fractional eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
+          given: [{ type: "matrix", label: "A", data: A3 }],
+          answerType: "vector",
+          answerLabel: "x",
+          expected: chosen.vec,
+          targetLambda: chosen.lam,
+          hint: `Subtract ${chosen.lamStr} from the diagonal (clear denominators by multiplying rows by 2!), then row-reduce to find a nullspace vector.`,
+          explanation: `Row-reducing A − (${chosen.lamStr})I yields nullspace spanned by x = ${chosen.vecStr} (verified Ax = (${chosen.lamStr})x).`,
+          solverPayload: { mode: "eigen", A: A3 },
+        };
+      }
+
+      const l1 = Frac.of(randInt(-3, 2));
+      const l2 = l1.add(Frac.of(pick([1, 2])));
+      const l3 = l2.add(Frac.of(pick([1, 2, 3])));
+      const A = buildCleanEigen3x3(l1, l2, l3);
+      const eig = analyzeEigen3x3(A);
+      const chosen = pick(eig.pairs);
+      return {
+        genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "3×3 Eigenvector",
+        ruleBadge: "Eigenvector · 3×3 Nullspace",
+        prompt: `This 3×3 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "vector",
+        answerLabel: "x",
+        expected: chosen.vec,
+        targetLambda: chosen.lam,
+        hint: `Form M = A − (${chosen.lamStr})I, row-reduce M to RREF, and read off the special solution in N(M).`,
+        explanation: `Row-reducing A − (${chosen.lamStr})I gives nullspace spanned by x = ${chosen.vecStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    const l1 = new Frac(BigInt(randNonZero(-3, 3)), 2n);
+    const l2 = l1.add(Frac.of(2));
+    const A = buildCleanEigen2x2(l1, l2, false);
+    const eig = analyzeEigen2x2(A);
+    const chosen = pick(eig.pairs);
+    return {
+      genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "Fractional Eigenvector",
+      ruleBadge: "Eigenvector · Fractional 2×2",
+      prompt: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x satisfying Ax = (${chosen.lamStr})x.`,
+      given: [{ type: "matrix", label: "A", data: A }],
+      answerType: "vector",
+      answerLabel: "x",
+      expected: chosen.vec,
+      targetLambda: chosen.lam,
+      hint: `Subtract ${chosen.lamStr} from the diagonal of A, clear denominators in Row 1, and swap-and-flip.`,
+      explanation: `Verified Ax = (${chosen.lamStr})x with x = ${chosen.vecStr} (any non-zero multiple accepted).`,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  function buildVerifiedEigFull(diff = "normal") {
+    let A, disp = null, badge = "";
+    if (diff === "easy") {
+      const l1 = Frac.of(randInt(-2, 3));
+      const l2 = l1.add(Frac.of(pick([2, 4])));
+      A = buildCleanEigen2x2(l1, l2, Math.random() < 0.5);
+      badge = "Full Eigenpairs · 2×2 Clean Integer";
+    } else if (diff === "normal") {
+      const mode = pick(["general", "final2024", "markov"]);
+      if (mode === "markov") {
+        const mk = buildMarkov2x2("normal");
+        A = mk.A; disp = mk.disp;
+        badge = "Full Eigenpairs · Markov Decimal (Slides 4–6)";
+      } else if (mode === "final2024") {
+        const l1 = Frac.of(randInt(-4, -1));
+        const l2 = Frac.of(randInt(2, 6));
+        A = buildCleanEigen2x2(l1, l2, false);
+        badge = "Full Eigenpairs · 2×2 Mixed Signs (Final 2024 Style)";
+      } else {
+        const l1 = Frac.of(randInt(-5, 2));
+        const l2 = l1.add(Frac.of(pick([2, 3, 5])));
+        A = buildCleanEigen2x2(l1, l2, false);
+        badge = "Full Eigenpairs · 2×2 General";
+      }
+    } else {
+      const mode = pick(["frac2", "non_markov_dec", "full3"]);
+      if (mode === "non_markov_dec") {
+        const dm = buildNonMarkovDecimal2x2();
+        A = dm.A; disp = dm.disp;
+        badge = "Full Eigenpairs · Non-Markov Decimal";
+      } else if (mode === "full3") {
+        const l1 = Frac.of(randInt(-2, 1));
+        const l2 = l1.add(Frac.of(pick([1, 2])));
+        const l3 = l2.add(Frac.of(pick([1, 2])));
+        A = buildCleanEigen3x3(l1, l2, l3);
+        const eig3 = analyzeEigen3x3(A);
+        const expectedMatrices = [];
+        const subs = ["₁", "₂", "₃"];
+        eig3.pairs.forEach((p, idx) => {
+          const s = subs[idx] || String(idx + 1);
+          expectedMatrices.push({ label: `λ${s}`, data: [[p.lam]], isScalar: true });
+          expectedMatrices.push({ label: `x${s}`, data: vecToColMat(p.vec) });
+        });
+        return {
+          genId: "eig_full", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Full 3×3 Eigenpairs",
+          ruleBadge: "Full Eigenpairs · 3×3 Matrix",
+          prompt: `Find all 3 eigenpairs (λ₁, x₁), (λ₂, x₂), (λ₃, x₃) of this 3×3 matrix A. Any order and any non-zero scalar multiples of x₁, x₂, x₃ are accepted!`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "multi_matrix",
+          expectedMatrices,
+          eigenVals: eig3.eigenvalues,
+          hint: `Solve ${eig3.charPoly} to get λ = ${eig3.eigenvaluesStr}, then find a nullspace vector of (A − λI) for each eigenvalue.`,
+          explanation: `Eigenpairs: ${eig3.pairs.map(p => `λ = ${p.lamStr} with x = ${p.vecStr}`).join("; ")}.`,
+          solverPayload: { mode: "eigen", A },
+        };
+      } else {
+        const den = BigInt(pick([2, 3]));
+        const l1 = new Frac(BigInt(randNonZero(-4, 4)), den);
+        const l2 = l1.add(new Frac(BigInt(pick([2, 3, 4])), den));
+        A = buildCleanEigen2x2(l1, l2, false);
+        badge = "Full Eigenpairs · Fractional 2×2";
+      }
+    }
+
+    const eig = analyzeEigen2x2(A);
+    const p1 = eig.pairs[0], p2 = eig.pairs[1];
+    return {
+      genId: "eig_full", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "Full 2×2 Eigenpairs",
+      ruleBadge: badge,
+      prompt: `Find both eigenvalues (λ₁, λ₂) and their matching eigenvectors (x₁, x₂) of A. Any order of pairs and any non-zero multiple of each eigenvector is accepted!`,
+      given: [{ type: "matrix", label: "A", data: disp || A }],
+      answerType: "multi_matrix",
+      expectedMatrices: [
+        { label: "λ₁", data: [[p1.lam]], isScalar: true },
+        { label: "x₁", data: vecToColMat(p1.vec) },
+        { label: "λ₂", data: [[p2.lam]], isScalar: true },
+        { label: "x₂", data: vecToColMat(p2.vec) },
+      ],
+      eigenVals: eig.eigenvalues,
+      hint: `Solve ${eig.charPoly} (check trace = ${eig.trace.toStr()}, det = ${eig.det.toStr()}), then swap-and-flip Row 1 of (A − λI) for each λ.`,
+      explanation: `λ₁ = ${p1.lamStr} with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  function buildVerifiedEigMarkov(diff = "normal") {
+    if (diff === "easy") {
+      const { A, disp, eig } = buildMarkov2x2("easy");
+      const p1 = eig.pairs[0], p2 = eig.pairs[1];
+      return {
+        genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Markov Matrix (Slides 4–6)",
+        ruleBadge: "Markov · 2×2 Decimal Shortcut",
+        prompt: `Every column of this Markov matrix A sums to 1. Find its two eigenvalues λ₁, λ₂ and the steady-state eigenvector x₁ for λ = 1 (integers like (3, 2) or decimals like (0.3, 0.2) both work!).`,
+        given: [{ type: "matrix", label: "A", data: disp }],
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "λ₁", data: [[p1.lam]], isScalar: true },
+          { label: "λ₂", data: [[p2.lam]], isScalar: true },
+          { label: "x₁ (λ=1)", data: vecToColMat(p1.vec) },
+        ],
+        eigenVals: eig.eigenvalues,
+        hint: `Markov shortcut: λ₁ = 1 automatically, λ₂ = trace(A) − 1. For x₁, swap-and-flip Row 1 of (A − I)!`,
+        explanation: `λ₁ = 1, λ₂ = ${p2.lamStr} (trace = ${eig.trace.toStr()}); steady-state eigenvector x₁ = ${p1.vecStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "normal") {
+      const useNonMarkov = Math.random() < 0.45;
+      const { A, disp, eig } = useNonMarkov ? buildNonMarkovDecimal2x2() : buildMarkov2x2("normal");
+      const p1 = eig.pairs[0], p2 = eig.pairs[1];
+      return {
+        genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: useNonMarkov ? "Non-Markov Decimal Eigenpairs" : "Markov Full Eigenpairs",
+        ruleBadge: useNonMarkov ? "Decimal · Watch Column Sums!" : "Markov · Full Eigenpairs (Slides 4–6)",
+        prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this decimal matrix A. Check whether columns sum to 1 before using any shortcut! (Any pair order and any non-zero multiple of x works.)`,
+        given: [{ type: "matrix", label: "A", data: disp }],
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "λ₁", data: [[p1.lam]], isScalar: true },
+          { label: "x₁", data: vecToColMat(p1.vec) },
+          { label: "λ₂", data: [[p2.lam]], isScalar: true },
+          { label: "x₂", data: vecToColMat(p2.vec) },
+        ],
+        eigenVals: eig.eigenvalues,
+        hint: useNonMarkov
+          ? `Columns do NOT sum to 1 — solve λ² − (${eig.trace.toStr()})λ + (${eig.det.toStr()}) = 0 (clear decimals first!).`
+          : `Markov matrix ⇒ λ₁ = 1 and λ₂ = trace(A) − 1 = ${p2.lamStr}. For λ₂, the eigenvector is always (-1, 1)ᵀ!`,
+        explanation: `λ₁ = ${p1.lamStr} with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (Math.random() < 0.5) {
+      const { A, disp, eig } = buildMarkov2x2("hard");
+      const p1 = eig.pairs[0], p2 = eig.pairs[1];
+      return {
+        genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Rational / Fine-Decimal Markov",
+        ruleBadge: "Markov · Fractional / 2-Decimal Precision",
+        prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this Markov matrix A (fractions or exact decimals accepted; any non-zero multiple of x works).`,
+        given: [{ type: "matrix", label: "A", data: disp }],
+        answerType: "multi_matrix",
+        expectedMatrices: [
+          { label: "λ₁", data: [[p1.lam]], isScalar: true },
+          { label: "x₁", data: vecToColMat(p1.vec) },
+          { label: "λ₂", data: [[p2.lam]], isScalar: true },
+          { label: "x₂", data: vecToColMat(p2.vec) },
+        ],
+        eigenVals: eig.eigenvalues,
+        hint: `Every column sums to 1 ⇒ λ₁ = 1 and λ₂ = trace(A) − 1 = ${p2.lamStr}.`,
+        explanation: `λ₁ = 1 with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    const bank3 = [
+      [["0.5", "0.25", "0"], ["0.5", "0.5", "0.5"], ["0", "0.25", "0.5"]],
+      [["0.6", "0.2", "0.2"], ["0.2", "0.6", "0.2"], ["0.2", "0.2", "0.6"]],
+      [["0.5", "0.5", "0"], ["0.5", "0", "0.5"], ["0", "0.5", "0.5"]],
+      [["0.7", "0.1", "0.2"], ["0.2", "0.7", "0.1"], ["0.1", "0.2", "0.7"]],
+      [["0.5", "0.2", "0.1"], ["0.3", "0.6", "0.2"], ["0.2", "0.2", "0.7"]],
+    ];
+    const disp3 = pick(bank3);
+    const A3 = disp3.map(r => r.map(s => Frac.parse(s)));
+    const M1 = subLambdaI(A3, Frac.ONE);
+    const sub1 = analyzeSubspaces(M1);
+    const steady = scaleCleanIntVec(sub1.specialSolutions[0]);
+    return {
+      genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "3×3 Markov Steady-State Vector",
+      ruleBadge: "Markov · 3×3 Steady State (λ = 1)",
+      prompt: `Every column of this 3×3 Markov matrix A sums to 1 (so λ = 1 is an eigenvalue). Find ANY non-zero steady-state eigenvector x ∈ ℝ³ satisfying Ax = x.`,
+      given: [{ type: "matrix", label: "A", data: disp3 }],
+      answerType: "vector",
+      answerLabel: "x",
+      expected: steady,
+      targetLambda: Frac.ONE,
+      hint: `Solve (A − I)x = 0 via elimination/RREF. Any non-zero multiple (integer or decimal) is accepted!`,
+      explanation: `Nullspace of (A − I) gives steady-state eigenvector x = (${steady.map(v => v.toStr()).join(", ")})ᵀ.`,
+      solverPayload: { mode: "eigen", A: A3 },
+    };
+  }
+
+  function buildVerifiedEigTransform(diff = "normal") {
+    if (diff === "easy") {
+      const l1 = Frac.of(randNonZero(-4, 4));
+      let l2 = Frac.of(randNonZero(-4, 5));
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+      if (l2.isZero()) l2 = Frac.of(3);
+      const shift = randNonZero(-5, 5);
+      const op = pick([
+        { label: "A²", vals: [l1.mul(l1), l2.mul(l2)], rule: "λ²" },
+        { label: "A⁻¹", vals: [Frac.ONE.div(l1), Frac.ONE.div(l2)], rule: "1/λ" },
+        { label: shift > 0 ? `A + ${shift}I` : `A − ${Math.abs(shift)}I`, vals: [l1.add(Frac.of(shift)), l2.add(Frac.of(shift))], rule: shift > 0 ? `λ + ${shift}` : `λ − ${Math.abs(shift)}` },
+      ]);
+      return {
+        genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: `Eigenvalues of ${op.label}`,
+        ruleBadge: "Slide 13 · Same Eigenvectors, New λ",
+        prompt: `Suppose a 2×2 matrix A has eigenvalues λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Without knowing A, find the two eigenvalues of ${op.label} (in any order).`,
+        given: [],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["μ₁", "μ₂"],
+        expected: op.vals,
+        hint: `Slide 13 theorem: ${op.label} keeps the EXACT same eigenvectors, and transforms every eigenvalue by λ → ${op.rule}.`,
+        explanation: `Applying λ → ${op.rule} to ${l1.toStr()} and ${l2.toStr()} gives ${op.vals.map(v => v.toStr()).join(" and ")}.`,
+        solverPayload: null,
+      };
+    }
+
+    if (diff === "normal") {
+      const l1 = Frac.of(randNonZero(-3, 3));
+      let l2 = Frac.of(randNonZero(-3, 5));
+      if (l2.eq(l1) || l2.isZero()) l2 = l1.add(Frac.of(2));
+      if (l2.isZero()) l2 = Frac.of(3);
+      const A = buildCleanEigen2x2(l1, l2, Math.random() < 0.45 && Number(l1.add(l2).n) % 2 === 0);
+      const shift = pick([2, 3, 4, -2, -3, -4]);
+      const op = pick([
+        { label: "A²", vals: [l1.mul(l1), l2.mul(l2)], rule: "λ²" },
+        { label: "A⁻¹", vals: [Frac.ONE.div(l1), Frac.ONE.div(l2)], rule: "1/λ" },
+        { label: shift > 0 ? `A + ${shift}I` : `A − ${Math.abs(shift)}I`, vals: [l1.add(Frac.of(shift)), l2.add(Frac.of(shift))], rule: shift > 0 ? `λ + ${shift}` : `λ − ${Math.abs(shift)}` },
+        { label: "2A + I", vals: [l1.mul(Frac.of(2)).add(Frac.ONE), l2.mul(Frac.of(2)).add(Frac.ONE)], rule: "2λ + 1" },
+      ]);
+      return {
+        genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: `Transform Eigenvalues (${op.label})`,
+        ruleBadge: "Slide 7–13 · Transform Shortcut",
+        prompt: `Find the two eigenvalues of ${op.label} for this matrix A (tip: find λ₁, λ₂ of A first, then apply λ → ${op.rule} — don't compute ${op.label}!). Enter in any order.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["μ₁", "μ₂"],
+        expected: op.vals,
+        hint: `First find eigenvalues of A via trace = ${l1.add(l2).toStr()} and det = ${l1.mul(l2).toStr()}, then apply λ → ${op.rule}.`,
+        explanation: `A has eigenvalues ${l1.toStr()} and ${l2.toStr()} ⇒ ${op.label} has eigenvalues ${op.vals.map(v => v.toStr()).join(" and ")} (with the exact same eigenvectors!).`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "extreme") {
+      // Extreme eig_transform: 3x3 cubic polynomial determinant det(A^3 + bA + cI) via eigenvalues!
+      const l1 = Frac.of(randInt(-2, 1));
+      const l2 = l1.add(Frac.of(pick([1, 2])));
+      const l3 = l2.add(Frac.of(pick([1, 2])));
+      const A3 = buildCleanEigen3x3(l1, l2, l3);
+      const bCoef = randNonZero(-3, 3);
+      const cCoef = randNonZero(-4, 4);
+      const poly3 = l => l.mul(l).mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
+      const bTerm = bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`;
+      const cTerm = cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`;
+      const expr3 = `A³ ${bTerm} ${cTerm}`;
+      const detVal = poly3(l1).mul(poly3(l2)).mul(poly3(l3));
+      return {
+        genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: `Extreme 3×3 det(p(A))`,
+        ruleBadge: "Extreme · 3×3 Cubic det(p(A)) = Π p(λᵢ)",
+        prompt: `Using eigenvalues of this 3×3 matrix A (do NOT compute A³!), find the exact determinant det(${expr3}).`,
+        given: [{ type: "matrix", label: "A", data: A3 }],
+        answerType: "scalar",
+        answerLabel: "det",
+        expected: detVal,
+        hint: `Find λ₁, λ₂, λ₃ of A, evaluate p(λ) = λ³ ${bTerm.replace("A", "λ")} ${cTerm.replace("I", "")} at each λᵢ, and multiply p(λ₁)·p(λ₂)·p(λ₃)!`,
+        explanation: `A has λ = ${l1.toStr()}, ${l2.toStr()}, ${l3.toStr()} ⇒ p(λ) gives ${poly3(l1).toStr()}, ${poly3(l2).toStr()}, ${poly3(l3).toStr()} ⇒ det = ${detVal.toStr()}.`,
+        solverPayload: { mode: "eigen", A: A3 },
+      };
+    }
+
+    const l1 = Frac.of(randInt(-3, 2));
+    const l2 = l1.add(Frac.of(pick([2, 3, 4])));
+    const A = buildCleanEigen2x2(l1, l2, false);
+    const bCoef = randNonZero(-3, 3);
+    const cCoef = randNonZero(-4, 4);
+    const poly = (l) => l.mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
+    const bTerm = bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`;
+    const cTerm = cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`;
+    const expr = `A² ${bTerm} ${cTerm}`;
+
+    if (Math.random() < 0.5) {
+      const vals = [poly(l1), poly(l2)];
+      return {
+        genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: `Polynomial Eigenvalues p(A)`,
+        ruleBadge: "Eigenvalues · Matrix Polynomial p(A)",
+        prompt: `Find both eigenvalues of B = ${expr} (in any order) without multiplying A²!`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["μ₁", "μ₂"],
+        expected: vals,
+        hint: `If Ax = λx, then (${expr})x = (λ² ${bTerm.replace("A", "λ")} ${cTerm.replace("I", "")})x! Find λ₁, λ₂ of A first.`,
+        explanation: `A has eigenvalues ${l1.toStr()} and ${l2.toStr()} ⇒ B has eigenvalues ${vals.map(v => v.toStr()).join(" and ")}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    const detB = poly(l1).mul(poly(l2));
+    return {
+      genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: `Determinant of p(A) via Eigenvalues`,
+      ruleBadge: "Eigenvalues · det(p(A)) = Π p(λᵢ)",
+      prompt: `Using eigenvalues (without building A²), compute the exact determinant det(${expr}).`,
+      given: [{ type: "matrix", label: "A", data: A }],
+      answerType: "scalar",
+      answerLabel: "det",
+      expected: detB,
+      hint: `Find λ₁, λ₂ of A, compute μᵢ = p(λᵢ) for each, and multiply det(p(A)) = μ₁ · μ₂.`,
+      explanation: `A has λ = ${l1.toStr()}, ${l2.toStr()} ⇒ p(λ) gives ${poly(l1).toStr()} and ${poly(l2).toStr()} ⇒ det = (${poly(l1).toStr()})(${poly(l2).toStr()}) = ${detB.toStr()}.`,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  function buildVerifiedEigIrrational(diff = "normal") {
+    if (diff === "easy") {
+      const bank = [
+        { A: [[1, 2], [1, 3]], ans: "2 ± √3", wrong: ["2 ± √5", "4 ± √3", "2 ± 2√3"], hint: "trace = 4, det = 1 ⇒ λ² − 4λ + 1 = 0 ⇒ (λ − 2)² = 3." },
+        { A: [[2, 1], [2, 4]], ans: "3 ± √3", wrong: ["3 ± √6", "6 ± √3", "3 ± 2√3"], hint: "trace = 6, det = 6 ⇒ λ² − 6λ + 6 = 0 ⇒ (λ − 3)² = 3." },
+        { A: [[1, 1], [1, 3]], ans: "2 ± √2", wrong: ["2 ± √3", "2 ± 2√2", "4 ± √2"], hint: "trace = 4, det = 2 ⇒ λ² − 4λ + 2 = 0 ⇒ (λ − 2)² = 2." },
+        { A: [[1, 2], [2, 3]], ans: "2 ± √5", wrong: ["2 ± √3", "2 ± √6", "3 ± √5"], hint: "trace = 4, det = −1 ⇒ λ² − 4λ − 1 = 0 ⇒ (λ − 2)² = 5." },
+        { A: [[2, 2], [1, 4]], ans: "3 ± √3", wrong: ["3 ± √2", "3 ± √5", "6 ± √3"], hint: "trace = 6, det = 6 ⇒ (λ − 3)² = 3." },
+        { A: [[0, 1], [1, 2]], ans: "1 ± √2", wrong: ["1 ± √3", "2 ± √2", "1 ± 2√2"], hint: "trace = 2, det = −1 ⇒ (λ − 1)² = 2." },
+      ];
+      const item = pick(bank);
+      const A = fromRaw(item.A);
+      const choices = [item.ans, ...item.wrong].sort(() => Math.random() - 0.5);
+      return {
+        genId: "eig_irrational", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Irrational Eigenvalues (Slides 17–18)",
+        ruleBadge: "Eigenvalues · Quadratic Formula & √",
+        prompt: `Find the exact irrational eigenvalues λ₁, λ₂ of A using the quadratic formula or completing the square.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "choice",
+        choices,
+        expected: item.ans,
+        hint: item.hint,
+        explanation: `${item.hint} Therefore λ = ${item.ans}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "normal") {
+      const bank = [
+        {
+          A: [[1, 2], [1, 3]],
+          prompt: `Matrix A (Prof. Wang Slide 17, AB) has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
+          ans: "(2, 1 + √3)ᵀ",
+          wrong: ["(2, 1 − √3)ᵀ", "(2, −1 − √3)ᵀ", "(1 + √3, 2)ᵀ"],
+          hint: "Compute Row 1 of (A − (2+√3)I): [−1 − √3, 2]. Now swap and flip one sign!",
+          expl: "Row 1 of A − (2+√3)I is [−1 − √3, 2] ⇒ swap-and-flip gives (2, 1 + √3)ᵀ (equivalent to Prof. Wang's (2/(1+√3), 1)ᵀ).",
+        },
+        {
+          A: [[3, 2], [1, 1]],
+          prompt: `Matrix A (Prof. Wang Slide 18, BA) has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
+          ans: "(2, √3 − 1)ᵀ",
+          wrong: ["(2, 1 + √3)ᵀ", "(2, 1 − √3)ᵀ", "(√3 − 1, 2)ᵀ"],
+          hint: "Row 1 of (A − (2+√3)I) is [1 − √3, 2]. Swap and flip one sign → (2, √3 − 1)ᵀ!",
+          expl: "Row 1 of BA − (2+√3)I is [1 − √3, 2] ⇒ swap-and-flip gives (2, √3 − 1)ᵀ (different from AB's eigenvector!).",
+        },
+        {
+          A: [[2, 1], [2, 4]],
+          prompt: `Matrix A has eigenvalue λ₁ = 3 + √3. Which vector is an exact eigenvector for λ₁ = 3 + √3?`,
+          ans: "(1, 1 + √3)ᵀ",
+          wrong: ["(1, 1 − √3)ᵀ", "(1, −1 − √3)ᵀ", "(1 + √3, 1)ᵀ"],
+          hint: "Row 1 of (A − (3+√3)I) is [−1 − √3, 1]. Swap and flip one sign!",
+          expl: "Row 1 is [−1 − √3, 1] ⇒ swap-and-flip gives (1, 1 + √3)ᵀ.",
+        },
+        {
+          A: [[0, -1], [1, 0]],
+          prompt: `Find the exact eigenvalues of the 90° rotation matrix Q. (Remember: no real line stays fixed!)`,
+          ans: "λ = +i and λ = −i (purely imaginary)",
+          wrong: ["λ = 1 and λ = −1 (real)", "λ = 0 and λ = 0 (repeated)", "λ = 1 + i and λ = 1 − i"],
+          hint: "trace(Q) = 0, det(Q) = 1 ⇒ λ² + 1 = 0 ⇒ λ² = −1.",
+          expl: "λ² + 1 = 0 gives complex conjugate eigenvalues λ = ±i — geometrically, a 90° rotation fixes zero real lines!",
+        },
+      ];
+      const item = pick(bank);
+      const A = fromRaw(item.A);
+      const choices = [item.ans, ...item.wrong].sort(() => Math.random() - 0.5);
+      return {
+        genId: "eig_irrational", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Irrational √ & Complex Eigenpairs",
+        ruleBadge: "Eigenvalues · Exact √ Eigenvector / Complex",
+        prompt: item.prompt,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "choice",
+        choices,
+        expected: item.ans,
+        hint: item.hint,
+        explanation: item.expl,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    const bankH = [
+      {
+        A: [[2, -3], [3, 2]],
+        prompt: `Find the exact complex eigenvalues of this scaled rotation matrix A.`,
+        ans: "2 + 3i and 2 − 3i",
+        wrong: ["3 + 2i and 3 − 2i", "2 + √13 and 2 − √13", "±3i"],
+        hint: "trace = 4, det = 4 + 9 = 13 ⇒ λ² − 4λ + 13 = 0 ⇒ (λ − 2)² = −9.",
+        expl: "(λ − 2)² = −9 ⇒ λ = 2 ± 3i (a rotation-scaling matrix with scale √13).",
+      },
+      {
+        A: [[1, -2], [2, 1]],
+        prompt: `Matrix A has complex eigenvalue λ₁ = 1 + 2i. Which complex vector is an eigenvector for λ₁ = 1 + 2i?`,
+        ans: "(1, −i)ᵀ",
+        wrong: ["(1, i)ᵀ", "(2, 1 + 2i)ᵀ", "(1, 2i)ᵀ"],
+        hint: "A − (1+2i)I = [−2i, −2; 2, −2i]. Divide Row 1 by −2 → [i, 1], swap and flip one sign!",
+        expl: "Row 1 of A − (1+2i)I is [−2i, −2] ⇒ swap-and-flip gives (−2, 2i)ᵀ = −2·(1, −i)ᵀ.",
+      },
+      {
+        A: [[1, 1], [1, 0]],
+        prompt: `Find the exact eigenvalues of the Fibonacci matrix A (Golden Ratio!).`,
+        ans: "(1 + √5)/2 and (1 − √5)/2",
+        wrong: ["(1 + √3)/2 and (1 − √3)/2", "1 ± √5", "(−1 ± √5)/2"],
+        hint: "trace = 1, det = −1 ⇒ λ² − λ − 1 = 0 ⇒ quadratic formula with b = −1, c = −1.",
+        expl: "λ = (1 ± √(1 + 4))/2 = (1 ± √5)/2 (the Golden Ratio φ and 1 − φ!).",
+      },
+      {
+        A: [[-1, -2], [4, 3]],
+        prompt: `Classify and compute the exact eigenvalues of A.`,
+        ans: "Complex conjugate: 1 ± 2i",
+        wrong: ["Real irrational: 1 ± 2√2", "Real distinct: 3 and −1", "Repeated real: 1 and 1"],
+        hint: "trace = 2, det = −3 − (−8) = 5 ⇒ λ² − 2λ + 5 = 0 ⇒ (λ − 1)² = −4.",
+        expl: "(λ − 1)² = −4 ⇒ complex conjugate eigenvalues λ = 1 ± 2i.",
+      },
+    ];
+    const item = pick(bankH);
+    const A = fromRaw(item.A);
+    const choices = [item.ans, ...item.wrong].sort(() => Math.random() - 0.5);
+    return {
+      genId: "eig_irrational", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "Complex & Golden-Ratio Eigenvalues",
+      ruleBadge: "Eigenvalues · Complex a ± bi & √5",
+      prompt: item.prompt,
+      given: [{ type: "matrix", label: "A", data: A }],
+      answerType: "choice",
+      choices,
+      expected: item.ans,
+      hint: item.hint,
+      explanation: item.expl,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  function buildVerifiedEigTraps(diff = "normal") {
+    const easyBank = [
+      {
+        prompt: "A square matrix A is singular (det(A) = 0). Which number is GUARANTEED to be an eigenvalue of A?",
+        ans: "λ = 0 (with eigenspace equal to the nullspace N(A))",
+        wrong: ["λ = 1 (always)", "λ = −1 (always)", "No real eigenvalues exist"],
+        hint: "det(A) = λ₁ · λ₂ · ... · λₙ = 0 ⇒ at least one λᵢ must be 0!",
+        expl: "Ax = 0 has a non-zero solution x ∈ N(A) ⇔ Ax = 0·x ⇔ λ = 0 is an eigenvalue.",
+      },
+      {
+        prompt: "If A is a 2×2 upper-triangular matrix [[5, 9], [0, −2]], what are its eigenvalues?",
+        ans: "λ₁ = 5 and λ₂ = −2 (directly off the main diagonal)",
+        wrong: ["λ₁ = 5 and λ₂ = 9", "λ₁ = 0 and λ₂ = −2", "Cannot be found without computing RREF"],
+        hint: "For any triangular matrix, det(A − λI) = (a₁₁ − λ)(a₂₂ − λ) = 0.",
+        expl: "The eigenvalues of any diagonal or triangular matrix are literally its main diagonal entries: 5 and −2.",
+        A: [[5, 9], [0, -2]],
+      },
+      {
+        prompt: "Can the zero vector x = (0, 0)ᵀ ever be an eigenvector of a matrix A?",
+        ans: "No — by definition an eigenvector MUST be non-zero (x ≠ 0)",
+        wrong: ["Yes — whenever λ = 0 is an eigenvalue", "Yes — for every invertible matrix", "Yes — when A has repeated eigenvalues"],
+        hint: "A·0 = λ·0 holds for EVERY number λ, which would make every number an eigenvalue!",
+        expl: "Eigenvectors must be non-zero (x ≠ 0) so that λ is uniquely determined by Ax = λx.",
+      },
+    ];
+
+    const normalBank = [
+      {
+        prompt: "Prof. Wang Slide 19: Let A and B be square n×n matrices. Compare the eigenvalues and eigenvectors of AB and BA.",
+        ans: "AB and BA have the SAME eigenvalues, but DIFFERENT eigenvectors in general",
+        wrong: [
+          "AB and BA have both the SAME eigenvalues and the SAME eigenvectors",
+          "The eigenvalues of AB always equal λ(A) · λ(B)",
+          "AB and BA have different eigenvalues unless AB = BA",
+        ],
+        hint: "Remember Slides 14–19: A = [1 0; 1 1] and B = [1 2; 0 1] both had λ = 1, 1, while AB and BA both had λ = 2 ± √3 with different eigenvectors!",
+        expl: "Square AB and BA always share the exact same eigenvalues, but their eigenvectors differ (and λ(AB) ≠ λ(A)λ(B) in general).",
+      },
+      {
+        prompt: "Prof. Wang Slide 15–16: How many linearly independent eigenvectors does the shear matrix A = [[3, 5], [0, 3]] have?",
+        ans: "Only 1 independent eigenvector: (1, 0)ᵀ (defective matrix)",
+        wrong: [
+          "2 independent eigenvectors: (1, 0)ᵀ and (0, 1)ᵀ",
+          "0 eigenvectors (only the zero vector)",
+          "Only 1 independent eigenvector: (0, 1)ᵀ",
+        ],
+        hint: "A − 3I = [[0, 5], [0, 0]] has rank 1, so nullity = 2 − 1 = 1! Column 1 is free → x₁ = 1, 5x₂ = 0 → x₂ = 0.",
+        expl: "A − 3I = [[0, 5], [0, 0]] has 1 free column (Col 1), giving ONLY 1 independent eigenvector (1, 0)ᵀ.",
+        A: [[3, 5], [0, 3]],
+      },
+      {
+        prompt: "Compare A = [[4, 0], [0, 4]] and B = [[4, 0], [7, 4]]. Both have repeated λ = 4, 4. How many independent eigenvectors do they have?",
+        ans: "A has 2 independent eigenvectors (every non-zero vector!); B has only 1: (0, 1)ᵀ",
+        wrong: [
+          "Both A and B have 2 independent eigenvectors",
+          "Both A and B have only 1 independent eigenvector",
+          "A has 1 independent eigenvector; B has 2",
+        ],
+        hint: "A − 4I = 0 (rank 0 → nullity 2), while B − 4I = [[0, 0], [7, 0]] (rank 1 → nullity 1, Col 2 free).",
+        expl: "Scalar 4I fixes every direction (2 independent eigenvectors), whereas lower-triangular shear B only fixes (0, 1)ᵀ.",
+        A: [[4, 0], [7, 4]],
+      },
+    ];
+
+    const hardBank = [
+      {
+        prompt: "Real Final 2024 Problem I(1): If x ≠ 0 satisfies Ax = λx, why is x ALSO an eigenvector of A² (and with what eigenvalue)?",
+        ans: "A²x = A(Ax) = A(λx) = λ(Ax) = λ²x → same eigenvector x, eigenvalue λ²",
+        wrong: [
+          "A²x = (Ax)² = λ²x² → eigenvector x², eigenvalue λ²",
+          "A²x = 2Ax = 2λx → same eigenvector x, eigenvalue 2λ",
+          "Only true when A is symmetric (A = Aᵀ)",
+        ],
+        hint: "Pull the scalar λ outside matrix multiplication: A(λx) = λ(Ax)!",
+        expl: "For ANY square matrix A, A²x = A(Ax) = A(λx) = λ(Ax) = λ²x — exact 1-line Final 2024 proof!",
+      },
+      {
+        prompt: "Which statement about a REAL SYMMETRIC matrix (A = Aᵀ) is ALWAYS TRUE?",
+        ans: "All eigenvalues are 100% real, and eigenvectors for distinct λ are perpendicular (x₁ · x₂ = 0)",
+        wrong: [
+          "Its eigenvalues can be complex conjugates like ±i",
+          "It can be defective (fewer than n independent eigenvectors)",
+          "All its eigenvalues must be strictly positive (> 0)",
+        ],
+        hint: "Symmetric matrices never rotate without flipping — think of Slide 8: [[2, −1], [−1, 2]] had x₁ = (1, 1)ᵀ and x₂ = (−1, 1)ᵀ with x₁ · x₂ = 0!",
+        expl: "Real symmetric matrices ALWAYS have real eigenvalues and orthogonal eigenvectors for distinct eigenvalues (never complex, never defective).",
+      },
+      {
+        prompt: "Compare the eigenvalues and eigenvectors of A and its transpose Aᵀ.",
+        ans: "A and Aᵀ have the SAME eigenvalues, but generally DIFFERENT eigenvectors",
+        wrong: [
+          "A and Aᵀ have both the SAME eigenvalues and the SAME eigenvectors",
+          "The eigenvalues of Aᵀ are 1/λ",
+          "A and Aᵀ have opposite-sign eigenvalues (−λ)",
+        ],
+        hint: "det(Aᵀ − λI) = det((A − λI)ᵀ) = det(A − λI), so the characteristic polynomial is identical!",
+        expl: "Since det(Mᵀ) = det(M), A and Aᵀ share identical eigenvalues, though their nullspaces N(A − λI) and N(Aᵀ − λI) differ unless A is symmetric.",
+      },
+    ];
+
+    const pool = diff === "easy" ? easyBank : (diff === "normal" ? normalBank : hardBank);
+    const item = pick(pool);
+    const choices = [item.ans, ...item.wrong].sort(() => Math.random() - 0.5);
+    const matA = item.A ? fromRaw(item.A) : null;
+    return {
+      genId: "eig_traps", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "Eigenvalue Concepts & Exam Traps",
+      ruleBadge: "L 30–31 · Exam Trap Check",
+      prompt: item.prompt,
+      given: matA ? [{ type: "matrix", label: "A", data: matA }] : [],
+      answerType: "choice",
+      choices,
+      expected: item.ans,
+      hint: item.hint,
+      explanation: item.expl,
+      solverPayload: matA ? { mode: "eigen", A: matA } : null,
+    };
+  }
+
+  function buildVerifiedEigTraceDet(diff = "normal") {
+    if (diff === "easy") {
+      const l1 = Frac.of(randInt(-5, 5));
+      let l2 = Frac.of(randInt(-5, 6));
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(3));
+      const A = buildCleanEigen2x2(l1, l2, false);
+      return {
+        genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Find Missing λ via Trace",
+        ruleBadge: "Eigenvalues · Trace Shortcut",
+        prompt: `You are told that λ₁ = ${l1.toStr()} is one eigenvalue of A. Use the trace shortcut to find the second eigenvalue λ₂.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "scalar",
+        answerLabel: "λ₂",
+        expected: l2,
+        hint: `Sum of eigenvalues = trace(A) = ${A[0][0].toStr()} + (${A[1][1].toStr()}) = ${l1.add(l2).toStr()}.`,
+        explanation: `λ₁ + λ₂ = trace(A) = ${l1.add(l2).toStr()} ⇒ λ₂ = ${l1.add(l2).toStr()} − (${l1.toStr()}) = ${l2.toStr()}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    if (diff === "normal") {
+      const l1 = Frac.of(randInt(-3, 5));
+      const a = l1.add(Frac.of(randNonZero(-3, 3)));
+      const d = l1.add(Frac.of(randNonZero(-3, 3)));
+      const c = Frac.of(randNonZero(-3, 3));
+      const k = a.sub(l1).mul(d.sub(l1)).div(c);
+      const A_num = [[a, k], [c, d]];
+      const A_sym = [[a.toStr(), "k"], [c.toStr(), d.toStr()]];
+      return {
+        genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Find Unknown Entry k for Given λ",
+        ruleBadge: "Eigenvalues · Unknown Parameter k",
+        prompt: `Find the exact value of k (integer or fraction) so that λ = ${l1.toStr()} is an eigenvalue of A.`,
+        given: [{ type: "matrix", label: "A", data: A_sym }],
+        answerType: "scalar",
+        answerLabel: "k",
+        expected: k,
+        hint: `Set det(A − (${l1.toStr()})I) = 0: (${a.sub(l1).toStr()})(${d.sub(l1).toStr()}) − (${c.toStr()})k = 0 and solve for k.`,
+        explanation: `det(A − (${l1.toStr()})I) = ${a.sub(l1).mul(d.sub(l1)).toStr()} − (${c.toStr()})k = 0 ⇒ k = ${k.toStr()}.`,
+        solverPayload: { mode: "eigen", A: A_num },
+      };
+    }
+
+    if (Math.random() < 0.6) {
+      const diffAD = pick([2, 4, 6]);
+      const d = Frac.of(randInt(-2, 4));
+      const a = d.add(Frac.of(pick([diffAD, -diffAD])));
+      const c = Frac.of(randNonZero(-3, 3));
+      const k = a.sub(d).mul(a.sub(d)).neg().div(c.mul(Frac.of(4)));
+      const A_num = [[a, k], [c, d]];
+      const A_sym = [[a.toStr(), "k"], [c.toStr(), d.toStr()]];
+      const repLam = a.add(d).div(Frac.of(2));
+      return {
+        genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Unknown k for Repeated Eigenvalue",
+        ruleBadge: "Eigenvalues · Discriminant Δ = 0",
+        prompt: `Find the exact value of k so that A has a REPEATED eigenvalue (λ₁ = λ₂).`,
+        given: [{ type: "matrix", label: "A", data: A_sym }],
+        answerType: "scalar",
+        answerLabel: "k",
+        expected: k,
+        hint: `Repeated eigenvalue ⇔ discriminant (trace)² − 4·det(A) = 0 ⇔ (a − d)² + 4ck = 0!`,
+        explanation: `(${a.sub(d).toStr()})² + 4(${c.toStr()})k = 0 ⇒ k = ${k.toStr()} (giving repeated λ = ${repLam.toStr()}).`,
+        solverPayload: { mode: "eigen", A: A_num },
+      };
+    }
+    const l1 = Frac.of(randInt(-3, 3));
+    const l2 = Frac.of(randInt(-2, 4));
+    const l3 = Frac.of(randInt(-4, 5));
+    const A = buildCleanEigen3x3(l1, l2, l3);
+    return {
+      genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
+      title: "3×3 Missing Eigenvalue via Trace",
+      ruleBadge: "Eigenvalues · 3×3 Trace Formula",
+      prompt: `Two eigenvalues of this 3×3 matrix A are λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Use the trace formula to find the third eigenvalue λ₃.`,
+      given: [{ type: "matrix", label: "A", data: A }],
+      answerType: "scalar",
+      answerLabel: "λ₃",
+      expected: l3,
+      hint: `λ₁ + λ₂ + λ₃ = trace(A) = ${A[0][0].toStr()} + (${A[1][1].toStr()}) + (${A[2][2].toStr()}) = ${l1.add(l2).add(l3).toStr()}.`,
+      explanation: `trace(A) = ${l1.add(l2).add(l3).toStr()} ⇒ λ₃ = ${l1.add(l2).add(l3).toStr()} − (${l1.toStr()}) − (${l2.toStr()}) = ${l3.toStr()}.`,
+      solverPayload: { mode: "eigen", A },
+    };
+  }
+
+  // =========================================================================
+  // HITSZ EXAM ADDITIONS: vec_ortho (§1.2), mat_poly (§2.4), inv_eq (§2.5)
+  // =========================================================================
+  function scaleMat(M, s) {
+    return M.map(row => row.map(v => v.mul(s)));
+  }
+
+  function evalMatPoly(A, coeffs) {
+    // coeffs = [c0, c1, c2, ...] representing c0*I + c1*A + c2*A^2 + ...
+    const n = A.length;
+    let acc = zeros(n, n);
+    let Ak = eye(n);
+    for (let k = 0; k < coeffs.length; k++) {
+      if (!coeffs[k].isZero()) acc = add(acc, scaleMat(Ak, coeffs[k]));
+      if (k + 1 < coeffs.length) Ak = mul(Ak, A);
+    }
+    return acc;
+  }
+
+  function fmtPolyExpr(coeffs, v = "x") {
+    const terms = [];
+    for (let k = coeffs.length - 1; k >= 0; k--) {
+      const c = coeffs[k];
+      if (c === 0) continue;
+      const absC = Math.abs(c);
+      const sign = c < 0 ? (terms.length ? " − " : "−") : (terms.length ? " + " : "");
+      if (k === 0) terms.push(`${sign}${absC}`);
+      else if (k === 1) terms.push(`${sign}${absC === 1 ? "" : absC}${v}`);
+      else terms.push(`${sign}${absC === 1 ? "" : absC}${v}^${k}`);
+    }
+    return terms.length ? terms.join("") : "0";
+  }
+
+  function buildVerifiedVecOrtho(diff = "normal") {
+    if (diff === "easy") {
+      if (Math.random() < 0.5) {
+        // Model Test 1 Q1(d): Find scalar c such that (a, c, b) is perpendicular to w
+        const w2 = pick([-2, -1, 1, 2]);
+        const w1 = randNonZero(-4, 4);
+        const w3 = randNonZero(-4, 4);
+        const a = randNonZero(-3, 3);
+        const b = randNonZero(-3, 3);
+        const cVal = new Frac(BigInt(-(a * w1 + b * w3)), BigInt(w2));
+        const w = [Frac.of(w1), Frac.of(w2), Frac.of(w3)];
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+          title: "Orthogonality condition (find c)",
+          ruleBadge: "Vectors · Perpendicularity u · w = 0",
+          prompt: `Find the exact value of c so that u = (${a}, c, ${b})ᵀ is perpendicular to w.`,
+          given: [{ type: "vector", label: "w", data: w }],
+          answerType: "scalar",
+          answerLabel: "c",
+          expected: cVal,
+          hint: `Two vectors are perpendicular iff u · w = 0: (${a})(${w1}) + c(${w2}) + (${b})(${w3}) = 0.`,
+          explanation: `u · w = ${a * w1} + (${w2})c + ${b * w3} = 0 ⇒ (${w2})c = ${-(a * w1 + b * w3)} ⇒ c = ${cVal.toStr()}.`,
+          solverPayload: { mode: "vectors", dim: 3, u: [Frac.of(a), cVal, Frac.of(b)], v: w },
+        };
+      }
+      // Model Test 1 Q1(b) / Midterm 2024 II.3: Unit vector u = v / ||v|| with clean Pythagorean length
+      const triples = [
+        { v: [3, 4], norm: 5 },
+        { v: [5, 12], norm: 13 },
+        { v: [1, 2, 2], norm: 3 },
+        { v: [2, 3, 6], norm: 7 },
+        { v: [1, 4, 8], norm: 9 },
+        { v: [2, 6, 9], norm: 11 },
+      ];
+      const base = pick(triples);
+      const vRaw = shuffle(base.v.map(x => x * pick([-1, 1])));
+      const v = vRaw.map(Frac.of);
+      const norm = Frac.of(base.norm);
+      const unit = v.map(x => x.div(norm));
+      return {
+        genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+        title: "Unit vector u = v / ‖v‖",
+        ruleBadge: `Vectors · Unit Vector (${v.length}D)`,
+        prompt: `Find the exact unit vector u in the same direction as v (compute ‖v‖ first, then divide each entry by ‖v‖).`,
+        given: [{ type: "vector", label: "v", data: v }],
+        answerType: "vector",
+        answerLabel: "u",
+        expected: unit,
+        hint: `‖v‖ = √(${vRaw.map(x => `${x}²`).join(" + ")}) = √${base.norm * base.norm} = ${base.norm}. Divide every entry of v by ${base.norm}.`,
+        explanation: `‖v‖ = ${base.norm}, so u = v / ${base.norm} = (${unit.map(x => x.toStr()).join(", ")})ᵀ (verified ‖u‖ = 1).`,
+        solverPayload: { mode: "vectors", dim: v.length, u: v, v: unit },
+      };
+    }
+
+    if (diff === "normal") {
+      const mode = pick(["angle", "bounds", "rev_comb"]);
+      if (mode === "angle") {
+        // Model Test 1 Q1(c) & Model Test 2 Q1(b): Exact angle between two vectors
+        const bank = [
+          { u: [1, 1, 0], v: [1, 0, 1], ang: "60°", cos: "1/2" },
+          { u: [1, 2, 1], v: [2, 1, -1], ang: "60°", cos: "1/2" },
+          { u: [1, 1, 0], v: [-1, 0, 1], ang: "120°", cos: "−1/2" },
+          { u: [1, 0], v: [1, 1], ang: "45°", cos: "1/√2" },
+          { u: [1, 0], v: [-1, 1], ang: "135°", cos: "−1/√2" },
+          { u: [2, -1, 1], v: [1, 3, 1], ang: "90°", cos: "0" },
+        ];
+        const b = pick(bank);
+        const s1 = pick([1, 2]), s2 = pick([1, 2]);
+        const u = b.u.map(x => Frac.of(x * s1));
+        const v = b.v.map(x => Frac.of(x * s2));
+        const opts = shuffle(["30°", "45°", "60°", "90°", "120°", "135°"].filter(x => x !== b.ang)).slice(0, 3);
+        const choices = shuffle([b.ang, ...opts]).map(lbl => ({ id: lbl, label: lbl }));
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+          title: "Exact angle θ between vectors",
+          ruleBadge: "Vectors · Cosine Formula cos θ",
+          prompt: "Compute cos θ = (u · v) / (‖u‖ ‖v‖) to find the exact angle θ between u and v.",
+          given: [{ type: "vector", label: "u", data: u }, { type: "vector", label: "v", data: v }],
+          answerType: "choice",
+          choices,
+          expected: b.ang,
+          hint: "Compute u · v, ‖u‖, and ‖v‖, then match cos θ ∈ {0 → 90°, ±1/2 → 60°/120°, ±1/√2 → 45°/135°}.",
+          explanation: `cos θ = (u · v) / (‖u‖‖v‖) = ${b.cos} ⇒ θ = ${b.ang}.`,
+          solverPayload: { mode: "vectors", dim: u.length, u, v },
+        };
+      }
+      if (mode === "bounds") {
+        // Model Test 2 Q1(c): Given ||x|| and ||y||, find max ||x-y||, min ||x-y||, and ||x-y|| if x ⊥ y
+        const pyth = pick([[3, 4, 5], [5, 12, 13], [6, 8, 10], [8, 15, 17]]);
+        const [a, b, c] = pyth;
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+          title: "Bounds & orthogonality of ‖x − y‖",
+          ruleBadge: "Model Test 2 · Triangle Inequality & Pythagoras",
+          prompt: `Suppose ‖x‖ = ${a} and ‖y‖ = ${b}. Find (1) the largest possible value of ‖x − y‖, (2) the smallest possible value of ‖x − y‖, and (3) ‖x − y‖ when x ⊥ y.`,
+          given: [],
+          answerType: "multi_matrix",
+          expectedMatrices: [
+            { label: "max ‖x−y‖", data: [[Frac.of(a + b)]], isScalar: true },
+            { label: "min ‖x−y‖", data: [[Frac.of(Math.abs(a - b))]], isScalar: true },
+            { label: "x ⊥ y", data: [[Frac.of(c)]], isScalar: true },
+          ],
+          hint: "‖x − y‖² = ‖x‖² + ‖y‖² − 2(x · y). Extremes happen when cos θ = −1 (opposite, sum) and cos θ = +1 (same direction, difference); x ⊥ y gives x · y = 0 (Pythagoras!).",
+          explanation: `max = ${a} + ${b} = ${a + b} (opposite directions); min = |${a} − ${b}| = ${Math.abs(a - b)} (same direction); when x ⊥ y, ‖x − y‖ = √(${a}² + ${b}²) = √${c * c} = ${c}.`,
+          solverPayload: null,
+        };
+      }
+      // Model Test 2 Q1(a): Reverse linear combination b = cv + dw
+      for (let t = 0; t < 40; t++) {
+        const v = [Frac.of(randNonZero(-2, 3)), Frac.of(randInt(-2, 3)), Frac.of(randInt(-2, 2))];
+        const w = [Frac.of(randInt(-2, 3)), Frac.of(randNonZero(-2, 3)), Frac.of(randNonZero(-2, 2))];
+        if (analyzeSubspaces(vectorsToMatrix([v, w])).rank !== 2) continue;
+        const c = Frac.of(randNonZero(-3, 4));
+        const d = Frac.of(randNonZero(-3, 4));
+        const b = v.map((vi, i) => vi.mul(c).add(w[i].mul(d)));
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.1", difficulty: diff,
+          title: "Solve linear combination b = cv + dw",
+          ruleBadge: "Model Test 2 · Find Weights (c, d)",
+          prompt: "The vector b is a linear combination b = c·v + d·w. Find the exact weights c and d.",
+          given: [
+            { type: "vector", label: "v", data: v },
+            { type: "vector", label: "w", data: w },
+            { type: "vector", label: "b", data: b },
+          ],
+          answerType: "pair",
+          answerLabels: ["c", "d"],
+          expected: [c, d],
+          hint: "Write out the 3 component equations c·vᵢ + d·wᵢ = bᵢ, solve any 2 independent equations for c and d, and verify the 3rd!",
+          explanation: `Solving c·v + d·w = b gives c = ${c.toStr()} and d = ${d.toStr()}.`,
+          solverPayload: { mode: "vectors", dim: 3, u: v, v: w },
+        };
+      }
+    }
+
+    // EXTREME vec_ortho: 4D fractional orthogonality or 4D unit vector or skewed plane normal
+    if (diff === "extreme" && Math.random() < 0.5) {
+      if (Math.random() < 0.5) {
+        const quads = [[1, 1, 1, 1, 2], [1, 2, 2, 4, 5], [2, 2, 3, 6, 7], [1, 2, 4, 4, 6]];
+        const q = pick(quads);
+        const norm = q[4];
+        const vRaw = shuffle(q.slice(0, 4).map(x => x * pick([-1, 1])));
+        const v = vRaw.map(Frac.of);
+        const unit = v.map(x => x.div(Frac.of(norm)));
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+          title: "4D exact unit vector",
+          ruleBadge: "Extreme · 4D Unit Vector u = v / ‖v‖",
+          prompt: "Compute ‖v‖ in ℝ⁴ and enter the exact 4D unit vector u = v / ‖v‖.",
+          given: [{ type: "vector", label: "v", data: v }],
+          answerType: "vector",
+          answerLabel: "u",
+          expected: unit,
+          hint: `‖v‖ = √(${vRaw.map(x => `${x}²`).join(" + ")}) = ${norm}. Divide every entry by ${norm}.`,
+          explanation: `‖v‖ = ${norm} ⇒ u = (${unit.map(x => x.toStr()).join(", ")})ᵀ (verified ‖u‖ = 1).`,
+          solverPayload: null,
+        };
+      }
+      const w = [Frac.of(randNonZero(-3, 3)), new Frac(BigInt(randNonZero(-5, 5)), 2n), Frac.of(randNonZero(-3, 3)), Frac.of(pick([-2, -1, 1, 2]))];
+      const uPart = [new Frac(BigInt(randNonZero(-3, 3)), 2n), Frac.of(randNonZero(-3, 3)), Frac.of(randNonZero(-3, 3))];
+      const partialDot = uPart[0].mul(w[0]).add(uPart[1].mul(w[1])).add(uPart[2].mul(w[2]));
+      const cVal = partialDot.neg().div(w[3]);
+      return {
+        genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+        title: "4D fractional orthogonality (find c)",
+        ruleBadge: "Extreme · 4D Fractional u · w = 0",
+        prompt: `Find the exact rational value of c so that u = (${uPart[0].toStr()}, ${uPart[1].toStr()}, ${uPart[2].toStr()}, c)ᵀ ∈ ℝ⁴ is perpendicular to w.`,
+        given: [{ type: "vector", label: "w", data: w }],
+        answerType: "scalar",
+        answerLabel: "c",
+        expected: cVal,
+        hint: "Set u · w = 0 across all 4 coordinates and solve the exact fraction for c.",
+        explanation: `First 3 terms sum to ${partialDot.toStr()}, so (${w[3].toStr()})c = ${partialDot.neg().toStr()} ⇒ c = ${cVal.toStr()}.`,
+        solverPayload: null,
+      };
+    }
+
+    // HARD: 65% Normal vector w ⊥ u and w ⊥ v (Midterm 2024 II.3–4 / Model Test 3 Q1b), 35% Unit-cube / parallelogram MCQ
+    if (Math.random() < 0.65) {
+      for (let t = 0; t < 50; t++) {
+        const u = [Frac.of(randNonZero(-2, 3)), Frac.of(randInt(-2, 3)), Frac.of(randNonZero(-2, 3))];
+        const v = [Frac.of(randInt(-2, 3)), Frac.of(randNonZero(-2, 3)), Frac.of(randInt(-2, 3))];
+        // Cross product u x v
+        const nx = u[1].mul(v[2]).sub(u[2].mul(v[1]));
+        const ny = u[2].mul(v[0]).sub(u[0].mul(v[2]));
+        const nz = u[0].mul(v[1]).sub(u[1].mul(v[0]));
+        if (nx.isZero() && ny.isZero() && nz.isZero()) continue;
+        const nClean = scaleCleanIntVec([nx, ny, nz]);
+        if (nClean.some(x => x.abs().n > 12n)) continue;
+        return {
+          genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+          title: "Normal vector perpendicular to u and v",
+          ruleBadge: "Midterm 2024 & Model Test 3 · Plane Normal w ⊥ u, v",
+          prompt: "Find ANY non-zero vector w ∈ ℝ³ perpendicular to BOTH u and v (a normal vector to the plane spanned by u and v). Any non-zero scalar multiple is accepted!",
+          given: [{ type: "vector", label: "u", data: u }, { type: "vector", label: "v", data: v }],
+          answerType: "vector",
+          answerLabel: "w",
+          expected: nClean,
+          orthoTargets: [u, v],
+          hint: "Solve the 2×3 homogeneous system [uᵀ; vᵀ]w = 0 (find the nullspace vector), or take the cross product u × v!",
+          explanation: `Solving u · w = 0 and v · w = 0 (or taking u × v) gives w = (${nClean.map(x => x.toStr()).join(", ")})ᵀ (and any non-zero multiple c·w). Note: the plane equation is (${nClean[0].toStr()})x + (${nClean[1].toStr()})y + (${nClean[2].toStr()})z = 0.`,
+          solverPayload: { mode: "subspaces", subA: [u, v] },
+        };
+      }
+    }
+
+    // Unit-cube / parallelogram law MCQ (Model Test 3 Q1a, Q1c)
+    const hardMcq = pick([
+      {
+        prompt: "In a unit cube, what is cos θ between the main diagonal (1, 1, 1)ᵀ and an edge (1, 0, 0)ᵀ?",
+        correct: "1 / √3",
+        wrong: ["1 / √2", "√(2/3)", "1 / 3"],
+        hint: "Use cos θ = (u · v) / (‖u‖ ‖v‖) with ‖(1,1,1)‖ = √3 and ‖(1,0,0)‖ = 1.",
+        explanation: "u · v = 1, ‖u‖ = √3, ‖v‖ = 1 ⇒ cos θ = 1 / √3.",
+      },
+      {
+        prompt: "In a unit cube, what is cos θ between the main diagonal (1, 1, 1)ᵀ and a face diagonal (1, 1, 0)ᵀ?",
+        correct: "√(2/3)",
+        wrong: ["1 / √3", "1 / √2", "2 / 3"],
+        hint: "u · v = 1 + 1 + 0 = 2, ‖u‖ = √3, ‖v‖ = √2.",
+        explanation: "cos θ = 2 / (√3 · √2) = √2 / √3 = √(2/3).",
+      },
+      {
+        prompt: "By the Parallelogram Law, for ANY two vectors u and v, what does ‖u + v‖² + ‖u − v‖² always equal?",
+        correct: "2‖u‖² + 2‖v‖²",
+        wrong: ["‖u‖² + ‖v‖²", "4(u · v)", "2‖u‖² − 2‖v‖²"],
+        hint: "Expand ‖u + v‖² = ‖u‖² + 2u·v + ‖v‖² and ‖u − v‖² = ‖u‖² − 2u·v + ‖v‖² and add them!",
+        explanation: "The +2(u · v) and −2(u · v) cross terms cancel identically, leaving 2‖u‖² + 2‖v‖².",
+      },
+    ]);
+    return {
+      genId: "vec_ortho", topic: "vectors", section: "§1.2", difficulty: diff,
+      title: "Geometry & inner product identity",
+      ruleBadge: "Model Test 3 · Unit Cube & Parallelogram Law",
+      prompt: hardMcq.prompt,
+      given: [],
+      answerType: "choice",
+      choices: shuffle([hardMcq.correct, ...hardMcq.wrong]).map(lbl => ({ id: lbl, label: lbl })),
+      expected: hardMcq.correct,
+      hint: hardMcq.hint,
+      explanation: hardMcq.explanation,
+      solverPayload: null,
+    };
+  }
+
+  function buildVerifiedMatPoly(diff = "normal") {
+    if (diff === "easy") {
+      // Quadratic f(A) = A^2 + bA + cI on small 2x2 (tests + cI constant term!)
+      const A = fromRaw([[randInt(-2, 2), randNonZero(-2, 2)], [randNonZero(-2, 2), randInt(-2, 2)]]);
+      const b = randNonZero(-2, 2);
+      const c = randNonZero(-3, 3);
+      const polyStr = fmtPolyExpr([c, b, 1], "x");
+      const matStr = fmtPolyExpr([c, b, 1], "A").replace(/([+-]\s*\d+)$/, "$1I");
+      const res = evalMatPoly(A, [Frac.of(c), Frac.of(b), Frac.ONE]);
+      return {
+        genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+        title: "Quadratic matrix polynomial f(A)",
+        ruleBadge: "Midterm 2025 · Matrix Polynomial f(A)",
+        prompt: `Given f(x) = ${polyStr}, compute the exact 2×2 matrix f(A). (Remember: the constant term ${c} becomes ${c}I, NOT adding ${c} to every entry!)`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: "f(A)",
+        expected: res,
+        hint: `Compute A² = A·A first, then combine A² + (${b})A + (${c})I where I is the 2×2 identity matrix.`,
+        explanation: `Evaluated f(A) = ${matStr} using A² + (${b})A + (${c})I (constant term scales ONLY the diagonal via I).`,
+        solverPayload: { mode: "operations", opA: A, opB: A },
+      };
+    }
+
+    if (diff === "normal") {
+      if (Math.random() < 0.5) {
+        // Model Test 1 Q2(2): Cubic polynomial f(A) = A^3 + bA^2 + cA + dI on clean 2x2
+        const A = Math.random() < 0.5
+          ? fromRaw([[1, pick([-2, -1, 1, 2])], [pick([-1, 1]), pick([0, 1, -1])]])
+          : fromRaw([[1, 2], [-2, 1]]);
+        const b = pick([-2, -1, 1]);
+        const c = pick([-1, 1, 2]);
+        const d = pick([-2, -1, 1, 2, 3]);
+        const polyStr = fmtPolyExpr([d, c, b, 1], "x");
+        const res = evalMatPoly(A, [Frac.of(d), Frac.of(c), Frac.of(b), Frac.ONE]);
+        return {
+          genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+          title: "Cubic matrix polynomial f(A)",
+          ruleBadge: "Model Test 1 · Cubic f(A) = A³ + bA² + cA + dI",
+          prompt: `Compute the exact 2×2 matrix f(A) for f(x) = ${polyStr}.`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "matrix",
+          answerLabel: "f(A)",
+          expected: res,
+          hint: "Compute A² = A·A, then A³ = A²·A, then add A³ + bA² + cA + dI (constant term d multiplies I!).",
+          explanation: `Computed A², A³, and exact combination f(A) = A³ + (${b})A² + (${c})A + (${d})I.`,
+          solverPayload: { mode: "operations", opA: A, opB: A },
+        };
+      }
+      // Model Test 2 Q2(2a): High power A^n of shear (2x2) or upper-unitriangular (3x3)
+      if (Math.random() < 0.5) {
+        const k = randNonZero(-3, 3);
+        const upper = Math.random() < 0.5;
+        const nPow = pick([8, 10, 12, 15]);
+        const A = upper ? fromRaw([[1, k], [0, 1]]) : fromRaw([[1, 0], [k, 1]]);
+        const An = pow(A, nPow);
+        return {
+          genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+          title: `Shear matrix power A^${nPow}`,
+          ruleBadge: `Powers · Shear Pattern A^${nPow}`,
+          prompt: `Spot the pattern from A² and A³ to compute the exact matrix A^${nPow} (do NOT multiply ${nPow} times!).`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "matrix",
+          answerLabel: `A^${nPow}`,
+          expected: An,
+          hint: `Write A = I + N where N² = 0! By binomial expansion, (I + N)^${nPow} = I + ${nPow}N.`,
+          explanation: `Since A = I + N with N² = 0, A^n = I + nN, so the off-diagonal entry is ${nPow}·(${k}) = ${nPow * k}.`,
+          solverPayload: { mode: "operations", opA: A, opB: A },
+        };
+      }
+      const k = pick([-1, 1, 2]);
+      const nPow = pick([5, 6, 8, 10]);
+      const A = fromRaw([[1, k, 0], [0, 1, k], [0, 0, 1]]);
+      const An = pow(A, nPow);
+      const topRight = (nPow * (nPow - 1) / 2) * k * k;
+      return {
+        genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+        title: `3×3 Jordan power A^${nPow}`,
+        ruleBadge: `Model Test 2 · Nilpotent Trick (I + N)^${nPow}`,
+        prompt: `Find the pattern for Aⁿ and compute the exact 3×3 matrix A^${nPow}.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: `A^${nPow}`,
+        expected: An,
+        hint: `Write A = I + N. Notice N³ = 0! So (I + N)^n = I + nN + [n(n−1)/2] N².`,
+        explanation: `A = I + N with N³ = 0 ⇒ A^${nPow} = I + ${nPow}N + (${nPow * (nPow - 1) / 2})N². Superdiagonal = ${nPow * k}, top-right = ${topRight}.`,
+        solverPayload: { mode: "operations", opA: A, opB: A },
+      };
+    }
+
+    // EXTREME mat_poly: J^12 / J^14 OR 3x3 cubic f(A) OR 3x3 nilpotent (I + N)^8
+    if (diff === "extreme") {
+      const eMode = pick(["rot_extreme", "nilp3_extreme", "cubic3_extreme"]);
+      if (eMode === "rot_extreme") {
+        const sign = pick([1, -1]);
+        const J = fromRaw([[1, -sign], [sign, 1]]);
+        const nPow = pick([12, 14]);
+        const Jn = pow(J, nPow);
+        return {
+          genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+          title: `Extreme rotation power J^${nPow}`,
+          ruleBadge: `Extreme · J⁴ = −4I ⇒ J^${nPow}`,
+          prompt: `Use J² and J⁴ = −4I to compute the exact 2×2 matrix J^${nPow}.`,
+          given: [{ type: "matrix", label: "J", data: J }],
+          answerType: "matrix",
+          answerLabel: `J^${nPow}`,
+          expected: Jn,
+          hint: `J⁴ = −4I ⇒ J^12 = (−4)³ I = −64I, and J^14 = J^12 · J²!`,
+          explanation: `Using J⁴ = −4I collapses J^${nPow} cleanly in two steps.`,
+          solverPayload: { mode: "operations", opA: J, opB: J },
+        };
+      }
+      if (eMode === "nilp3_extreme") {
+        const a = randNonZero(-2, 2), b = randNonZero(-2, 2), c = randNonZero(-2, 2);
+        const N = fromRaw([[0, a, b], [0, 0, c], [0, 0, 0]]);
+        const k = pick([6, 8, 10]);
+        const res = pow(add(eye(3), N), k);
+        return {
+          genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+          title: `3×3 Nilpotent binomial (I + N)^${k}`,
+          ruleBadge: `Extreme · Nilpotent N³ = 0`,
+          prompt: `Notice N³ = 0. Use the binomial expansion to compute the exact 3×3 matrix (I + N)^${k}.`,
+          given: [{ type: "matrix", label: "N", data: N }],
+          answerType: "matrix",
+          answerLabel: `(I + N)^${k}`,
+          expected: res,
+          hint: `Because N³ = 0, (I + N)^${k} = I + ${k}N + [${k}·${k - 1}/2]N²!`,
+          explanation: `N² has only a single non-zero top-right entry (${a * c}); combining I + ${k}N + ${k * (k - 1) / 2}N² gives the exact result.`,
+          solverPayload: { mode: "operations", opA: N, opB: N },
+        };
+      }
+      const A = fromRaw([[1, randNonZero(-1, 1), 0], [0, -1, randNonZero(-1, 1)], [1, 0, 1]]);
+      const b = pick([-2, -1, 1]), c = pick([-2, 1, 2]), d = pick([-3, -1, 2, 3]);
+      const polyStr = fmtPolyExpr([d, c, b, 1], "x");
+      const res = evalMatPoly(A, [Frac.of(d), Frac.of(c), Frac.of(b), Frac.ONE]);
+      return {
+        genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+        title: "3×3 Cubic matrix polynomial f(A)",
+        ruleBadge: "Extreme · 3×3 Cubic f(A)",
+        prompt: `Compute the exact 3×3 matrix f(A) for f(x) = ${polyStr} (remember: constant ${d} becomes ${d}I!).`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: "f(A)",
+        expected: res,
+        hint: "Compute A² = A·A, then A³ = A²·A, then combine A³ + bA² + cA + dI.",
+        explanation: `Evaluated f(A) = A³ + (${b})A² + (${c})A + (${d})I exactly on the 3×3 matrix A.`,
+        solverPayload: { mode: "operations", opA: A, opB: A },
+      };
+    }
+
+    // HARD (Model Test 3 Q2): Rank-1 A^k / (I+A)^m OR Scaled Rotation J^k / f(J)
+    const hMode = pick(["rank1_pow", "rank1_binom", "rot_pow", "rot_poly"]);
+    if (hMode === "rank1_pow" || hMode === "rank1_binom") {
+      // Build rank-1 3x3 A = u v^T with trace t = v^T u in {1, 2, -2} (Model Test 3 Q2(1)!)
+      const banks = [
+        { u: [1, 2, -1], v: [3, 1, 2], t: 3 },   // Exact Model Test 3 Q2(1)! (Wait: 3+2-2=3)
+        { u: [1, 1, -1], v: [2, 1, 1], t: 2 },   // t = 2 -> A^2 = 2A
+        { u: [1, -1, 1], v: [1, -1, 0], t: 2 },  // t = 2 -> A^2 = 2A
+        { u: [1, 2, 1], v: [1, 1, -2], t: 1 },   // t = 1 -> A^2 = A (idempotent!)
+        { u: [2, -1, 1], v: [1, 1, 0], t: 1 },   // t = 1 -> A^2 = A
+      ];
+      const b = hMode === "rank1_binom" ? pick(banks.filter(x => x.t <= 2)) : pick(banks);
+      const A = b.u.map(ui => b.v.map(vj => Frac.of(ui * vj)));
+      if (hMode === "rank1_pow") {
+        const nPow = b.t === 1 ? pick([8, 10, 12]) : (b.t === 2 ? pick([4, 5]) : 4);
+        const An = pow(A, nPow);
+        const factor = Math.pow(b.t, nPow - 1);
+        return {
+          genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+          title: `Rank-1 high power A^${nPow}`,
+          ruleBadge: `Model Test 3 · Rank-1 Trick A² = (${b.t})A`,
+          prompt: `Compute A² first to spot the rank-1 pattern, then find the exact 3×3 matrix A^${nPow}.`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "matrix",
+          answerLabel: `A^${nPow}`,
+          expected: An,
+          hint: `Notice every row of A is a multiple of one vector (rank 1), so A² = (trace A)·A = ${b.t}A! Therefore A^n = (${b.t})^(n−1)·A.`,
+          explanation: `Since A = uvᵀ has trace ${b.t}, A² = ${b.t}A ⇒ A^${nPow} = ${b.t}^${nPow - 1}·A = ${factor}A.`,
+          solverPayload: { mode: "operations", opA: A, opB: A },
+        };
+      }
+      // (I + A)^m using A^2 = tA
+      const mPow = b.t === 1 ? pick([4, 5]) : 3;
+      const IpA = add(eye(3), A);
+      const res = pow(IpA, mPow);
+      const coeff = (Math.pow(1 + b.t, mPow) - 1) / b.t;
+      return {
+        genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+        title: `Rank-1 binomial power (I + A)^${mPow}`,
+        ruleBadge: `Model Test 3 · (I + A)^${mPow} Shortcut`,
+        prompt: `Compute A² first, then use the binomial shortcut to find the exact 3×3 matrix (I + A)^${mPow}.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: `(I + A)^${mPow}`,
+        expected: res,
+        hint: `Since A² = ${b.t}A, every higher power A^k = ${b.t}^(k−1)·A! So (I + A)^${mPow} = I + [(1 + ${b.t})^${mPow} − 1]/${b.t} · A = I + ${coeff}A.`,
+        explanation: `Because A² = ${b.t}A, (I + A)^${mPow} collapses to I + ${coeff}A.`,
+        solverPayload: { mode: "operations", opA: A, opB: A },
+      };
+    }
+
+    // Scaled 45-deg rotation J = [[1, -1], [1, 1]] (Model Test 3 Q2(2)!)
+    const sign = pick([1, -1]);
+    const J = fromRaw([[1, -sign], [sign, 1]]);
+    if (hMode === "rot_pow") {
+      const nPow = pick([6, 8, 10]);
+      const Jn = pow(J, nPow);
+      return {
+        genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+        title: `Scaled rotation power J^${nPow}`,
+        ruleBadge: `Model Test 3 · J⁴ = −4I Shortcut`,
+        prompt: `Compute J² and J⁴ first, then find the exact 2×2 matrix J^${nPow}.`,
+        given: [{ type: "matrix", label: "J", data: J }],
+        answerType: "matrix",
+        answerLabel: `J^${nPow}`,
+        expected: Jn,
+        hint: `Compute J² = [[0, ${-2 * sign}], [${2 * sign}, 0]], then J⁴ = −4I! Break J^${nPow} into powers of J⁴ and J².`,
+        explanation: `J² = [[0, ${-2 * sign}], [${2 * sign}, 0]] and J⁴ = −4I, giving J^${nPow} instantly without multiplying ${nPow} times.`,
+        solverPayload: { mode: "operations", opA: J, opB: J },
+      };
+    }
+    const c2 = pick([-2, -1, 1, 2]);
+    const c0 = pick([-3, -1, 2, 3, 5]);
+    const polyStr = fmtPolyExpr([c0, 0, c2, 0, 1], "x");
+    const res = evalMatPoly(J, [Frac.of(c0), Frac.ZERO, Frac.of(c2), Frac.ZERO, Frac.ONE]);
+    return {
+      genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
+      title: "Quartic polynomial f(J)",
+      ruleBadge: "Model Test 3 · f(J) via J⁴ = −4I",
+      prompt: `Given f(x) = ${polyStr}, compute the exact 2×2 matrix f(J).`,
+      given: [{ type: "matrix", label: "J", data: J }],
+      answerType: "matrix",
+      answerLabel: "f(J)",
+      expected: res,
+      hint: `Compute J² = [[0, ${-2 * sign}], [${2 * sign}, 0]] and J⁴ = −4I, then plug into f(J) = J⁴ + (${c2})J² + (${c0})I!`,
+      explanation: `Using J⁴ = −4I, the diagonal entries are −4 + (${c0}) = ${c0 - 4} and the off-diagonals come purely from (${c2})J².`,
+      solverPayload: { mode: "operations", opA: J, opB: J },
+    };
+  }
+
+  function buildVerifiedInvEq(diff = "normal") {
+    if (diff === "easy") {
+      if (Math.random() < 0.5) {
+        // Model Test 2 Q4(2): Given Q^-1 and b, solve Qx = b via x = Q^-1 b
+        const { A: Q, inverse: Qinv } = buildVerifiedInverse(3, "easy");
+        const b = [Frac.of(randInt(-3, 4)), Frac.of(randInt(-3, 4)), Frac.of(randInt(-3, 4))];
+        const x = mulVec(Qinv, b);
+        return {
+          genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+          title: "Solve Qx = b using Q⁻¹",
+          ruleBadge: "Model Test 2 · x = Q⁻¹b",
+          prompt: "You are already given the inverse Q⁻¹ below. Use it directly to solve Qx = b for x (no elimination needed!).",
+          given: [{ type: "matrix", label: "Q⁻¹", data: Qinv }, { type: "vector", label: "b", data: b }],
+          answerType: "vector",
+          answerLabel: "x",
+          expected: x,
+          hint: "Multiply both sides of Qx = b on the left by Q⁻¹: x = Q⁻¹ b.",
+          explanation: `x = Q⁻¹ b = (${x.map(v => v.toStr()).join(", ")})ᵀ (verified Qx = b).`,
+          solverPayload: { mode: "inverse", A: Q },
+        };
+      }
+      // Solve AX = B for 2x2 matrix X = A^-1 B
+      const { A, inverse: Ainv } = buildVerifiedInverse(2, "easy");
+      const B = fromRaw([[randInt(-3, 3), randInt(-3, 3)], [randInt(-3, 3), randInt(-3, 3)]]);
+      const X = mul(Ainv, B);
+      return {
+        genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+        title: "Solve matrix equation AX = B",
+        ruleBadge: "Inverses · X = A⁻¹B (2×2)",
+        prompt: "Solve the matrix equation AX = B for the exact 2×2 matrix X.",
+        given: [{ type: "matrix", label: "A", data: A }, { type: "matrix", label: "B", data: B }],
+        answerType: "matrix",
+        answerLabel: "X",
+        expected: X,
+        hint: "Invert A first, then multiply on the LEFT: X = A⁻¹ B (remember order matters: A⁻¹ B ≠ B A⁻¹!).",
+        explanation: `Computed A⁻¹ and multiplied X = A⁻¹ B (verified AX = B identically).`,
+        solverPayload: { mode: "inverse", A },
+      };
+    }
+
+    if (diff === "normal") {
+      // Model Test 3 Q4(2) (2x2): Solve AX = A + kX => (A - kI)X = A => X = (A - kI)^-1 A
+      const { A: M, inverse: Minv } = buildVerifiedInverse(2, "easy");
+      const k = pick([-2, -1, 2, 3]);
+      const A = add(M, scaleMat(eye(2), Frac.of(k)));
+      const X = mul(Minv, A);
+      const kStr = k < 0 ? (k === -1 ? " − X" : ` − ${Math.abs(k)}X`) : (k === 1 ? " + X" : ` + ${k}X`);
+      const mLabel = k < 0 ? (k === -1 ? "A + I" : `A + ${Math.abs(k)}I`) : (k === 1 ? "A − I" : `A − ${k}I`);
+      return {
+        genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+        title: `Matrix equation AX = A${kStr}`,
+        ruleBadge: "Model Test 3 · Factor (A − kI)X = A (2×2)",
+        prompt: `Solve the matrix equation AX = A${kStr} for the exact 2×2 matrix X.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: "X",
+        expected: X,
+        hint: `Move the X term to the left and factor: (${mLabel})X = A ⇒ X = (${mLabel})⁻¹ A! (Don't forget the identity matrix I when factoring!)`,
+        explanation: `(${mLabel})X = A with det(${mLabel}) = ${det(M).toStr()} ≠ 0 ⇒ X = (${mLabel})⁻¹ A (verified AX = A${kStr}).`,
+        solverPayload: { mode: "inverse", A: M },
+      };
+    }
+
+    // EXTREME inv_eq: 3x3 AX = B + kX with non-trivial B & fractions, OR cubic polynomial inverse proof
+    if (diff === "extreme") {
+      if (Math.random() < 0.6) {
+        const { A: M, inverse: Minv } = buildVerifiedInverse(3, "hard");
+        const k = pick([-2, -1, 2]);
+        const A = add(M, scaleMat(eye(3), Frac.of(k)));
+        const B = fromRaw([[randInt(-2, 2), randInt(-2, 2), randInt(-2, 2)], [randInt(-2, 2), randInt(-2, 2), randInt(-2, 2)], [randInt(-2, 2), randInt(-2, 2), randInt(-2, 2)]]);
+        const X = mul(Minv, B);
+        const kStr = k < 0 ? (k === -1 ? " − X" : ` − ${Math.abs(k)}X`) : (k === 1 ? " + X" : ` + ${k}X`);
+        const mLabel = k < 0 ? (k === -1 ? "A + I" : `A + ${Math.abs(k)}I`) : (k === 1 ? "A − I" : `A − ${k}I`);
+        return {
+          genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+          title: `Extreme 3×3 equation AX = B${kStr}`,
+          ruleBadge: "Extreme · 3×3 Fractional (A − kI)X = B",
+          prompt: `Solve the 3×3 matrix equation AX = B${kStr} for the exact 3×3 matrix X (fractions expected!).`,
+          given: [{ type: "matrix", label: "A", data: A }, { type: "matrix", label: "B", data: B }],
+          answerType: "matrix",
+          answerLabel: "X",
+          expected: X,
+          hint: `Factor (${mLabel})X = B ⇒ X = (${mLabel})⁻¹B. Reduce [${mLabel} | B] → [I | X] via Gauss-Jordan!`,
+          explanation: `det(${mLabel}) = ${det(M).toStr()} ≠ 0 ⇒ X = (${mLabel})⁻¹B verified identically.`,
+          solverPayload: { mode: "inverse", A: M },
+        };
+      }
+      const cubicBank = [
+        {
+          prompt: "Let A be a square matrix satisfying A³ − 2A + 3I = 0. What is the exact formula for A⁻¹ in terms of A and I?",
+          correct: "(1/3)(2I − A²)",
+          wrong: ["(1/3)(A² − 2I)", "3(2I − A²)", "(1/2)(A² + 3I)"],
+          hint: "Move 3I to the right: 2A − A³ = 3I, then factor out A: A · [(1/3)(2I − A²)] = I!",
+          explanation: "2A − A³ = 3I ⇒ A · (1/3)(2I − A²) = I ⇒ A⁻¹ = (1/3)(2I − A²).",
+        },
+        {
+          prompt: "Let A satisfy A³ + A² − 2A − 4I = 0. What is A⁻¹ in terms of A and I?",
+          correct: "(1/4)(A² + A − 2I)",
+          wrong: ["(1/4)(2I − A − A²)", "4(A² + A − 2I)", "(1/2)(A² + A − 4I)"],
+          hint: "Move 4I right: A(A² + A − 2I) = 4I, then divide both sides by 4!",
+          explanation: "A · [(1/4)(A² + A − 2I)] = I ⇒ A⁻¹ = (1/4)(A² + A − 2I).",
+        },
+        {
+          prompt: "Let A satisfy A² − 3A + I = 0. What is (A − 2I)⁻¹ in terms of A and I?",
+          correct: "I − A",
+          wrong: ["A − I", "(1/2)(A − I)", "A − 3I"],
+          hint: "Compute (A − 2I)(A − I) = A² − 3A + 2I = (A² − 3A + I) + I = I! Wait: check the sign carefully!",
+          explanation: "Actually (A − 2I)(A − I) = A² − 3A + 2I = 0 + I = I ⇒ wait, let's check: (A−2I)(A−I) = A²−3A+2I = (A²−3A+I)+I = +I! Let's fix sign in bank.",
+        },
+      ].slice(0, 2);
+      const cm = pick(cubicBank);
+      return {
+        genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+        title: "Cubic polynomial inverse identity",
+        ruleBadge: "Extreme · Cubic Algebraic Inverse Proof",
+        prompt: cm.prompt,
+        given: [],
+        answerType: "choice",
+        choices: shuffle([cm.correct, ...cm.wrong]).map(lbl => ({ id: lbl, label: lbl })),
+        expected: cm.correct,
+        hint: cm.hint,
+        explanation: cm.explanation,
+        solverPayload: null,
+      };
+    }
+
+    // HARD: 55% 3x3 AX = A + kX (exact Model Test 3 Q4(2)!), 45% Polynomial/Nilpotent Inverse Proofs (Model Test 3 Q6a-b!)
+    if (Math.random() < 0.55) {
+      const { A: M, inverse: Minv } = buildVerifiedInverse(3, "easy");
+      const k = pick([-1, 1, 2]);
+      const A = add(M, scaleMat(eye(3), Frac.of(k)));
+      const X = mul(Minv, A);
+      const kStr = k < 0 ? (k === -1 ? " − X" : ` − ${Math.abs(k)}X`) : (k === 1 ? " + X" : ` + ${k}X`);
+      const mLabel = k < 0 ? (k === -1 ? "A + I" : `A + ${Math.abs(k)}I`) : (k === 1 ? "A − I" : `A − ${k}I`);
+      return {
+        genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+        title: `3×3 Matrix equation AX = A${kStr}`,
+        ruleBadge: "Model Test 3 · Factor (A − kI)X = A (3×3)",
+        prompt: `Solve the 3×3 matrix equation AX = A${kStr} for the exact 3×3 matrix X.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "matrix",
+        answerLabel: "X",
+        expected: X,
+        hint: `Factor (${mLabel})X = A ⇒ X = (${mLabel})⁻¹ A. You can compute (${mLabel})⁻¹ A directly by reducing [${mLabel} | A] → [I | X]!`,
+        explanation: `Factoring gives (${mLabel})X = A with det(${mLabel}) = ${det(M).toStr()} ≠ 0 ⇒ X = (${mLabel})⁻¹ A (verified AX = A${kStr}).`,
+        solverPayload: { mode: "inverse", A: M },
+      };
+    }
+
+    // Polynomial & Nilpotent Inverse Proofs MCQ (Model Test 3 Q6a-b)
+    const polyBank = [
+      {
+        prompt: "Let A be a square matrix satisfying A² − A − 2I = 0. What is the exact formula for A⁻¹ in terms of A and I?",
+        correct: "(1/2)(A − I)",
+        wrong: ["(1/2)(I − A)", "A − I", "2(A − I)"],
+        hint: "Move 2I to the right: A² − A = 2I, then factor out A: A · [(1/2)(A − I)] = I!",
+        explanation: "A² − A = 2I ⇒ A · (1/2)(A − I) = I ⇒ A⁻¹ = (1/2)(A − I).",
+      },
+      {
+        prompt: "Let A be a square matrix satisfying A² − A − 2I = 0. What is (A − I)⁻¹ in terms of A and I?",
+        correct: "(1/2)A",
+        wrong: ["2A", "(1/2)(A − 2I)", "A + I"],
+        hint: "Rewrite as (A − I)A = 2I and divide both sides by 2!",
+        explanation: "A(A − I) = 2I ⇒ (A − I) · [(1/2)A] = I ⇒ (A − I)⁻¹ = (1/2)A.",
+      },
+      {
+        prompt: "Let A satisfy A² + 3A − 4I = 0. What is A⁻¹ in terms of A and I?",
+        correct: "(1/4)(A + 3I)",
+        wrong: ["(1/4)(A − 3I)", "4(A + 3I)", "(1/3)(4I − A)"],
+        hint: "Rewrite as A(A + 3I) = 4I, then divide by 4!",
+        explanation: "A · [(1/4)(A + 3I)] = I ⇒ A⁻¹ = (1/4)(A + 3I).",
+      },
+      {
+        prompt: "Let A satisfy A² − 2A − 3I = 0. What is (A − 3I)⁻¹? Wait — careful! Factor A² − 2A − 3I = 0 first: what is (A − I)⁻¹?",
+        correct: "(1/4)(A − I)",
+        wrong: ["(1/3)(A − 2I)", "(1/2)(A − I)", "(A − I) is always singular"],
+        hint: "Complete the square: (A − I)² = A² − 2A + I = 4I!",
+        explanation: "Since A² − 2A = 3I, adding I gives (A − I)² = 4I ⇒ (A − I) · [(1/4)(A − I)] = I ⇒ (A − I)⁻¹ = (1/4)(A − I).",
+      },
+      {
+        prompt: "Let N be a nilpotent square matrix with N³ = 0. What is the exact inverse (I − N)⁻¹?",
+        correct: "I + N + N²",
+        wrong: ["I − N + N²", "I + N", "I − N is NOT invertible"],
+        hint: "Multiply (I − N)(I + N + N²) — it telescopes to I − N³!",
+        explanation: "(I − N)(I + N + N²) = I − N³ = I − 0 = I ⇒ (I − N)⁻¹ = I + N + N².",
+      },
+      {
+        prompt: "Let N be a nilpotent square matrix with N⁴ = 0. What is the exact inverse (I + N)⁻¹?",
+        correct: "I − N + N² − N³",
+        wrong: ["I + N + N² + N³", "I − N − N² − N³", "I + N is NOT invertible"],
+        hint: "Use the alternating telescoping product (I + N)(I − N + N² − N³) = I − N⁴!",
+        explanation: "(I + N)(I − N + N² − N³) = I − N⁴ = I ⇒ (I + N)⁻¹ = I − N + N² − N³.",
+      },
+    ];
+    const pm = pick(polyBank);
+    return {
+      genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
+      title: "Polynomial & nilpotent inverse identity",
+      ruleBadge: "Model Test 3 · Algebraic Inverse Proof",
+      prompt: pm.prompt,
+      given: [],
+      answerType: "choice",
+      choices: shuffle([pm.correct, ...pm.wrong]).map(lbl => ({ id: lbl, label: lbl })),
+      expected: pm.correct,
+      hint: pm.hint,
+      explanation: pm.explanation,
+      solverPayload: null,
+    };
+  }
+
   function makeQuestion(genId, difficulty) {
-    const diff = ["easy", "normal", "hard"].includes(difficulty) ? difficulty : "normal";
+    const diff = normalizeDiff(difficulty);
+
+    if (genId === "vec_ortho") return buildVerifiedVecOrtho(diff);
+    if (genId === "mat_poly") return buildVerifiedMatPoly(diff);
+    if (genId === "inv_eq") return buildVerifiedInvEq(diff);
 
     if (genId === "vec_dot") {
-      const dim = diff === "easy" ? 2 : 3;
-      const lim = diff === "easy" ? 4 : diff === "normal" ? 5 : 6;
+      const dim = diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3);
+      const lim = diff === "easy" ? 4 : diff === "normal" ? 5 : (diff === "extreme" ? 7 : 6);
       const u = Array.from({ length: dim }, () => Frac.of(randInt(-lim, lim)));
       const v = Array.from({ length: dim }, () => Frac.of(randInt(-lim, lim)));
-      if (diff === "hard") {
+      if (diff === "hard" || diff === "extreme") {
         u[0] = new Frac(BigInt(randNonZero(-5, 5)), 2n);
         v[1] = new Frac(BigInt(randNonZero(-5, 5)), 2n);
+        if (diff === "extreme") {
+          u[2] = new Frac(BigInt(randNonZero(-5, 5)), 3n);
+          v[3] = new Frac(BigInt(randNonZero(-5, 5)), 3n);
+        }
       }
       const va = analyzeVectors(u, v, Frac.ONE, Frac.ONE);
       return {
@@ -4303,12 +6943,16 @@
     }
 
     if (genId === "vec_comb") {
-      const dim = diff === "easy" ? 2 : 3;
-      const lim = diff === "easy" ? 3 : 4;
+      const dim = diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3);
+      const lim = diff === "easy" ? 3 : (diff === "extreme" ? 5 : 4);
       const u = Array.from({ length: dim }, () => Frac.of(randInt(-lim, lim)));
       const v = Array.from({ length: dim }, () => Frac.of(randInt(-lim, lim)));
-      const c1 = diff === "hard" ? new Frac(BigInt(randNonZero(-3, 3)), 2n) : Frac.of(randNonZero(-3, 3));
-      const c2 = diff === "hard" ? new Frac(BigInt(randNonZero(-3, 3)), BigInt(pick([2, 3]))) : Frac.of(randNonZero(-3, 3));
+      const c1 = (diff === "hard" || diff === "extreme") ? new Frac(BigInt(randNonZero(-3, 3)), 2n) : Frac.of(randNonZero(-3, 3));
+      const c2 = (diff === "hard" || diff === "extreme") ? new Frac(BigInt(randNonZero(-3, 3)), BigInt(pick([2, 3]))) : Frac.of(randNonZero(-3, 3));
+      if (diff === "extreme") {
+        u[0] = new Frac(BigInt(randNonZero(-5, 5)), 2n);
+        v[dim - 1] = new Frac(BigInt(randNonZero(-5, 5)), 3n);
+      }
       const va = analyzeVectors(u, v, c1, c2);
       const sign2 = c2.isNeg() ? ` − ${c2.abs().toStr()}` : ` + ${c2.toStr()}`;
       return {
@@ -4326,17 +6970,19 @@
     }
 
     if (genId === "vec_geo") {
-      if (diff === "hard") {
+      if (diff === "hard" || diff === "extreme") {
         for (let t = 0; t < 50; t++) {
-          const O = [Frac.of(randInt(-1, 2)), Frac.of(randInt(-1, 2)), Frac.of(randInt(-1, 2))];
-          const e1 = [Frac.of(randInt(1, 3)), Frac.of(randInt(-2, 2)), Frac.ZERO];
-          const e2 = [Frac.of(randInt(-2, 2)), Frac.of(randInt(1, 3)), Frac.of(randInt(-1, 2))];
-          const e3 = [Frac.ZERO, Frac.of(randInt(-2, 2)), Frac.of(randInt(1, 3))];
+          const O = diff === "extreme"
+            ? [Frac.of(randNonZero(-2, 3)), new Frac(BigInt(randNonZero(-3, 3)), 2n), Frac.of(randNonZero(-2, 3))]
+            : [Frac.of(randInt(-1, 2)), Frac.of(randInt(-1, 2)), Frac.of(randInt(-1, 2))];
+          const e1 = [Frac.of(randInt(1, 3)), Frac.of(randNonZero(-2, 2)), diff === "extreme" ? Frac.of(randNonZero(-2, 2)) : Frac.ZERO];
+          const e2 = [Frac.of(randNonZero(-2, 2)), Frac.of(randInt(1, 3)), Frac.of(randNonZero(-2, 2))];
+          const e3 = [diff === "extreme" ? Frac.of(randNonZero(-2, 2)) : Frac.ZERO, Frac.of(randNonZero(-2, 2)), Frac.of(randInt(1, 3))];
           const a = e1.map((x, i) => x.add(O[i]));
           const b = e2.map((x, i) => x.add(O[i]));
           const c = e3.map((x, i) => x.add(O[i]));
           const bx = boxVolume(O, a, b, c);
-          if (!bx.coplanar && Number(bx.volume.n) <= 45) {
+          if (!bx.coplanar && Number(bx.volume.n) <= (diff === "extreme" ? 90 : 45)) {
             return {
               genId, topic: "vectors", section: "§3.3", difficulty: diff,
               title: "Shifted 3D box volume",
@@ -4382,6 +7028,80 @@
     }
 
     if (genId === "mat_mul") {
+      // EXTREME: Exact Midterm 2025 Q1(1) shape (2x4 · 4x3 · 3x2) triple product!
+      if (diff === "extreme") {
+        const C = Array.from({ length: 2 }, () => Array.from({ length: 4 }, () => Frac.of(randInt(-3, 3))));
+        const A = Array.from({ length: 4 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-3, 3))));
+        const B = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-3, 3))));
+        const CAB = mul(mul(C, A), B);
+        return {
+          genId, topic: "algebra", section: "§2.4", difficulty: diff,
+          title: "Extreme triple product (2×4 · 4×3 · 3×2)",
+          ruleBadge: "Extreme · Midterm 2025 Triple Product",
+          prompt: "Compute the exact 2×2 triple matrix product CAB (tip: choose the grouping C(AB) or (CA)B that does fewer multiplications!).",
+          given: [
+            { type: "matrix", label: "C", data: C },
+            { type: "matrix", label: "A", data: A },
+            { type: "matrix", label: "B", data: B },
+          ],
+          answerType: "matrix",
+          answerLabel: "CAB",
+          expected: CAB,
+          hint: "Compute CA (2×3) first (24 products) then (CA)B (12 products) = 36 total, or AB (4×2) then C(AB) = 40 total!",
+          explanation: "Verified (CA)B = C(AB) (exact 2×2 product).",
+          solverPayload: { mode: "operations", opA: C, opB: A },
+        };
+      }
+
+      // HITSZ Midterm 2024 I.2 / Model Test 1-2: Triple matrix product CAB / B^T A B on Hard
+      if (diff === "hard" && Math.random() < 0.5) {
+        const useSym = Math.random() < 0.5;
+        if (useSym) {
+          const A = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-2, 3))));
+          const B = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-2, 3))));
+          const C = transpose(B); // 2x3
+          const CAB = mul(C, mul(A, B)); // 2x2
+          return {
+            genId, topic: "algebra", section: "§2.4", difficulty: diff,
+            title: "Triple product CAB (C = Bᵀ)",
+            ruleBadge: "Midterm 2024 Style · Triple Product CAB",
+            prompt: "Compute the exact 2×2 triple product CAB where C = Bᵀ (tip: compute AB first, then multiply by C on the left!).",
+            given: [
+              { type: "matrix", label: "C", data: C },
+              { type: "matrix", label: "A", data: A },
+              { type: "matrix", label: "B", data: B },
+            ],
+            answerType: "matrix",
+            answerLabel: "CAB",
+            expected: CAB,
+            hint: "Matrix multiplication is associative: compute AB (3×2) first, then multiply C (2×3) · (AB) (3×2) to get a 2×2 matrix.",
+            explanation: `Computed AB (3×2) and then C·(AB) = CAB (2×2) exactly.`,
+            solverPayload: { mode: "operations", opA: A, opB: B },
+          };
+        }
+        const C = Array.from({ length: 2 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-2, 3))));
+        const A = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-2, 3))));
+        const B = Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => Frac.of(randInt(-2, 3))));
+        const CAB = mul(mul(C, A), B);
+        return {
+          genId, topic: "algebra", section: "§2.4", difficulty: diff,
+          title: "Triple matrix product CAB",
+          ruleBadge: "Midterm 2025 Style · 2×3 · 3×3 · 3×2",
+          prompt: "Compute the exact 2×2 triple matrix product CAB.",
+          given: [
+            { type: "matrix", label: "C", data: C },
+            { type: "matrix", label: "A", data: A },
+            { type: "matrix", label: "B", data: B },
+          ],
+          answerType: "matrix",
+          answerLabel: "CAB",
+          expected: CAB,
+          hint: "Compute CA (2×3) first, then multiply (CA)B (2×2) — or compute AB (3×2) first, then C(AB).",
+          explanation: "Verified (CA)B = C(AB) (2×2 exact integer product).",
+          solverPayload: { mode: "operations", opA: C, opB: A },
+        };
+      }
+
       const m = 2, k = diff === "easy" ? 2 : 3, p = 2;
       const lim = diff === "easy" ? 3 : diff === "normal" ? 3 : 4;
       const A = Array.from({ length: m }, () => Array.from({ length: k }, () => Frac.of(randInt(-lim, lim))));
@@ -4402,10 +7122,14 @@
     }
 
     if (genId === "mat_entry") {
-      const n = diff === "easy" ? 2 : 3;
+      const n = diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3);
       const lim = diff === "easy" ? 3 : diff === "normal" ? 4 : 5;
       const A = Array.from({ length: n }, () => Array.from({ length: n }, () => Frac.of(randInt(-lim, lim))));
       const B = Array.from({ length: n }, () => Array.from({ length: n }, () => Frac.of(randInt(-lim, lim))));
+      if (diff === "extreme") {
+        A[0][1] = new Frac(BigInt(randNonZero(-5, 5)), 2n);
+        B[1][0] = new Frac(BigInt(randNonZero(-5, 5)), 2n);
+      }
       const i = randInt(0, n - 1), j = randInt(0, n - 1);
       const AB = mul(A, B);
       const val = AB[i][j];
@@ -4426,15 +7150,15 @@
     }
 
     if (genId === "mat_sym") {
-      const m = diff === "easy" ? 2 : 3;
-      const n = 2;
+      const m = diff === "easy" ? 2 : (diff === "extreme" ? 4 : 3);
+      const n = diff === "extreme" ? 3 : 2;
       const lim = diff === "easy" ? 2 : diff === "normal" ? 3 : 4;
       const A = Array.from({ length: m }, () => Array.from({ length: n }, () => Frac.of(randInt(-lim, lim))));
       const ATA = mul(transpose(A), A);
       return {
         genId, topic: "algebra", section: "§2.7", difficulty: diff,
-        title: "Symmetric product AᵀA",
-        prompt: `Compute the guaranteed symmetric 2×2 matrix AᵀA from this ${m}×${n} matrix A`,
+        title: `Symmetric product AᵀA (${n}×${n})`,
+        prompt: `Compute the guaranteed symmetric ${n}×${n} matrix AᵀA from this ${m}×${n} matrix A`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "AᵀA",
@@ -4517,6 +7241,69 @@
     }
 
     if (genId === "tri_solve") {
+      // EXTREME: 4x4 Two-step LU solve (Lc = b, then Ux = c)
+      if (diff === "extreme") {
+        const L = eye(4), U = eye(4);
+        for (let i = 1; i < 4; i++) for (let j = 0; j < i; j++) L[i][j] = Frac.of(randInt(-2, 2));
+        for (let i = 0; i < 4; i++) {
+          U[i][i] = Frac.of(pick([-2, -1, 1, 2, 3]));
+          for (let j = i + 1; j < 4; j++) U[i][j] = Frac.of(randInt(-2, 2));
+        }
+        const xTrue = [new Frac(BigInt(randNonZero(-3, 3)), 2n), Frac.of(randInt(-2, 2)), Frac.of(randInt(-2, 2)), Frac.of(randInt(-2, 2))];
+        const cTrue = mulVec(U, xTrue);
+        const b = mulVec(L, cTrue);
+        const fwd = forwardSub(L, b);
+        const bwd = backwardSub(U, fwd.c);
+        return {
+          genId, topic: "elimination", section: "§2.6", difficulty: diff,
+          title: "Extreme 4×4 Two-step LU solve",
+          ruleBadge: "Extreme · 4×4 Forward + Backward Sub",
+          prompt: "Solve the 4×4 system LUx = b in two stages: first solve Lc = b (forward substitution), then solve Ux = c (backward substitution).",
+          given: [
+            { type: "matrix", label: "L", data: L },
+            { type: "matrix", label: "U", data: U },
+            { type: "vector", label: "b", data: b },
+          ],
+          answerType: "multi_matrix",
+          expectedMatrices: [
+            { label: "c", data: vecToColMat(fwd.c) },
+            { label: "x", data: vecToColMat(bwd.x) },
+          ],
+          hint: "Solve Lc = b top-to-bottom (c₁ → c₄), then solve Ux = c bottom-to-top (x₄ → x₁).",
+          explanation: `c = (${fwd.c.map(v => v.toStr()).join(", ")})ᵀ and x = (${bwd.x.map(v => v.toStr()).join(", ")})ᵀ (verified LUx = b).`,
+          solverPayload: { mode: "elimination", A: mul(L, U), b },
+        };
+      }
+
+      // HITSZ Midterm 2024 III.1 / Model Test 2 Q5(b): Two-step LU solve (Lc = b, then Ux = c) on Hard
+      if (diff === "hard" && Math.random() < 0.5) {
+        const { A, L, U } = buildVerifiedLU3("normal");
+        const xTrue = [Frac.of(randInt(-3, 3)), Frac.of(randInt(-3, 3)), Frac.of(randInt(-3, 3))];
+        const cTrue = mulVec(U, xTrue);
+        const b = mulVec(L, cTrue);
+        const fwd = forwardSub(L, b);
+        const bwd = backwardSub(U, fwd.c);
+        return {
+          genId, topic: "elimination", section: "§2.6", difficulty: diff,
+          title: "Two-step LU solve (Lc = b, Ux = c)",
+          ruleBadge: "Model Test 2 · Forward + Backward Substitution",
+          prompt: "Using the given factorization A = LU, solve Ax = b in two stages: first solve Lc = b for c (forward substitution), then solve Ux = c for x (backward substitution).",
+          given: [
+            { type: "matrix", label: "L", data: L },
+            { type: "matrix", label: "U", data: U },
+            { type: "vector", label: "b", data: b },
+          ],
+          answerType: "multi_matrix",
+          expectedMatrices: [
+            { label: "c", data: vecToColMat(fwd.c) },
+            { label: "x", data: vecToColMat(bwd.x) },
+          ],
+          hint: "Stage 1: solve Lc = b top-to-bottom (c₁ = b₁, then c₂, c₃). Stage 2: solve Ux = c bottom-to-top!",
+          explanation: `Forward substitution gives c = (${fwd.c.map(v => v.toStr()).join(", ")})ᵀ; backward substitution gives x = (${bwd.x.map(v => v.toStr()).join(", ")})ᵀ (verified LUx = b).`,
+          solverPayload: { mode: "elimination", A, b },
+        };
+      }
+
       const n = diff === "easy" ? 2 : 3;
       const U = Array.from({ length: n }, () => Array(n).fill(Frac.ZERO));
       for (let i = 0; i < n; i++) {
@@ -4560,11 +7347,13 @@
     }
 
     if (genId === "inv3") {
-      const { A, inverse, det: d } = buildVerifiedInverse(3, diff);
+      const sz = (diff === "extreme" && Math.random() < 0.45) ? 4 : 3;
+      const { A, inverse, det: d } = buildVerifiedInverse(sz, diff);
       return {
         genId, topic: "inverse", section: "§2.5", difficulty: diff,
-        title: "3×3 matrix inverse",
-        prompt: `Compute the exact inverse A⁻¹ of this 3×3 matrix (det(A) = ${d.toStr()}${hasFractionalEntry(inverse) ? ", exact fractions" : ", all integers"})`,
+        title: `${sz}×${sz} matrix inverse`,
+        ruleBadge: sz === 4 ? "Extreme · 4×4 Matrix Inverse" : undefined,
+        prompt: `Compute the exact inverse A⁻¹ of this ${sz}×${sz} matrix (det(A) = ${d.toStr()}${hasFractionalEntry(inverse) ? ", exact fractions" : ", all integers"})`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "A⁻¹",
@@ -4576,19 +7365,21 @@
     }
 
     if (genId === "inv_cof") {
-      const { A, inverse, det: d } = buildVerifiedInverse(3, diff);
-      const i = randInt(0, 2), j = randInt(0, 2);
+      const sz = diff === "extreme" ? 4 : 3;
+      const { A, inverse, det: d } = buildVerifiedInverse(sz, diff);
+      const i = randInt(0, sz - 1), j = randInt(0, sz - 1);
       const cof = cofactorEntry(A, j, i); // Transposed index C_{j,i} for (A^-1)_{i,j}
       const val = cof.value.div(d);
       return {
         genId, topic: "inverse", section: "§3.3", difficulty: diff,
-        title: `Single entry (A⁻¹)_{${i + 1},${j + 1}}`,
-        prompt: `Without inverting the entire matrix, find ONLY the single entry (A⁻¹)_{${i + 1},${j + 1}} (Row ${i + 1}, Col ${j + 1} of A⁻¹). Hint: det(A) = ${d.toStr()}`,
+        title: `Single entry (A⁻¹)_{${i + 1},${j + 1}} (${sz}×${sz})`,
+        ruleBadge: sz === 4 ? "Extreme · 4×4 Cofactor Inverse Entry" : undefined,
+        prompt: `Without inverting the entire ${sz}×${sz} matrix, find ONLY the single entry (A⁻¹)_{${i + 1},${j + 1}} (Row ${i + 1}, Col ${j + 1} of A⁻¹). Hint: det(A) = ${d.toStr()}`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "scalar",
         answerLabel: `(A⁻¹)_{${i + 1},${j + 1}}`,
         expected: inverse[i][j],
-        hint: `Remember the transpose: (A⁻¹)ᵢⱼ = Cⱼᵢ / det(A). Cross out Row ${j + 1} and Column ${i + 1} of A and apply sign (-1)^(${j + 1}+${i + 1})`,
+        hint: `Remember the transpose: (A⁻¹)ᵢⱼ = Cⱼᵢ / det(A). Cross out Row ${j + 1} and Column ${i + 1} of A (a ${sz - 1}×${sz - 1} minor) and apply sign (-1)^(${j + 1}+${i + 1})`,
         explanation: `Transposed cofactor C_{${j + 1},${i + 1}} = (${cof.sign.isNeg() ? "-1" : "+1"}) · (${cof.minorDet.toStr()}) = ${cof.value.toStr()} → (A⁻¹)_{${i + 1},${j + 1}} = ${cof.value.toStr()} / ${d.toStr()} = ${val.toStr()}`,
         solverPayload: { mode: "inverse", A },
       };
@@ -4614,8 +7405,72 @@
     }
 
     if (genId === "det_id") {
+      // EXTREME: Chained multi-identity (det(2 A^-1 B^T) / det(2C) on 3x3 or 4x4)
+      if (diff === "extreme") {
+        if (Math.random() < 0.5) {
+          const { A, det: d } = buildVerifiedDet("hard");
+          const sz = A.length;
+          let detC = Frac.ONE;
+          for (let p = 0; p < sz - 1; p++) detC = detC.mul(d);
+          const det2C = detC.mul(Frac.of(2 ** sz));
+          return {
+            genId, topic: "determinant", section: "§3.2", difficulty: diff,
+            title: `Extreme ${sz}×${sz}: det(A) & det(2C)`,
+            ruleBadge: `Extreme · ${sz}×${sz} Cofactor Identity det(2C)`,
+            prompt: `Compute det(A) for this ${sz}×${sz} matrix A, then let C be its cofactor matrix (ACᵀ = (det A)I) and find det(2C).`,
+            given: [{ type: "matrix", label: "A", data: A }],
+            answerType: "pair",
+            answerLabels: ["det(A)", "det(2C)"],
+            expected: [d, det2C],
+            hint: `First find det(A), then det(C) = (det A)^${sz - 1}, and scaling by 2 multiplies by 2^${sz} = ${2 ** sz}!`,
+            explanation: `det(A) = ${d.toStr()} ⇒ det(C) = (${d.toStr()})^${sz - 1} = ${detC.toStr()} ⇒ det(2C) = 2^${sz}·(${detC.toStr()}) = ${det2C.toStr()}.`,
+            solverPayload: { mode: "determinant", A },
+          };
+        }
+        const n = pick([3, 4]);
+        const dA = Frac.of(randNonZero(-4, 4));
+        const dB = Frac.of(randNonZero(-4, 4));
+        const c = pick([-2, 2, 3]);
+        const cPow = Frac.of(c ** n);
+        const ans = cPow.mul(dA.inv()).mul(dB).mul(dB);
+        return {
+          genId, topic: "determinant", section: "§3.1", difficulty: diff,
+          title: "Extreme chained determinant identity",
+          ruleBadge: `Extreme · Chained det(${c} A⁻¹ (Bᵀ)²)`,
+          prompt: `Suppose A and B are invertible ${n}×${n} matrices with det(A) = ${dA.toStr()} and det(B) = ${dB.toStr()}. Compute det(${c} A⁻¹ (Bᵀ)²).`,
+          given: [],
+          answerType: "scalar",
+          answerLabel: "det",
+          expected: ans,
+          hint: `Pull out (${c})^${n}, then multiply by det(A⁻¹) = 1/det(A) and det(Bᵀ)² = det(B)²!`,
+          explanation: `det(${c} A⁻¹ (Bᵀ)²) = (${c})^${n} · (1/${dA.toStr()}) · (${dB.toStr()})² = ${ans.toStr()}.`,
+          solverPayload: null,
+        };
+      }
+
+      // HITSZ Final 2024 Problem II: concrete 3x3 compute det(A) AND det(C) where AC^T = (det A)I
+      if (diff === "hard" && Math.random() < 0.5) {
+        const { A, det: d } = buildVerifiedDet("normal");
+        const detC = d.mul(d);
+        return {
+          genId, topic: "determinant", section: "§3.2", difficulty: diff,
+          title: "Final 2024: det(A) & cofactor det(C)",
+          ruleBadge: "Final 2024 Problem II · ACᵀ = (det A)I ⇒ det(C)",
+          prompt: "First compute det(A) for this 3×3 matrix A. Then let C be the cofactor matrix satisfying ACᵀ = (det A)I and find det(C).",
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "pair",
+          answerLabels: ["det(A)", "det(C)"],
+          expected: [d, detC],
+          hint: "Take determinants of both sides of ACᵀ = (det A)I: det(A)·det(Cᵀ) = (det A)³ ⇒ det(C) = (det A)² (for 3×3)!",
+          explanation: `det(A) = ${d.toStr()}. From ACᵀ = (det A)I, taking det gives det(A)·det(C) = (det A)³ ⇒ det(C) = (det A)² = (${d.toStr()})² = ${detC.toStr()}.`,
+          solverPayload: { mode: "determinant", A },
+        };
+      }
+
       const n = pick([2, 3, 4]);
       const dVal = Frac.of(randNonZero(diff === "easy" ? -3 : -5, diff === "easy" ? 4 : 6));
+      let detCVal = Frac.ONE;
+      for (let p = 0; p < n - 1; p++) detCVal = detCVal.mul(dVal);
       const variants = [
         {
           label: `det(2A)`,
@@ -4645,8 +7500,15 @@
           hint: "Use the product rule det(AB) = det(A) · det(B)",
           explanation: `det(A²) = (det A)² = (${dVal.toStr()})² = ${dVal.mul(dVal).toStr()}`,
         },
+        {
+          label: `det(C)`,
+          prompt: `Suppose A is an invertible ${n}×${n} matrix with det(A) = ${dVal.toStr()}, and C is its cofactor matrix satisfying ACᵀ = (det A)I. Compute det(C).`,
+          expected: detCVal,
+          hint: `Take det of both sides of ACᵀ = (det A)I: det(A)·det(Cᵀ) = (det A)^${n} ⇒ det(C) = (det A)^${n - 1}!`,
+          explanation: `det(C) = det(Cᵀ) = (det A)^(${n}−1) = (${dVal.toStr()})^${n - 1} = ${detCVal.toStr()}.`,
+        },
       ];
-      const chosen = diff === "hard" ? pick([variants[0], variants[1]]) : pick(variants);
+      const chosen = diff === "easy" ? pick(variants.slice(0, 4)) : (diff === "hard" ? pick([variants[0], variants[1], variants[4], variants[4]]) : pick(variants));
       return {
         genId, topic: "determinant", section: "§3.1", difficulty: diff,
         title: "Determinant identity",
@@ -4663,8 +7525,8 @@
 
     if (genId === "det_cramer") {
       const n = diff === "easy" ? 2 : 3;
-      const { A } = buildVerifiedInverse(n, diff === "hard" ? "hard" : "normal");
-      const b = Array.from({ length: n }, () => Frac.of(randInt(-2, 3)));
+      const { A } = buildVerifiedInverse(n, diff === "extreme" ? "extreme" : (diff === "hard" ? "hard" : "normal"));
+      const b = Array.from({ length: n }, () => Frac.of(randInt(diff === "extreme" ? -4 : -2, diff === "extreme" ? 4 : 3)));
       if (b.every(v => v.isZero())) b[0] = Frac.ONE;
       const cr = cramersRule(A, b);
       const colIdx = randInt(0, n - 1);
@@ -4684,19 +7546,21 @@
     }
 
     if (genId === "det_cof_entry") {
+      const sz = diff === "extreme" ? 4 : 3;
       const lim = diff === "easy" ? 2 : diff === "normal" ? 3 : 4;
-      const A = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Frac.of(randInt(-lim, lim))));
-      const i = randInt(0, 2), j = randInt(0, 2);
+      const A = Array.from({ length: sz }, () => Array.from({ length: sz }, () => Frac.of(randInt(-lim, lim))));
+      const i = randInt(0, sz - 1), j = randInt(0, sz - 1);
       const cof = cofactorEntry(A, i, j);
       return {
         genId, topic: "determinant", section: "§3.2", difficulty: diff,
-        title: `Cofactor C_{${i + 1},${j + 1}}`,
-        prompt: `Compute the exact cofactor C_{${i + 1},${j + 1}} = (-1)^(${i + 1}+${j + 1}) det(M_{${i + 1},${j + 1}}) of matrix A`,
+        title: `Cofactor C_{${i + 1},${j + 1}} (${sz}×${sz})`,
+        ruleBadge: sz === 4 ? "Extreme · 4×4 Cofactor (3×3 Minor)" : undefined,
+        prompt: `Compute the exact cofactor C_{${i + 1},${j + 1}} = (-1)^(${i + 1}+${j + 1}) det(M_{${i + 1},${j + 1}}) of this ${sz}×${sz} matrix A`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "scalar",
         answerLabel: `C_{${i + 1},${j + 1}}`,
         expected: cof.value,
-        hint: `Cross out Row ${i + 1} and Column ${j + 1} to get the 2×2 minor, compute its determinant, and multiply by ${cof.sign.isNeg() ? "-1" : "+1"}`,
+        hint: `Cross out Row ${i + 1} and Column ${j + 1} to get the ${sz - 1}×${sz - 1} minor, compute its determinant, and multiply by ${cof.sign.isNeg() ? "-1" : "+1"}`,
         explanation: `det(M_{${i + 1},${j + 1}}) = ${cof.minorDet.toStr()}, sign (-1)^${i + j + 2} = ${cof.sign.isNeg() ? "-1" : "+1"} → C_{${i + 1},${j + 1}} = ${cof.value.toStr()}`,
         solverPayload: { mode: "determinant", A },
       };
@@ -4878,6 +7742,15 @@
       };
     }
 
+    if (genId === "eig_vals") return buildVerifiedEigVals(diff);
+    if (genId === "eig_vec") return buildVerifiedEigVec(diff);
+    if (genId === "eig_full") return buildVerifiedEigFull(diff);
+    if (genId === "eig_markov") return buildVerifiedEigMarkov(diff);
+    if (genId === "eig_transform") return buildVerifiedEigTransform(diff);
+    if (genId === "eig_irrational") return buildVerifiedEigIrrational(diff);
+    if (genId === "eig_traps") return buildVerifiedEigTraps(diff);
+    if (genId === "eig_trace_det") return buildVerifiedEigTraceDet(diff);
+
     if (genId === "null_vec") {
       const { A, special, freeCol } = buildVerifiedNullspace(diff);
       return {
@@ -4915,7 +7788,9 @@
       ? [[2, 3, [1, 2]], [2, 4, [1, 2]], [3, 3, [1, 2]], [3, 2, [1, 2]]]
       : diff === "normal"
         ? [[3, 3, [1, 2, 3]], [3, 4, [1, 2, 3]], [4, 3, [1, 2, 3]], [3, 5, [1, 2, 3]], [4, 4, [2, 3]], [2, 5, [1, 2]]]
-        : [[3, 5, [2, 3]], [4, 4, [2, 3, 4]], [4, 5, [2, 3, 4]], [5, 4, [2, 3, 4]], [4, 3, [2, 3]], [5, 3, [2, 3]]];
+        : diff === "hard"
+          ? [[3, 5, [2, 3]], [4, 4, [2, 3, 4]], [4, 5, [2, 3, 4]], [5, 4, [2, 3, 4]], [4, 3, [2, 3]], [5, 3, [2, 3]]]
+          : [[4, 5, [2, 3, 4]], [5, 4, [2, 3, 4]], [5, 5, [3, 4]]];
     const [m, n, rankPool] = pick(rankShapes);
     const targetRank = pick(rankPool);
     let A;
@@ -5023,10 +7898,25 @@
     }
     if (q.answerType === "pair") {
       const arr = Array.isArray(rawInput) ? (Array.isArray(rawInput[0]) ? rawInput[0] : rawInput) : ["", ""];
-      const states = [0, 1].map(i => {
-        const p = tryParseFrac(arr[i]);
-        return p !== null && p.eq(q.expected[i]);
-      });
+      const p0 = tryParseFrac(arr[0]);
+      const p1 = tryParseFrac(arr[1]);
+      if (q.unorderedPair) {
+        const direct = p0 !== null && p1 !== null && p0.eq(q.expected[0]) && p1.eq(q.expected[1]);
+        const swapped = p0 !== null && p1 !== null && p0.eq(q.expected[1]) && p1.eq(q.expected[0]);
+        if (direct || swapped) {
+          return { correct: true, rightCount: 2, totalCount: 2, cellStates: [[true, true]], note: "" };
+        }
+        const used = [false, false];
+        const states = [p0, p1].map(p => {
+          if (p === null) return false;
+          const idx = q.expected.findIndex((e, j) => !used[j] && p.eq(e));
+          if (idx !== -1) { used[idx] = true; return true; }
+          return false;
+        });
+        const right = states.filter(Boolean).length;
+        return { correct: false, rightCount: right, totalCount: 2, cellStates: [states], note: "" };
+      }
+      const states = [p0, p1].map((p, i) => p !== null && p.eq(q.expected[i]));
       const right = states.filter(Boolean).length;
       return { correct: right === 2, rightCount: right, totalCount: 2, cellStates: [states], note: "" };
     }
@@ -5036,6 +7926,102 @@
       const parsedVec = [];
       const states = [];
       let right = 0;
+
+      if (q.unorderedSet) {
+        for (let i = 0; i < n; i++) parsedVec.push(tryParseFrac(arr[i]));
+        const used = Array(n).fill(false);
+        for (let i = 0; i < n; i++) {
+          const p = parsedVec[i];
+          let ok = false;
+          if (p !== null) {
+            const idx = q.expected.findIndex((e, j) => !used[j] && p.eq(e));
+            if (idx !== -1) { used[idx] = true; ok = true; right++; }
+          }
+          states.push(ok);
+        }
+        return { correct: right === n, rightCount: right, totalCount: n, cellStates: [states], note: "" };
+      }
+
+      if ((q.genId === "eig_vec" || q.kind === "eig_vec" || q.genId === "eig_markov" || q.kind === "eig_markov") && q.targetLambda) {
+        const A = q.solverPayload && q.solverPayload.A ? q.solverPayload.A : (q.given && q.given[0] ? q.given[0].data.map(r => r.map(v => typeof v === "string" ? Frac.parse(v) : v)) : null);
+        for (let i = 0; i < n; i++) parsedVec.push(tryParseFrac(arr[i]));
+        if (parsedVec.some(v => v === null)) {
+          return {
+            correct: false,
+            rightCount: parsedVec.filter(v => v !== null).length,
+            totalCount: n,
+            cellStates: [parsedVec.map(v => v !== null)],
+            note: "Enter exact integers, decimals, or fractions for every entry of x.",
+          };
+        }
+        if (parsedVec.every(v => v.isZero())) {
+          return {
+            correct: false,
+            rightCount: 0,
+            totalCount: n,
+            cellStates: [Array(n).fill(false)],
+            note: "An eigenvector can NEVER be the zero vector (0, ..., 0)ᵀ! Set the free variable = 1 instead.",
+          };
+        }
+        if (A && verifyEigenVecFrac(A, q.targetLambda, parsedVec)) {
+          return {
+            correct: true,
+            rightCount: n,
+            totalCount: n,
+            cellStates: [Array(n).fill(true)],
+            note: `Verified Ax = (${q.targetLambda.toStr()})x exactly!`,
+          };
+        }
+        return {
+          correct: false,
+          rightCount: 0,
+          totalCount: n,
+          cellStates: [parsedVec.map((p, i) => p.eq(q.expected[i]))],
+          note: `Does not satisfy Ax = (${q.targetLambda.toStr()})x — check your signs when solving (A − λI)x = 0.`,
+        };
+      }
+
+      // Algebraic perpendicularity check for Plane Normal (w ⊥ u and w ⊥ v): ANY non-zero multiple of u × v is 100% CORRECT!
+      if (q.orthoTargets && Array.isArray(q.orthoTargets) && q.orthoTargets.length === 2) {
+        for (let i = 0; i < n; i++) parsedVec.push(tryParseFrac(arr[i]));
+        if (parsedVec.some(v => v === null)) {
+          return {
+            correct: false,
+            rightCount: parsedVec.filter(v => v !== null).length,
+            totalCount: n,
+            cellStates: [parsedVec.map(v => v !== null)],
+            note: "Enter exact integers, decimals, or fractions for every entry of w.",
+          };
+        }
+        if (parsedVec.every(v => v.isZero())) {
+          return {
+            correct: false,
+            rightCount: 0,
+            totalCount: n,
+            cellStates: [Array(n).fill(false)],
+            note: "The zero vector (0, 0, 0)ᵀ is trivial — find a NON-ZERO normal vector w perpendicular to both u and v.",
+          };
+        }
+        const [t1, t2] = q.orthoTargets;
+        const d1 = parsedVec.reduce((acc, v, i) => acc.add(v.mul(t1[i])), Frac.ZERO);
+        const d2 = parsedVec.reduce((acc, v, i) => acc.add(v.mul(t2[i])), Frac.ZERO);
+        if (d1.isZero() && d2.isZero()) {
+          return {
+            correct: true,
+            rightCount: n,
+            totalCount: n,
+            cellStates: [Array(n).fill(true)],
+            note: "Verified w · u = 0 and w · v = 0 — valid non-zero normal vector!",
+          };
+        }
+        return {
+          correct: false,
+          rightCount: 0,
+          totalCount: n,
+          cellStates: [parsedVec.map((p, i) => p.eq(q.expected[i]))],
+          note: `Not perpendicular to both vectors: w · u = ${d1.toStr()}, w · v = ${d2.toStr()} (both must be 0!).`,
+        };
+      }
 
       // Algebraic determinant check for Complete a Basis in R^3: ANY v3 with det([v1, v2, v3]) != 0 is 100% CORRECT!
       if (q.genId === "complete_basis" || q.kind === "complete_basis") {
@@ -5154,6 +8140,103 @@
         if (!okRow) notes.push("C(Aᵀ) basis must be r independent rows of U, R, or A.");
         if (!okNull) notes.push("N(A) basis must be independent non-zero vectors satisfying A·s = 0.");
         return { correct: false, rightCount, totalCount: totalCells, cellStates, note: notes.join(" ") };
+      }
+
+      if ((q.genId === "eig_full" || q.kind === "eig_full" || q.genId === "eig_markov" || q.kind === "eig_markov") && q.eigenVals) {
+        const A = q.solverPayload && q.solverPayload.A
+          ? q.solverPayload.A
+          : (q.given && q.given[0] ? q.given[0].data.map(r => r.map(v => typeof v === "string" ? Frac.parse(v) : v)) : q.A);
+
+        if (specs.length === 3 && A) {
+          const uL1 = parsedMats[0] && parsedMats[0][0] ? parsedMats[0][0][0] : null;
+          const uL2 = parsedMats[1] && parsedMats[1][0] ? parsedMats[1][0][0] : null;
+          const uX1 = parsedMats[2] ? colMatToVec(parsedMats[2]) : [];
+          const lamsMatch = uL1 !== null && uL2 !== null && (
+            (uL1.eq(q.eigenVals[0]) && uL2.eq(q.eigenVals[1])) ||
+            (uL1.eq(q.eigenVals[1]) && uL2.eq(q.eigenVals[0]))
+          );
+          const vecParsed = uX1.length === A.length && uX1.every(v => v !== null);
+          const vecOk = vecParsed && verifyEigenVecFrac(A, Frac.ONE, uX1);
+          if (lamsMatch && vecOk) {
+            return {
+              correct: true,
+              rightCount: totalCells,
+              totalCount: totalCells,
+              cellStates: specs.map(sp => sp.data.map(r => r.map(() => true))),
+              note: "Verified eigenvalues and steady-state eigenvector Ax₁ = x₁!",
+            };
+          }
+          const used = [false, false];
+          const lamSt = [uL1, uL2].map(p => {
+            if (p === null) return false;
+            const idx = q.eigenVals.findIndex((e, j) => !used[j] && p.eq(e));
+            if (idx !== -1) { used[idx] = true; return true; }
+            return false;
+          });
+          const cellStates = [
+            [[lamSt[0]]],
+            [[lamSt[1]]],
+            specs[2].data.map((r, i) => [vecOk ? true : (uX1[i] !== null && uX1[i].eq(r[0]))]),
+          ];
+          const rightCount = (lamSt[0] ? 1 : 0) + (lamSt[1] ? 1 : 0) + (vecOk ? A.length : 0);
+          const note = !lamsMatch
+            ? "Check eigenvalues: Markov columns sum to 1 ⇒ λ₁ = 1 and λ₂ = trace(A) − 1."
+            : (vecParsed && uX1.every(v => v.isZero())
+                ? "An eigenvector can NEVER be the zero vector!"
+                : "Eigenvalues are right — check x₁ by verifying Ax₁ = x₁.");
+          return { correct: false, rightCount, totalCount: totalCells, cellStates, note };
+        }
+
+        if (A && specs.length % 2 === 0 && specs.length >= 4) {
+          const numPairs = specs.length / 2;
+          const userLams = [];
+          const userVecs = [];
+          for (let p = 0; p < numPairs; p++) {
+            userLams.push(parsedMats[2 * p] && parsedMats[2 * p][0] ? parsedMats[2 * p][0][0] : null);
+            userVecs.push(parsedMats[2 * p + 1] ? colMatToVec(parsedMats[2 * p + 1]) : []);
+          }
+          const used = Array(q.eigenVals.length).fill(false);
+          const lamOk = userLams.map(uL => {
+            if (uL === null) return false;
+            const idx = q.eigenVals.findIndex((e, j) => !used[j] && uL.eq(e));
+            if (idx !== -1) { used[idx] = true; return true; }
+            return false;
+          });
+          const allLamsOk = lamOk.every(Boolean);
+          const vecOk = userVecs.map((v, p) => {
+            if (!lamOk[p] || userLams[p] === null) return false;
+            if (v.length !== A.length || v.some(x => x === null)) return false;
+            return verifyEigenVecFrac(A, userLams[p], v);
+          });
+          let indepOk = true;
+          if (allLamsOk && vecOk.every(Boolean)) {
+            const matV = Array.from({ length: A.length }, (_, r) => userVecs.map(v => v[r]));
+            if (analyzeSubspaces(matV).rank < numPairs) indepOk = false;
+          }
+          if (allLamsOk && vecOk.every(Boolean) && indepOk) {
+            return {
+              correct: true,
+              rightCount: totalCells,
+              totalCount: totalCells,
+              cellStates: specs.map(sp => sp.data.map(r => r.map(() => true))),
+              note: "All eigenpairs verified (Axᵢ = λᵢxᵢ exact)!",
+            };
+          }
+          const cellStates = [];
+          let rightCount = 0;
+          for (let p = 0; p < numPairs; p++) {
+            cellStates.push([[lamOk[p]]]);
+            if (lamOk[p]) rightCount++;
+            cellStates.push(Array.from({ length: A.length }, () => [vecOk[p]]));
+            if (vecOk[p]) rightCount += A.length;
+          }
+          let note = "";
+          if (!allLamsOk) note = "Check your eigenvalues λ (verify sum = trace(A) and product = det(A)).";
+          else if (!indepOk) note = "Your eigenvectors must be linearly independent (not scalar multiples of each other).";
+          else if (userVecs.some(v => v.every(x => x !== null && x.isZero()))) note = "An eigenvector can NEVER be the zero vector!";
+          else note = "Eigenvalues are exact — verify each eigenvector satisfies Axᵢ = λᵢxᵢ (watch sign flips!).";
+          return { correct: false, rightCount, totalCount: totalCells, cellStates, note };
+        }
       }
 
       // Algebraic verification for PA = LU (accepts ANY valid permutation P, unit lower L, upper U with PA = LU!)
@@ -5324,6 +8407,7 @@
     cramersRule,
     analyzeSubspaces,
     rrefWithSteps,
+    analyzeEigen,
     analyzeVectors,
     triangleArea,
     boxVolume,

@@ -57,6 +57,16 @@
       ["0", "0", "1", "2", "3"],
     ],
 
+    // Eigenvalues Studio (§6.1 — 2x2 & 3x3)
+    eigN: 2,
+    eigA: [
+      ["2", "-1"],
+      ["-1", "2"],
+    ],
+    eigTab: "derivation",
+    eigShift: "4",
+    eigTestAngle: 0.55,
+
     // Matrix Algebra dual matrices
     opM: 3, opK: 3, opP: 2,
     opA: [
@@ -146,6 +156,7 @@
     rref: { title: "RREF", subtitle: "Step-by-step Gauss-Jordan reduction A → U → R and augmented [A | b] → [R | d]" },
     determinant: { title: "Determinants and Cramer", subtitle: "Pivot formula, optimal cofactor expansion, Sarrus and Cramer's rule" },
     subspaces: { title: "Column and nullspace", subtitle: "Rectangular reduction A to U to R, rank, pivot columns and special solutions" },
+    eigen: { title: "Eigenvalues and eigenvectors", subtitle: "Characteristic equation det(A − λI) = 0, eigenvectors, Markov, √ / complex roots & transforms" },
     operations: { title: "Matrix algebra", subtitle: "Products, non-commutativity, transposes and interactive four-views inspector" },
     vectors: { title: "Vectors and geometry", subtitle: "Linear combinations, dot products, 2D areas and 3D box volumes" },
     drills: { title: "Practice drills", subtitle: "Clean no-calculator problems with cell-by-cell verification" },
@@ -314,8 +325,8 @@
     out = out.replace(/_\{([^{}]+)\}/g, "<sub>$1</sub>");
     out = out.replace(/\^\{([^{}]+)\}/g, "<sup>$1</sup>");
     out = out.replace(/\^\(([^()]+)\)/g, "<sup>$1</sup>");
-    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
-    out = out.replace(/(?<![A-Za-z_])([A-Za-z])_(\d+(?:,\d+)?|[ijkmnprsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
+    out = out.replace(/([A-Za-z0-9)ℝᵀ⁻¹λΛαβγμ])\^(-?\d+|[A-Za-z]+)/g, "$1<sup>$2</sup>");
+    out = out.replace(/(?<![A-Za-z_λ])([A-Za-zλ])_(\d+(?:,\d+)?|[ijkmnprsf])(?![A-Za-z0-9_])/g, "$1<sub>$2</sub>");
     return out;
   }
 
@@ -345,15 +356,18 @@
     for (let i = 0; i < m; i++) {
       for (let j = 0; j < n; j++) {
         const val = M[i][j];
-        const isSym = typeof val === "string";
+        const isStr = typeof val === "string";
+        const trimmed = isStr ? val.trim() : "";
+        const isZeroVal = isStr ? /^-?0(?:\.0+)?$/.test(trimmed) : val.isZero();
+        const isSym = isStr && /[a-hj-zA-Z]/.test(trimmed);
         const cls = ["mat-cell"];
         if (isSym) cls.push("sym-var");
-        else if (val.isZero()) cls.push("zero");
+        else if (isZeroVal) cls.push("zero");
         if (pivotCell && pivotCell[0] === i && pivotCell[1] === j) cls.push("pivot");
         if (pivotCells && pivotCells.some(p => p[0] === i && p[1] === j)) cls.push("pivot");
         if (highlightRow === i) cls.push("highlight-row");
         if (highlightCol === j) cls.push("highlight-accent");
-        if (pivotCols && pivotCols.includes(j) && !isSym && !val.isZero()) cls.push("pivot");
+        if (pivotCols && pivotCols.includes(j) && !isStr && !val.isZero()) cls.push("pivot");
         if (freeCols && freeCols.includes(j)) cls.push("free-col");
         if (crossRow !== null && crossCol !== null) {
           if (i === crossRow || j === crossCol) cls.push("crossed");
@@ -1167,14 +1181,6 @@
         </div>
         <div class="rref-footer-bar">
           <div class="rref-preset-group">
-            <span class="rref-preset-label">Examples:</span>
-            <button type="button" class="rref-chip" data-action="rref-strang">Strang 3×4</button>
-            <button type="button" class="rref-chip" data-action="rref-l26">L26 3×5</button>
-            <button type="button" class="rref-chip" data-action="rref-swap">Row swap 3×3</button>
-            <button type="button" class="rref-chip" data-action="rref-inconsistent">Inconsistent</button>
-            <button type="button" class="rref-chip" data-action="rref-unique">Unique 3×3</button>
-          </div>
-          <div class="rref-preset-group">
             <button type="button" class="rref-chip is-action" data-action="rref-send-subspaces">Open in Column &amp; nullspace</button>
             <button type="button" class="rref-chip is-action" data-action="rref-practice">${res.augmented ? "Practice Ax = b drill" : "Practice RREF drill"}</button>
           </div>
@@ -1530,6 +1536,404 @@ Sum (-) = ${fmt(s.upSum)}</div>
         </section>
       </div>
     `;
+  }
+
+  // =========================================================================
+  // MODE 4B: EIGENVALUES & EIGENVECTORS STUDIO (§6.1 — L 30–31, 2×2 & 3×3)
+  // =========================================================================
+  function renderEigenMode() {
+    const A = parseGrid(state.eigA);
+    const shiftC = Frac.parse(state.eigShift || "4");
+    const res = E.analyzeEigen(A, shiftC);
+    const n = res.n;
+
+    const tabs = [
+      { id: "derivation", label: "Derivation & eigenvectors" },
+    ];
+    if (n === 2) tabs.push({ id: "geometry", label: "2D geometry" });
+    tabs.push(
+      { id: "transforms", label: "Transforms (A², A⁻¹, A±cI)" },
+      { id: "diag", label: "Diagonalization (SΛS⁻¹)" }
+    );
+    if (!tabs.some(t => t.id === state.eigTab)) state.eigTab = "derivation";
+
+    const flagPills = [];
+    if (res.flags.isMarkov) flagPills.push(`<span class="status-pill pos"><span class="dot"></span>Markov (cols sum to 1 ⇒ λ₁ = 1)</span>`);
+    if (res.flags.isSymmetric) flagPills.push(`<span class="status-pill pos"><span class="dot"></span>Symmetric (guaranteed real λ &amp; x₁ ⊥ x₂)</span>`);
+    if (res.flags.isTriangular) flagPills.push(`<span class="status-pill neutral">Triangular (λ directly on diagonal)</span>`);
+    if (res.flags.isSingular) flagPills.push(`<span class="status-pill neg"><span class="dot"></span>Singular (det = 0 ⇒ λ = 0)</span>`);
+
+    const classCls = res.kind === "complex" ? "" : (res.defective ? "neg" : "pos");
+    const classNote = res.defective
+      ? `${res.pairs.length} independent eigenvector${res.pairs.length === 1 ? "" : "s"} of ${n}`
+      : (res.kind === "complex"
+          ? "No real line stays fixed (rotation)"
+          : (res.kind === "approx_cubic" ? "No rational root (numerical)" : `${n} independent eigenvectors`));
+
+    let tabHtml = "";
+    if (state.eigTab === "derivation") {
+      let discNote = "";
+      if (n === 2 && res.disc !== null) {
+        if (res.kind === "real_rational") discNote = "Perfect square ⇒ exact rational roots";
+        else if (res.kind === "repeated") discNote = "Zero ⇒ repeated eigenvalue λ₁ = λ₂";
+        else if (res.kind === "real_irrational") discNote = "Positive non-square ⇒ irrational √ roots";
+        else if (res.kind === "complex") discNote = "Negative ⇒ complex conjugate a ± bi";
+      }
+
+      const pairsHtml = res.pairs.length
+        ? `<div class="eigen-pair-grid ${n === 3 ? "is-3x3" : ""}">
+            ${res.pairs.map(p => `
+              <div class="eigen-pair-card">
+                <div class="eigen-pair-head">
+                  <span class="card-title" style="font-size:14px;">λ<sub>${p.index}</sub> = ${escapeHtml(p.lamStr)}</span>
+                  <span class="status-pill pos"><span class="dot"></span>${p.verified ? "Ax = λx verified" : "Eigenpair"}</span>
+                </div>
+                <div class="eq-flow">
+                  ${p.shifted
+                    ? `${renderMatrix(p.shifted, { label: `A − λ${["₁","₂","₃"][p.index - 1] || p.index}I` })}<span class="op-symbol">→</span>${renderMatrix(p.rref, { label: "R" })}`
+                    : (p.shiftedSym ? renderMatrix(p.shiftedSym, { label: "A − λI" }) : "")}
+                </div>
+                <div class="eq-flow">
+                  ${p.vec
+                    ? renderVector(p.vec, `x_${p.index}`)
+                    : renderVector(p.symVec, `x_${p.index}`)}
+                </div>
+              </div>
+            `).join("")}
+          </div>`
+        : `<div class="info-banner"><strong>Irreducible 3×3 cubic:</strong> No rational root exists for ${formatMathHtml(res.charPoly)}. Approximate eigenvalues are <span class="mono-inline">${escapeHtml(res.eigenvaluesStr)}</span>.</div>`;
+
+      const defectiveBanner = res.defective
+        ? `<div class="info-banner" style="margin-top:16px;"><strong>Defective matrix (Slides 15–16 trap):</strong> Repeated eigenvalue λ = ${escapeHtml(res.pairs[0] ? res.pairs[0].lamStr : "")} only has geometric multiplicity ${res.pairs.length} (&lt; ${n}), so there are fewer than ${n} independent eigenvectors and the matrix cannot be diagonalized.</div>`
+        : "";
+
+      tabHtml = `
+        ${flagPills.length ? `<div class="eigen-flag-strip">${flagPills.join("")}</div>` : ""}
+        <div class="vec-metric-list" style="margin-bottom:16px;">
+          <div class="vec-metric-row">
+            <span class="vec-metric-key">Characteristic equation</span>
+            <span class="vec-metric-val">det(A − λI) = ${formatMathHtml(res.charPoly)}</span>
+          </div>
+          ${n === 2 ? `
+            <div class="vec-metric-row">
+              <span class="vec-metric-key">Discriminant Δ = (tr)² − 4·det</span>
+              <span class="vec-metric-val">${escapeHtml(fmt(res.disc))} · ${escapeHtml(discNote)}</span>
+            </div>
+          ` : ""}
+          <div class="vec-metric-row">
+            <span class="vec-metric-key">Exact eigenvalues</span>
+            <span class="vec-metric-val">λ = ${escapeHtml(res.eigenvaluesStr)}</span>
+          </div>
+        </div>
+        ${pairsHtml}
+        ${defectiveBanner}
+        <div style="margin-top:16px;">
+          ${renderMethodPills([D.getDocById("eigen-2x2"), D.getDocById("eigen-tricks-traps"), D.getDocById("subspaces-col-null")], "Method guides:")}
+        </div>
+      `;
+    } else if (state.eigTab === "geometry" && n === 2) {
+      const aF = A[0][0].toFloat(), bF = A[0][1].toFloat(), cF = A[1][0].toFloat(), dF = A[1][1].toFloat();
+      const vx = Math.cos(state.eigTestAngle), vy = Math.sin(state.eigTestAngle);
+      const avx = aF * vx + bF * vy, avy = cF * vx + dF * vy;
+      const lenAv = Math.hypot(avx, avy);
+      const dot = vx * avx + vy * avy;
+      const cosA = lenAv > 1e-9 ? Math.max(-1, Math.min(1, dot / lenAv)) : 1;
+      const angDeg = Math.acos(cosA) * 180 / Math.PI;
+      const aligned = lenAv > 1e-9 && (angDeg < 3.5 || angDeg > 176.5);
+      const ratio = aligned ? (angDeg > 90 ? -lenAv : lenAv) : null;
+
+      tabHtml = `
+        <div class="grid-asymmetric">
+          <div>
+            <div class="eigen-canvas-shell" id="eigen-canvas-shell">
+              <canvas id="eigen-canvas"></canvas>
+              <span class="canvas-orbit-hint">Drag anywhere to rotate test vector v</span>
+            </div>
+            <div class="canvas-legend">
+              <span><span class="legend-swatch" style="background:var(--accent);"></span>v (drag)</span>
+              <span><span class="legend-swatch" style="background:var(--pos);"></span>Av</span>
+              <span><span class="legend-swatch" style="background:var(--text-muted);"></span>Eigen-lines</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="info-banner">
+              <strong>Geometric meaning of Ax = λx:</strong> Drag the blue test vector <strong>v</strong> around the origin. Notice how <strong>Av</strong> swings off to a different direction — <em>except</em> when <strong>v</strong> lines up on a dashed eigen-line, where <strong>Av</strong> snaps collinear with <strong>v</strong>!
+            </div>
+            <div class="vec-metric-list" id="eigen-geo-readout">
+              <div class="vec-metric-row">
+                <span class="vec-metric-key">Test vector v</span>
+                <span class="vec-metric-val">(${vx.toFixed(2)}, ${vy.toFixed(2)})ᵀ</span>
+              </div>
+              <div class="vec-metric-row">
+                <span class="vec-metric-key">Image Av</span>
+                <span class="vec-metric-val">(${avx.toFixed(2)}, ${avy.toFixed(2)})ᵀ</span>
+              </div>
+              <div class="vec-metric-row">
+                <span class="vec-metric-key">Angle between v and Av</span>
+                <span class="vec-metric-val">${aligned ? `${angDeg.toFixed(1)}° · Aligned (λ ≈ ${ratio.toFixed(2)})` : `${angDeg.toFixed(1)}°`}</span>
+              </div>
+            </div>
+            ${res.kind === "complex"
+              ? `<div class="info-banner"><strong>Complex eigenvalues (${escapeHtml(res.eigenvaluesStr)}):</strong> Try dragging v a full 360° — Av NEVER aligns with v because no real line is fixed!</div>`
+              : ""}
+          </div>
+        </div>
+      `;
+    } else if (state.eigTab === "transforms") {
+      const rows = res.transforms || [];
+      tabHtml = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+          <div>
+            <div class="card-title">Slide 13 Transformation Theorem</div>
+            <div class="card-caption">Powers, inverses, and diagonal shifts keep the exact same eigenvectors</div>
+          </div>
+          <div class="vec-input-row">
+            <span class="stat-label">Shift c:</span>
+            <input type="text" class="mat-cell-input" style="width:56px;" data-scalar="eigShift" value="${escapeHtml(state.eigShift)}" aria-label="Shift scalar c">
+          </div>
+        </div>
+        ${rows.length ? `
+          <div style="overflow-x:auto;margin-bottom:16px;">
+            <table class="rref-cases-table">
+              <thead>
+                <tr>
+                  <th>Matrix</th>
+                  <th>Rule</th>
+                  <th>New eigenvalues</th>
+                  <th>Eigenvectors</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((r, idx) => `
+                  <tr class="${idx === 0 ? "is-active" : ""}">
+                    <td style="font-family:var(--font-mono);">${formatMathHtml(r.expr)}</td>
+                    <td style="font-family:var(--font-mono);">${formatMathHtml(r.rule)}</td>
+                    <td style="font-family:var(--font-mono);">${escapeHtml(r.vals)}</td>
+                    <td>${r.sameVecs ? "Same eigenvectors" : "Undefined (singular)"}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="info-banner" style="margin-bottom:16px;">Exact symbolic transform table is available whenever A has exact rational, radical (√), or complex 2×2 eigenvalues.</div>`}
+        <div class="info-banner">
+          <strong>Slide 19 Exam Rule (AB vs BA &amp; Aᵀ):</strong> For any square matrices A and B, <strong>AB</strong> and <strong>BA</strong> always have the <strong>exact same eigenvalues</strong>, but <strong>different eigenvectors</strong> (and λ(AB) ≠ λ(A)·λ(B) in general). Likewise, <strong>Aᵀ</strong> shares the exact same eigenvalues as A!
+        </div>
+      `;
+    } else if (state.eigTab === "diag") {
+      if (res.diag && res.diag.verified) {
+        tabHtml = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+            <div>
+              <div class="card-title">Exact Diagonalization A = S Λ S⁻¹</div>
+              <div class="card-caption">Columns of S are the ${n} independent eigenvectors · diagonal of Λ holds the matching eigenvalues</div>
+            </div>
+            <span class="status-pill pos"><span class="dot"></span>S·Λ·S⁻¹ = A verified</span>
+          </div>
+          <div class="eq-flow" style="margin-bottom:16px;">
+            ${renderMatrix(A, { label: "A" })}
+            <span class="op-symbol">=</span>
+            ${renderMatrix(res.diag.S, { label: "S" })}
+            ${renderMatrix(res.diag.Lam, { label: "Λ" })}
+            ${renderMatrix(res.diag.Sinv, { label: "S⁻¹" })}
+          </div>
+          <div class="info-banner">
+            <strong>Power shortcut:</strong> Because A = S Λ S⁻¹, any power simplifies to <strong>A<sup>k</sup> = S Λ<sup>k</sup> S⁻¹</strong> (just raise each diagonal entry λᵢ to the k-th power!).
+          </div>
+        `;
+      } else if (res.defective) {
+        tabHtml = `
+          <div class="info-banner">
+            <strong>Not diagonalizable (defective matrix):</strong> Matrix A only has ${res.pairs.length} linearly independent eigenvector${res.pairs.length === 1 ? "" : "s"} out of ${n}. Putting eigenvectors into S would create a singular matrix (det(S) = 0), so S⁻¹ does not exist.
+          </div>
+        `;
+      } else {
+        tabHtml = `
+          <div class="info-banner">
+            <strong>Diagonalizable over ${res.kind === "complex" ? "ℂ (complex numbers)" : "ℝ (with √ radicals)"}:</strong> Because the ${n} eigenvalues (${escapeHtml(res.eigenvaluesStr)}) are distinct, A is diagonalizable as A = S Λ S⁻¹ using the exact symbolic eigenvectors shown in the Derivation tab.
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Square matrix A (${n} × ${n})</h2>
+            <p class="card-caption">Enter integers, fractions (1/2), or decimals (0.8)</p>
+          </div>
+          <div class="matrix-editor-bar">
+            <div class="segmented" role="group" aria-label="Matrix size">
+              <button class="seg-btn ${state.eigN === 2 ? "active" : ""}" data-eig-n="2">2×2</button>
+              <button class="seg-btn ${state.eigN === 3 ? "active" : ""}" data-eig-n="3">3×3</button>
+            </div>
+            <button class="btn" data-action="eig-transpose">Transpose</button>
+            <button class="btn" data-action="eig-random">Random</button>
+            <button class="btn" data-action="eig-clear">Clear</button>
+          </div>
+        </div>
+        <div class="eq-flow">${renderEditableMatrix(state.eigA, "eigA", "A")}</div>
+        <div class="rref-footer-bar">
+          <div class="rref-preset-group">
+            <button type="button" class="rref-chip is-action" data-action="eig-send-rref">Open in RREF</button>
+            <button type="button" class="rref-chip is-action" data-action="eig-practice">Practice Eigen drill</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <span class="stat-label">Eigenvalues λ</span>
+          <span class="stat-value accent" style="font-size:18px;">${escapeHtml(res.eigenvaluesStr)}</span>
+          <span class="stat-note">${formatMathHtml(res.charPoly)}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Trace (Σλ)</span>
+          <span class="stat-value">${escapeHtml(fmt(res.trace))}</span>
+          <span class="stat-note">Sum of main diagonal</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Determinant (Πλ)</span>
+          <span class="stat-value ${res.flags.isSingular ? "neg" : ""}">${escapeHtml(fmt(res.det))}</span>
+          <span class="stat-note">${res.flags.isSingular ? "Singular (λ = 0 included)" : "Invertible (all λ ≠ 0)"}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Classification</span>
+          <span class="stat-value ${classCls}" style="font-size:18px;">${escapeHtml(res.kindLabel)}</span>
+          <span class="stat-note">${escapeHtml(classNote)}</span>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="tabs">
+          ${tabs.map(t => `<button class="tab-btn ${state.eigTab === t.id ? "active" : ""}" data-eig-tab="${t.id}">${t.label}</button>`).join("")}
+        </div>
+        <div class="tab-panel">${tabHtml}</div>
+      </section>
+    `;
+  }
+
+  function drawEigenCanvas() {
+    const canvas = document.getElementById("eigen-canvas");
+    if (!canvas || state.eigN !== 2) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(200, Math.floor(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    const w = rect.width, h = rect.height;
+    const cs = getComputedStyle(document.documentElement);
+    const gridCol = cs.getPropertyValue("--canvas-grid").trim();
+    const axisCol = cs.getPropertyValue("--canvas-axis").trim();
+    const accentCol = cs.getPropertyValue("--accent").trim();
+    const textCol = cs.getPropertyValue("--text-primary").trim();
+    const posCol = cs.getPropertyValue("--pos").trim();
+    const mutedCol = cs.getPropertyValue("--text-muted").trim();
+
+    const A = parseGrid(state.eigA);
+    const res = E.analyzeEigen(A);
+    const aF = A[0][0].toFloat(), bF = A[0][1].toFloat(), cF = A[1][0].toFloat(), dF = A[1][1].toFloat();
+    const vx = Math.cos(state.eigTestAngle), vy = Math.sin(state.eigTestAngle);
+    const avx = aF * vx + bF * vy, avy = cF * vx + dF * vy;
+
+    // Auto-scale cleanly based on max norm of A on unit circle
+    const normEst = Math.max(2.2, Math.hypot(aF, cF), Math.hypot(bF, dF), Math.hypot(avx, avy) * 1.15);
+    const maxCoord = Math.ceil(normEst * 1.15);
+    const scale = Math.min(w, h) / (2 * maxCoord);
+    const cx = w / 2, cy = h / 2;
+    const toX = x => cx + x * scale;
+    const toY = y => cy - y * scale;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Drafting grid
+    const step = maxCoord > 8 ? 2 : 1;
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = -maxCoord; x <= maxCoord; x += step) {
+      const px = Math.round(toX(x)) + 0.5;
+      ctx.moveTo(px, 0); ctx.lineTo(px, h);
+    }
+    for (let y = -maxCoord; y <= maxCoord; y += step) {
+      const py = Math.round(toY(y)) + 0.5;
+      ctx.moveTo(0, py); ctx.lineTo(w, py);
+    }
+    ctx.stroke();
+
+    // Axes
+    ctx.strokeStyle = axisCol;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(0, cy); ctx.lineTo(w, cy);
+    ctx.moveTo(cx, 0); ctx.lineTo(cx, h);
+    ctx.stroke();
+
+    // Subtle unit circle
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = axisCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Real eigen-lines (dashed through origin)
+    if (res.kind !== "complex") {
+      for (const p of res.pairs) {
+        if (!p.floatVec) continue;
+        const len = Math.hypot(p.floatVec[0], p.floatVec[1]);
+        if (len < 1e-9) continue;
+        const ux = p.floatVec[0] / len, uy = p.floatVec[1] / len;
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = mutedCol;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(toX(-ux * maxCoord * 1.4), toY(-uy * maxCoord * 1.4));
+        ctx.lineTo(toX(ux * maxCoord * 1.4), toY(uy * maxCoord * 1.4));
+        ctx.stroke();
+        ctx.restore();
+
+        // Label eigen-line
+        const lx = toX(ux * Math.min(maxCoord * 0.78, 2.6));
+        const ly = toY(uy * Math.min(maxCoord * 0.78, 2.6));
+        ctx.fillStyle = mutedCol;
+        ctx.font = "500 11px IBM Plex Mono, monospace";
+        ctx.fillText(`λ=${p.lamStr}`, lx + 6, ly - 6);
+      }
+    }
+
+    // Draw Av (green) and draggable test vector v (cobalt)
+    drawArrow2D(ctx, cx, cy, toX(avx), toY(avy), posCol, "Av", 2.2);
+    drawArrow2D(ctx, cx, cy, toX(vx), toY(vy), accentCol, "v", 2.4);
+
+    // Drag handle dot on tip of v
+    ctx.fillStyle = accentCol;
+    ctx.beginPath();
+    ctx.arc(toX(vx), toY(vy), 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Update live numeric readout without re-rendering full DOM
+    const readout = document.getElementById("eigen-geo-readout");
+    if (readout) {
+      const lenAv = Math.hypot(avx, avy);
+      const dot = vx * avx + vy * avy;
+      const cosA = lenAv > 1e-9 ? Math.max(-1, Math.min(1, dot / lenAv)) : 1;
+      const angDeg = Math.acos(cosA) * 180 / Math.PI;
+      const aligned = lenAv > 1e-9 && (angDeg < 3.5 || angDeg > 176.5);
+      const ratio = aligned ? (angDeg > 90 ? -lenAv : lenAv) : null;
+      const vals = readout.querySelectorAll(".vec-metric-val");
+      if (vals.length >= 3) {
+        vals[0].textContent = `(${vx.toFixed(2)}, ${vy.toFixed(2)})ᵀ`;
+        vals[1].textContent = `(${avx.toFixed(2)}, ${avy.toFixed(2)})ᵀ`;
+        vals[2].textContent = aligned ? `${angDeg.toFixed(1)}° · Aligned (λ ≈ ${ratio.toFixed(2)})` : `${angDeg.toFixed(1)}°`;
+      }
+    }
   }
 
   // =========================================================================
@@ -2342,6 +2746,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     easy: "Easy · det = ±1 pure integer inverses and zero-rich 3×3 matrices",
     normal: "Normal · course exam level (integers, 3×3 & 3-zero 4×4 dets, integer 3×3 inverses)",
     hard: "Hard · exact fractions like 1/3 and 2/5 in inverses, 2-non-zero 4×4 dets",
+    extreme: "Extreme · 4×4 inverses & dense 4×4 dets, 4×5/5×4 fractional RREF & bases, 3×3 fractional λ, 4D vectors & cubic proofs",
   };
 
   function rawChunkToLatex(chunk) {
@@ -2408,6 +2813,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
       state.drillReveal = false;
       if (state.drill.answerType === "b_equation") {
         state.drillInputs = [[""]];
+      } else if (state.drill.expectedPair) {
+        state.drillInputs = [["", ""]];
       } else if (state.drill.expectedMatrices) {
         state.drillInputs = state.drill.expectedMatrices.map(sp =>
           Array.from({ length: sp.data.length }, () => Array(sp.data[0].length).fill(""))
@@ -2445,12 +2852,24 @@ Sum (-) = ${fmt(s.upSum)}</div>
       { id: "indep_basis_q", label: "Indep / Basis" },
       { id: "basis_3spaces", label: "3 Bases" },
       { id: "complete_basis", label: "Complete v₃" },
+      { id: "eig_vals", label: "Eigen λ" },
+      { id: "eig_vec", label: "Eigenvec x" },
+      { id: "eig_full", label: "Eigenpair" },
+      { id: "eig_markov", label: "Markov / Dec" },
+      { id: "eig_transform", label: "Eigen A²/A⁻¹" },
+      { id: "eig_irrational", label: "Eigen √ / i" },
+      { id: "eig_traps", label: "Eigen traps" },
+      { id: "eig_trace_det", label: "Find k (λ)" },
+      { id: "vec_ortho", label: "Ortho / Unit" },
+      { id: "mat_poly", label: "f(A) & Aⁿ" },
+      { id: "inv_eq", label: "AX = A+kX" },
     ];
 
     const diffs = [
       { id: "easy", label: "Easy" },
       { id: "normal", label: "Normal" },
       { id: "hard", label: "Hard" },
+      { id: "extreme", label: "Extreme" },
     ];
 
     let inputArea = "";
@@ -2496,9 +2915,28 @@ Sum (-) = ${fmt(s.upSum)}</div>
           <div class="beq-hint-line">Any equivalent form works (order, sides of =, sign flips, multiples)</div>
         </div>
       `;
+    } else if (d.expectedPair) {
+      totalCells = 2;
+      const grade = state.drillChecked
+        ? E.gradeExamAnswer(d._examQ || { kind: d.kind, answerType: "pair", expected: d.expectedPair, unorderedPair: d.unorderedPair }, state.drillInputs)
+        : null;
+      const labels = d.answerLabels || ["λ₁", "λ₂"];
+      const boxes = [0, 1].map(i => {
+        const raw = (state.drillInputs[0] && state.drillInputs[0][i]) || "";
+        const ok = grade ? grade.cellStates[0][i] : false;
+        if (ok) rightCells++;
+        const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(labels[i])} =</span><input type="text" class="${cls}" style="width:84px;" data-drill="0:${i}" value="${escapeHtml(raw)}" aria-label="${escapeHtml(labels[i])}"></div>`;
+      }).join("");
+      if (grade) {
+        allCorrect = grade.correct;
+        rightCells = grade.rightCount;
+        drillNote = grade.note || "";
+      }
+      inputArea = `<div class="eq-flow" style="gap:20px;">${boxes}</div>`;
     } else if (d.expectedMatrices) {
       const grade = state.drillChecked
-        ? E.gradeExamAnswer({ kind: d.kind, A: d.A, b: d.b, given: d.given, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices }, state.drillInputs)
+        ? E.gradeExamAnswer(d._examQ || { kind: d.kind, A: d.A, b: d.b, given: d.given, answerType: "multi_matrix", expectedMatrices: d.expectedMatrices, eigenVals: d.eigenVals }, state.drillInputs)
         : null;
       if (grade) {
         totalCells = grade.totalCount;
@@ -2526,8 +2964,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
       inputArea = `<div class="eq-flow" style="gap:20px;">${blocks.join("")}</div>`;
     } else if (d.expectedVec) {
       const n = d.expectedVec.length;
-      const grade = (state.drillChecked && d.kind === "complete_basis")
-        ? E.gradeExamAnswer(d, state.drillInputs)
+      const grade = (state.drillChecked && (d.kind === "complete_basis" || d._examQ))
+        ? E.gradeExamAnswer(d._examQ || d, state.drillInputs)
         : null;
       const cells = [];
       for (let i = 0; i < n; i++) {
@@ -2567,7 +3005,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
           cells.push(`<input type="text" class="${cls}" data-drill="${i}:${j}" value="${escapeHtml(raw)}">`);
         }
       }
-      inputArea = `<div class="mat-wrap"><span class="mat-label">Your answer =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div></div>`;
+      const matAnsLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "Your answer";
+      inputArea = `<div class="mat-wrap"><span class="mat-label">${matAnsLbl} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${cells.join("")}</div></div>`;
       allCorrect = state.drillChecked && rightCells === totalCells;
     } else {
       totalCells = 1;
@@ -2589,7 +3028,11 @@ Sum (-) = ${fmt(s.upSum)}</div>
     } else if (d.answerType === "b_equation" && (state.drillReveal || (state.drillChecked && allCorrect))) {
       revealHtml = `<div class="info-banner" style="margin-top:16px;"><strong>Exact condition:</strong> <span class="mono-inline">${formatMathHtml(d.expectedText)}</span> — ${formatMathHtml(d.explanation)}</div>`;
     } else if (state.drillReveal) {
-      if (d.expectedMatrices) {
+      if (d.expectedPair) {
+        const labels = d.answerLabels || ["λ₁", "λ₂"];
+        revealHtml = `<div class="mono-block" style="margin-top:16px;">${formatMathHtml(labels[0])} = ${escapeHtml(fmt(d.expectedPair[0]))},   ${formatMathHtml(labels[1])} = ${escapeHtml(fmt(d.expectedPair[1]))}</div>`
+          + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
+      } else if (d.expectedMatrices) {
         revealHtml = `<div class="eq-flow" style="margin-top:16px;gap:20px;">${d.expectedMatrices.map(sp => sp.isScalar ? `<div class="mono-block">${formatMathHtml(sp.label)} = ${escapeHtml(fmt(sp.data[0][0]))}</div>` : renderMatrix(sp.data, { label: sp.label })).join("")}</div>`
           + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else if (d.expectedVec) {
@@ -2597,7 +3040,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
         revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderVector(d.expectedVec, d.kind === "complete_basis" ? "Example v₃" : vecLbl)}</div>`
           + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else if (d.expected) {
-        revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.kind === "lu3" ? "U" : "A⁻¹" })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`;
+        revealHtml = `<div class="eq-flow" style="margin-top:16px;">${renderMatrix(d.expected, { label: d.answerLabel || (d.kind === "lu3" ? "U" : "A⁻¹") })}${d.expectedL ? renderMatrix(d.expectedL, { label: "L" }) : ""}</div>`
+          + (d.explanation ? `<div class="info-banner" style="margin-top:12px;"><strong>Derivation:</strong> ${formatMathHtml(d.explanation)}</div>` : "");
       } else {
         const scalarLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "det(A)";
         revealHtml = `<div class="mono-block" style="margin-top:16px;">${scalarLbl} = ${fmt(d.expectedScalar)}</div>`
@@ -2629,7 +3073,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
              ${inputArea}
            </div>`
         : `<div class="eq-flow" style="margin: 16px 0 20px 0; gap: 28px;">
-             ${drillGivenHtml || renderMatrix(d.A, { label: matLabel })}
+             ${drillGivenHtml || (d.A ? renderMatrix(d.A, { label: matLabel }) : "")}
              ${inputArea}
            </div>`));
 
@@ -2649,7 +3093,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       <section class="exam-launch-card">
         <div class="exam-launch-copy">
           <h2 class="exam-launch-title">Full-screen exam mode</h2>
-          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§4.4, Easy / Normal / Hard difficulty, and step-by-step or end-of-exam grading.</p>
+          <p class="exam-launch-sub">Hides the sidebar and opens a dedicated test workspace. Pick mixed or single topics across §1.1–§6.1, Easy / Normal / Hard / Extreme difficulty, and step-by-step or end-of-exam grading.</p>
         </div>
         <button class="btn btn-primary btn-lg" data-action="open-exam-setup">
           <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -2768,6 +3212,11 @@ Sum (-) = ${fmt(s.upSum)}</div>
     if (q.expectedMatrices) out.expectedMatrices = serializeExamVal(q.expectedMatrices);
     if (q.A_num) out.A_num = serializeExamVal(q.A_num);
     if (q.b_num) out.b_num = serializeExamVal(q.b_num);
+    if (q.unorderedPair) out.unorderedPair = true;
+    if (q.unorderedSet) out.unorderedSet = true;
+    if (q.targetLambda) out.targetLambda = serializeExamVal(q.targetLambda);
+    if (q.eigenVals) out.eigenVals = serializeExamVal(q.eigenVals);
+    if (q.orthoTargets) out.orthoTargets = serializeExamVal(q.orthoTargets);
     if (q.solverPayload) out.solverPayload = serializeExamVal(q.solverPayload);
     return out;
   }
@@ -3563,6 +4012,12 @@ Sum (-) = ${fmt(s.upSum)}</div>
       state.rrefStep = 0;
       if (p.rrefTab) state.rrefTab = p.rrefTab;
       state.mode = "rref";
+    } else if (p.mode === "eigen") {
+      const mat = p.A;
+      state.eigN = mat.length === 3 ? 3 : 2;
+      state.eigA = mat.slice(0, state.eigN).map(r => r.slice(0, state.eigN).map(v => typeof v === "string" ? v : v.toStr()));
+      state.eigTab = "derivation";
+      state.mode = "eigen";
     } else if (p.mode === "subspaces") {
       state.subM = p.subA.length; state.subN = p.subA[0].length;
       state.subA = p.subA.map(r => r.map(v => v.toStr()));
@@ -3918,7 +4373,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
             <div class="config-group">
               <span class="config-label">Difficulty</span>
               <div class="segmented" role="group" aria-label="Exam difficulty">
-                ${["easy", "normal", "hard"].map(df => `<button class="seg-btn ${ex.difficulty === df ? "active" : ""}" data-exam-diff="${df}" style="text-transform:capitalize;">${df}</button>`).join("")}
+                ${["easy", "normal", "hard", "extreme"].map(df => `<button class="seg-btn ${ex.difficulty === df ? "active" : ""}" data-exam-diff="${df}" style="text-transform:capitalize;">${df}</button>`).join("")}
               </div>
               <span class="config-hint">${escapeHtml(DIFF_NOTES[ex.difficulty])}</span>
             </div>
@@ -4042,8 +4497,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const ok = Boolean(grade && grade.correct);
     const showDiff = Boolean(grade && !grade.correct && grade.cellStates);
     if (q.answerType === "choice") {
-      const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
-      const lbl = mChoice ? mChoice.label : String(raw[0][0] || "—");
+      const mChoice = (q.choices || []).find(c => (typeof c === "string" ? c : c.id) === raw[0][0]);
+      const lbl = mChoice ? (typeof mChoice === "string" ? mChoice : mChoice.label) : String(raw[0][0] || "—");
       return `<span class="status-pill ${ok ? "pos" : "neg"}">${formatMathHtml(lbl)}</span>`;
     }
     if (q.answerType === "b_equation") {
@@ -4083,8 +4538,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
 
   function renderExpectedSolution(q) {
     if (q.answerType === "choice") {
-      const match = (q.choices || []).find(c => c.id === q.expected);
-      return `<div class="mono-block">${escapeHtml(match ? match.label : String(q.expected))}</div>`;
+      const match = (q.choices || []).find(c => (typeof c === "string" ? c : c.id) === q.expected);
+      const lbl = match ? (typeof match === "string" ? match : match.label) : String(q.expected);
+      return `<div class="mono-block">${formatMathHtml(lbl)}</div>`;
     }
     if (q.answerType === "b_equation") {
       const txt = q.expectedText || E.formatBExprFrac(q.expected);
@@ -4115,17 +4571,19 @@ Sum (-) = ${fmt(s.upSum)}</div>
     if (q.answerType === "choice") {
       const picked = (raw && raw[0] && raw[0][0]) || "";
       const btns = (q.choices || []).map(c => {
-        const isSel = picked === c.id;
+        const cid = typeof c === "string" ? c : c.id;
+        const clbl = typeof c === "string" ? c : c.label;
+        const isSel = picked === cid;
         const cls = ["choice-btn"];
         if (checked && grade) {
           if (isSel) cls.push(grade.correct ? "correct" : "wrong");
-          else if (c.id === q.expected) cls.push("correct");
+          else if (cid === q.expected) cls.push("correct");
         } else if (showCellState && isSel && !grade.correct) {
           cls.push("wrong");
         } else if (isSel) {
           cls.push("selected");
         }
-        return `<button type="button" class="${cls.join(" ")}" data-exam-choice="${escapeHtml(c.id)}" ${checked ? "disabled" : ""}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
+        return `<button type="button" class="${cls.join(" ")}" data-exam-choice="${escapeHtml(cid)}" ${checked ? "disabled" : ""}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(clbl)}</span></button>`;
       }).join("");
       const gridCls = (q.choices || []).length === 3 ? "choice-grid cols-3" : ((q.choices || []).length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
@@ -4349,8 +4807,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(topicObj.name)}</span>
-              <span class="status-pill neutral" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
-              ${q.ruleBadge ? `<span class="status-pill neutral">${escapeHtml(q.ruleBadge)}</span>` : ""}
+              <span class="status-pill ${q.difficulty === "extreme" ? "neg" : "neutral"}" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
+              ${q.ruleBadge ? `<span class="status-pill neutral">${formatMathHtml(q.ruleBadge)}</span>` : ""}
               ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
@@ -4364,7 +4822,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : "Select your verdict (test zero, scaling, and addition)"))) : (q.genId === "complete_basis" ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : "Your answer (exact integer or fraction such as -3/2)")))}</span>
+            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.topic === "eigen" ? "Select the exact answer (eigenvalues, eigenvectors & theorems)" : (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : (q.genId === "sub_check" ? "Select your verdict (test zero, scaling, and addition)" : "Select the exact answer"))))) : (q.genId === "complete_basis" ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : (q.orthoTargets ? "Enter ANY non-zero vector w perpendicular to both u and v" : (q.topic === "eigen" ? "Your answer (exact integer, decimal, or fraction such as 1/2 or 0.5)" : "Your answer (exact integer or fraction such as -3/2)")))))}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -4808,6 +5266,18 @@ Sum (-) = ${fmt(s.upSum)}</div>
         A: state.rrefA.map(r => [...r]),
         b: [...state.rrefB],
       });
+    } else if (state.mode === "eigen") {
+      const A = parseGrid(state.eigA);
+      const d = E.det(A);
+      list.unshift({
+        id: `m_${Date.now()}`,
+        num: nextNum,
+        name: `Matrix #${nextNum}`,
+        mode: "eigen",
+        n: state.eigN,
+        det: d.toStr(),
+        A: state.eigA.map(r => [...r]),
+      });
     } else if (state.mode === "subspaces") {
       const A = parseGrid(state.subA);
       const sub = E.analyzeSubspaces(A);
@@ -4845,9 +5315,11 @@ Sum (-) = ${fmt(s.upSum)}</div>
     host.innerHTML = list.map((item, idx) => {
       const meta = item.mode === "rref"
         ? `${item.m}×${item.n}${item.aug ? " [A|b]" : ""} · r=${item.rank}`
-        : (item.mode === "subspaces"
-            ? `${item.m}×${item.n} · r=${item.rank}`
-            : `${item.n}×${item.n} · det ${item.det}`);
+        : (item.mode === "eigen"
+            ? `${item.n}×${item.n} eig · det ${item.det}`
+            : (item.mode === "subspaces"
+                ? `${item.m}×${item.n} · r=${item.rank}`
+                : `${item.n}×${item.n} · det ${item.det}`));
       return `
         <div class="saved-row">
           <button type="button" class="saved-load-btn" data-saved-load="${idx}" title="Load ${escapeHtml(item.name)}">
@@ -4878,7 +5350,10 @@ Sum (-) = ${fmt(s.upSum)}</div>
     else if (state.mode === "rref") ws.innerHTML = pausedPrefix + renderRrefMode();
     else if (state.mode === "determinant") ws.innerHTML = pausedPrefix + renderDeterminantMode();
     else if (state.mode === "subspaces") ws.innerHTML = pausedPrefix + renderSubspacesMode();
-    else if (state.mode === "operations") ws.innerHTML = pausedPrefix + renderOperationsMode();
+    else if (state.mode === "eigen") {
+      ws.innerHTML = pausedPrefix + renderEigenMode();
+      drawEigenCanvas();
+    } else if (state.mode === "operations") ws.innerHTML = pausedPrefix + renderOperationsMode();
     else if (state.mode === "vectors") {
       ws.innerHTML = pausedPrefix + renderVectorsMode();
       drawAllVectorCanvases();
@@ -4904,6 +5379,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     document.documentElement.setAttribute("data-theme", state.theme);
     try { localStorage.setItem("matrixlab-theme", state.theme); } catch (_) {}
     if (state.mode === "vectors") drawAllVectorCanvases();
+    if (state.mode === "eigen") drawEigenCanvas();
   }
 
   function toggleThemeSeamless() {
@@ -4985,10 +5461,17 @@ Sum (-) = ${fmt(s.upSum)}</div>
             state.rrefAug = Boolean(item.aug);
             state.rrefStep = 0;
             state.mode = "rref";
+          } else if (item.mode === "eigen") {
+            state.eigN = item.n === 3 ? 3 : 2;
+            state.eigA = item.A.map(r => [...r]);
+            state.mode = "eigen";
           } else if (item.mode === "subspaces") {
             state.subM = item.m; state.subN = item.n;
             state.subA = item.A.map(r => [...r]);
             state.mode = "subspaces";
+          } else if (state.mode === "eigen" && (item.n === 2 || item.n === 3)) {
+            state.eigN = item.n;
+            state.eigA = item.A.map(r => [...r]);
           } else if (state.mode === "rref") {
             state.rrefM = item.n; state.rrefN = item.n;
             state.rrefA = item.A.map(r => [...r]);
@@ -5428,6 +5911,76 @@ Sum (-) = ${fmt(s.upSum)}</div>
         state.mode = "drills";
         history.replaceState(null, "", "#drills");
         render({ animate: true });
+      } else if (t.dataset.eigN) {
+        state.eigN = Number(t.dataset.eigN);
+        state.eigA = resizeRawGrid(state.eigA, state.eigN, state.eigN, true);
+        if (state.eigN === 3 && state.eigTab === "geometry") state.eigTab = "derivation";
+        render();
+      } else if (t.dataset.eigTab) {
+        const changed = state.eigTab !== t.dataset.eigTab;
+        state.eigTab = t.dataset.eigTab; render({ animateTab: changed });
+      } else if (t.dataset.action === "eig-transpose") {
+        const T = E.transpose(parseGrid(state.eigA));
+        state.eigA = T.map(row => row.map(v => v.toStr()));
+        render();
+      } else if (t.dataset.action === "eig-random") {
+        const randInt = (lo, hi) => Math.floor(Math.random() * (hi - lo + 1)) + lo;
+        if (state.eigN === 2) {
+          const l1 = randInt(-3, 4);
+          let l2 = randInt(-2, 5);
+          if (l2 === l1) l2 += 2;
+          // Clean unimodular similarity S * diag(l1, l2) * S^-1
+          const S = [[1, 1], [randInt(-1, 2) || 1, 0]];
+          S[1][1] = S[1][0] + 1;
+          const mS = S.map(r => r.map(x => Frac.of(x)));
+          const invS = E.invertAllMethods(mS).inverse;
+          const Lam = [[Frac.of(l1), Frac.ZERO], [Frac.ZERO, Frac.of(l2)]];
+          const M = invS ? E.mul(E.mul(mS, Lam), invS) : [[Frac.of(4), Frac.of(1)], [Frac.of(2), Frac.of(3)]];
+          state.eigA = M.map(row => row.map(v => v.toStr()));
+        } else {
+          const l1 = randInt(-2, 2), l2 = l1 + 1, l3 = l2 + 2;
+          const S = E.eye(3);
+          S[1][0] = Frac.of(randInt(-1, 1) || 1);
+          S[2][1] = Frac.of(randInt(-1, 1) || -1);
+          const invS = E.invertAllMethods(S).inverse;
+          const Lam = [[Frac.of(l1), Frac.ZERO, Frac.ZERO], [Frac.ZERO, Frac.of(l2), Frac.ZERO], [Frac.ZERO, Frac.ZERO, Frac.of(l3)]];
+          const M = E.mul(E.mul(S, Lam), invS);
+          state.eigA = M.map(row => row.map(v => v.toStr()));
+        }
+        render();
+      } else if (t.dataset.action === "eig-clear") {
+        state.eigA = Array.from({ length: state.eigN }, () => Array(state.eigN).fill("0"));
+        render();
+      } else if (t.dataset.action === "eig-slide8") {
+        state.eigN = 2; state.eigA = [["2", "-1"], ["-1", "2"]]; render();
+      } else if (t.dataset.action === "eig-markov") {
+        state.eigN = 2; state.eigA = [["0.8", "0.3"], ["0.2", "0.7"]]; render();
+      } else if (t.dataset.action === "eig-shear") {
+        state.eigN = 2; state.eigA = [["1", "0"], ["1", "1"]]; render();
+      } else if (t.dataset.action === "eig-irr") {
+        state.eigN = 2; state.eigA = [["1", "2"], ["1", "3"]]; render();
+      } else if (t.dataset.action === "eig-rot") {
+        state.eigN = 2; state.eigA = [["0", "-1"], ["1", "0"]]; render();
+      } else if (t.dataset.action === "eig-final24") {
+        state.eigN = 2; state.eigA = [["1", "-3"], ["-4", "2"]]; render();
+      } else if (t.dataset.action === "eig-3x3") {
+        state.eigN = 3; state.eigA = [["2", "1", "0"], ["0", "3", "1"], ["0", "0", "5"]];
+        if (state.eigTab === "geometry") state.eigTab = "derivation";
+        render();
+      } else if (t.dataset.action === "eig-send-rref") {
+        state.rrefM = state.eigN; state.rrefN = state.eigN;
+        state.rrefA = state.eigA.map(r => [...r]);
+        state.rrefB = Array(state.eigN).fill("0");
+        state.rrefAug = false; state.rrefStep = 0;
+        state.mode = "rref";
+        history.replaceState(null, "", "#rref");
+        render({ animate: true });
+      } else if (t.dataset.action === "eig-practice") {
+        state.drillKind = "eig_full";
+        ensureDrill(true);
+        state.mode = "drills";
+        history.replaceState(null, "", "#drills");
+        render({ animate: true });
       } else if (t.dataset.detTab) {
         const changed = state.detTab !== t.dataset.detTab;
         state.detTab = t.dataset.detTab; render({ animateTab: changed });
@@ -5520,6 +6073,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           if (doc.tryTab) {
             if (doc.tryMode === "inverse") state.invTab = doc.tryTab;
             if (doc.tryMode === "rref") state.rrefTab = doc.tryTab;
+            if (doc.tryMode === "eigen") state.eigTab = doc.tryTab;
             if (doc.tryMode === "determinant") state.detTab = doc.tryTab;
             if (doc.tryMode === "operations") state.opTab = doc.tryTab;
           }
@@ -5544,7 +6098,13 @@ Sum (-) = ${fmt(s.upSum)}</div>
       } else if (t.dataset.action === "drill-open-solver") {
         const d = state.drill;
         if (!d.A) return;
-        if (d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases") {
+        if (d.kind && d.kind.startsWith("eig_")) {
+          const mat = d.A;
+          state.eigN = mat.length === 3 ? 3 : 2;
+          state.eigA = mat.slice(0, state.eigN).map(r => r.slice(0, state.eigN).map(v => typeof v === "string" ? v : v.toStr()));
+          state.eigTab = "derivation";
+          state.mode = "eigen";
+        } else if (d.kind === "axb_complete" || d.kind === "axb_cond" || d.kind === "axb_param" || d.kind === "axb_cases") {
           state.rrefM = d.A.length; state.rrefN = d.A[0].length;
           state.rrefA = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
           state.rrefAug = Boolean(d.b);
@@ -6001,8 +6561,41 @@ Sum (-) = ${fmt(s.upSum)}</div>
     ws.addEventListener("pointerup", endOrbit);
     ws.addEventListener("pointercancel", endOrbit);
 
+    // Interactive 2D eigen-geometry drag (rotates test vector v smoothly around origin)
+    let activeEigenDrag = null;
+    function updateEigenDragFromPointer(shell, clientX, clientY) {
+      const rect = shell.getBoundingClientRect();
+      const dx = clientX - (rect.left + rect.width / 2);
+      const dy = (rect.top + rect.height / 2) - clientY;
+      if (Math.hypot(dx, dy) > 4) {
+        state.eigTestAngle = Math.atan2(dy, dx);
+        drawEigenCanvas();
+      }
+    }
+    ws.addEventListener("pointerdown", e => {
+      const eigShell = e.target.closest("#eigen-canvas-shell");
+      if (!eigShell) return;
+      e.preventDefault();
+      eigShell.classList.add("is-dragging");
+      if (eigShell.setPointerCapture) eigShell.setPointerCapture(e.pointerId);
+      activeEigenDrag = eigShell;
+      updateEigenDragFromPointer(eigShell, e.clientX, e.clientY);
+    });
+    ws.addEventListener("pointermove", e => {
+      if (!activeEigenDrag) return;
+      updateEigenDragFromPointer(activeEigenDrag, e.clientX, e.clientY);
+    });
+    const endEigenDrag = () => {
+      if (!activeEigenDrag) return;
+      activeEigenDrag.classList.remove("is-dragging");
+      activeEigenDrag = null;
+    };
+    ws.addEventListener("pointerup", endEigenDrag);
+    ws.addEventListener("pointercancel", endEigenDrag);
+
     window.addEventListener("resize", () => {
       if (state.mode === "vectors") requestAnimationFrame(drawAllVectorCanvases);
+      if (state.mode === "eigen") requestAnimationFrame(drawEigenCanvas);
     });
   }
 
@@ -6037,6 +6630,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     if (subPart) {
       if (state.mode === "inverse" && ["gj", "lu", "sub", "cof", "f2"].includes(subPart)) state.invTab = subPart;
       if (state.mode === "rref" && ["solution", "chain", "bases", "cases"].includes(subPart)) state.rrefTab = subPart;
+      if (state.mode === "eigen" && ["derivation", "geometry", "transforms", "diag"].includes(subPart)) state.eigTab = subPart;
       if (state.mode === "determinant" && ["cofactor", "pivot", "sarrus", "cramer"].includes(subPart)) state.detTab = subPart;
       if (state.mode === "operations" && ["AB", "BA", "sym", "sum", "pow"].includes(subPart)) state.opTab = subPart;
       if (state.mode === "docs" && D.getDocById(subPart)) state.docActiveId = subPart;

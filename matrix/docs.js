@@ -12,6 +12,7 @@
     { id: "elimination", label: "Elimination & LU" },
     { id: "inverse", label: "Inverses" },
     { id: "subspaces", label: "Column & nullspace" },
+    { id: "eigen", label: "Eigenvalues" },
     { id: "algebra", label: "Matrix algebra" },
     { id: "vectors", label: "Vectors & geometry" },
   ];
@@ -916,6 +917,110 @@
         "Two vectors are orthogonal (perpendicular) if and only if $u \\cdot v = 0$.",
       ],
     },
+    // =========================================================================
+    // EIGENVALUES & EIGENVECTORS (§6.1 — L 30–31)
+    // =========================================================================
+    {
+      id: "eigen-2x2",
+      category: "eigen",
+      section: "§6.1",
+      title: "Eigenvalues & Eigenvectors: Trace-Det Shortcut, Markov, Irrational √ & Complex",
+      shortLabel: "Eigenvalues & Eigenvectors",
+      summary: "Solve det(A − λI) = 0 using the 2×2 trace-det formula, read eigenvectors via swap-and-flip, use the 1-second Markov shortcut, and handle √ and complex roots.",
+      tags: ["eigenvalue", "eigenvector", "eigen", "lambda", "characteristic", "trace", "det", "markov", "decimal", "quadratic", "irrational", "complex", "rotation", "6.1"],
+      tryMode: "eigen",
+      tryTab: "derivation",
+      drillKind: "eig_full",
+      intuition: "Most vectors rotate onto a new line when multiplied by $A$. An eigenvector $x \\neq 0$ refuses to rotate — $A$ only stretches, shrinks, or flips it along the exact same line: $Ax = \\lambda x \\iff (A - \\lambda I)x = 0$. Because we need a non-zero $x$, $(A - \\lambda I)$ MUST be singular.",
+      steps: [
+        {
+          heading: "Step 1: The 2×2 Trace–Determinant Cheat Code",
+          text: "For any $2 \\times 2$ matrix $A = \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}$, subtract $\\lambda$ from the diagonal and take $\\det(A - \\lambda I) = 0$:",
+          math: [
+            R`\det(A - \lambda I) = \lambda^2 - \underbrace{(a + d)}_{\operatorname{trace}(A)}\lambda + \underbrace{(ad - bc)}_{\det(A)} = 0`,
+            R`\text{Instant checks (any } n \times n\text{):} \qquad \lambda_1 + \lambda_2 + \cdots + \lambda_n = \operatorname{trace}(A), \qquad \lambda_1 \lambda_2 \cdots \lambda_n = \det(A)`,
+          ],
+        },
+        {
+          heading: "Step 2: 1-Second 2×2 Eigenvector Swap-and-Flip Rule",
+          text: "Plug each $\\lambda$ into $(A - \\lambda I)$ and find its nullspace $N(A - \\lambda I)$. For any non-zero row $[p \\;\\; q]$ of a singular $2 \\times 2$ matrix $(A - \\lambda I)$, $px_1 + qx_2 = 0$ is solved instantly by swapping and flipping one sign:",
+          math: [
+            R`\begin{bmatrix} p & q \end{bmatrix}\begin{bmatrix} q \\ -p \end{bmatrix} = pq - qp = 0 \implies x = \begin{bmatrix} q \\ -p \end{bmatrix} \quad (\text{any non-zero multiple is valid!})`,
+          ],
+        },
+        {
+          heading: "Step 3: Markov / Decimal Shortcut (Slides 4–6)",
+          text: "When every column sums to $1$ (a Markov matrix like $A = \\begin{bmatrix} 0.8 & 0.3 \\\\ 0.2 & 0.7 \\end{bmatrix}$), $\\lambda_1 = 1$ is AUTOMATIC, $\\lambda_2 = \\operatorname{trace}(A) - 1$, and $x_2 = (-1, 1)^T$:",
+          math: [
+            R`A = \begin{bmatrix} 0.8 & 0.3 \\ 0.2 & 0.7 \end{bmatrix} \implies \lambda_1 = 1,\; \lambda_2 = 1.5 - 1 = 0.5, \qquad x_1 = \begin{bmatrix} 3 \\ 2 \end{bmatrix},\; x_2 = \begin{bmatrix} -1 \\ 1 \end{bmatrix}`,
+          ],
+        },
+        {
+          heading: "Step 4: Irrational √ and Complex a ± bi Roots (Slides 17–18)",
+          text: "When $\\lambda^2 + b\\lambda + c = 0$ does not factor cleanly, complete the square (if $b$ is even) or use $\\lambda = \\frac{-b \\pm \\sqrt{b^2 - 4c}}{2}$, then apply the EXACT same swap-and-flip rule on Row 1 of $(A - \\lambda I)$:",
+          math: [
+            R`AB = \begin{bmatrix} 1 & 2 \\ 1 & 3 \end{bmatrix} \implies \lambda^2 - 4\lambda + 1 = 0 \implies (\lambda - 2)^2 = 3 \implies \lambda = 2 \pm \sqrt{3}, \quad x = \begin{bmatrix} 2 \\ 1 \pm \sqrt{3} \end{bmatrix}`,
+            R`Q_{90^\circ} = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} \implies \lambda^2 + 1 = 0 \implies \lambda = \pm i \quad (\text{rotation fixes zero real lines!})`,
+          ],
+        },
+      ],
+      rules: [
+        "An eigenvector can NEVER be the zero vector $x = 0$ — if $(A - \\lambda I)$ has a zero column, that variable is FREE (set it $= 1$).",
+        "2-second exam proof: always check $Ax = \\lambda x$ on your finished eigenvector — catches sign-flip slips 100% of the time.",
+        "Triangular or diagonal matrices reveal their eigenvalues directly on the main diagonal.",
+        "Real symmetric matrices ($A = A^T$) ALWAYS have 100% real eigenvalues and perpendicular eigenvectors ($x_1 \\cdot x_2 = 0$).",
+      ],
+    },
+    {
+      id: "eigen-tricks-traps",
+      category: "eigen",
+      section: "§6.1",
+      title: "Eigenvalue Transformations (A², A⁻¹, A±cI), Defective Shears & AB vs BA",
+      shortLabel: "Eigen Tricks & Traps",
+      summary: "Master Prof. Wang's Slide 13 transformation shortcut (same eigenvectors!), Slide 15–16 repeated-eigenvalue shear trap, and Slide 19 AB vs BA theorem.",
+      tags: ["a^2", "a^-1", "a+ci", "shift", "transform", "shear", "defective", "repeated", "ab ba", "diagonalization", "s lambda s^-1", "6.1"],
+      tryMode: "eigen",
+      tryTab: "transforms",
+      drillKind: "eig_transform",
+      intuition: "Once you know one eigenpair $Ax = \\lambda x$, you instantly know the eigenpairs of every power, inverse, and shift of $A$ without doing any matrix multiplication — because $x$ never changes!",
+      steps: [
+        {
+          heading: "1. Slide 13 Transformation Theorem (Same Eigenvector x!)",
+          text: "Start from $Ax = \\lambda x$. Multiplying by $A$, $A^{-1}$, or shifting by $cI$ keeps the **EXACT same eigenvector $x$**:",
+          math: [
+            R`\begin{array}{l|c|c}
+            \textbf{Matrix} & \textbf{New Eigenvalues} & \textbf{Eigenvectors} \\ \hline
+            A & \lambda & \text{same } x \\
+            A^2,\; A^k & \lambda^2,\; \lambda^k & \text{same } x \\
+            A^{-1}\;(\lambda \neq 0) & 1/\lambda & \text{same } x \\
+            A \pm cI & \lambda \pm c & \text{same } x \\
+            p(A) = A^2 + bA + cI & p(\lambda) = \lambda^2 + b\lambda + c & \text{same } x
+            \end{array}`,
+          ],
+        },
+        {
+          heading: "2. Repeated Eigenvalue Trap: Defective Shear vs Scalar Multiple (Slides 15–16)",
+          text: "A repeated eigenvalue $\\lambda_1 = \\lambda_2$ does **NOT** guarantee 2 independent eigenvectors! Check the rank of $(A - \\lambda I)$:",
+          math: [
+            R`A = \begin{bmatrix} 1 & 0 \\ 1 & 1 \end{bmatrix} \implies A - I = \begin{bmatrix} 0 & 0 \\ 1 & 0 \end{bmatrix} \;\;(\text{rank } 1 \Rightarrow \textbf{only 1 eigenvector } x = \begin{bmatrix} 0 \\ 1 \end{bmatrix})`,
+            R`B = \begin{bmatrix} 1 & 2 \\ 0 & 1 \end{bmatrix} \implies B - I = \begin{bmatrix} 0 & 2 \\ 0 & 0 \end{bmatrix} \;\;(\text{rank } 1 \Rightarrow \textbf{only 1 eigenvector } x = \begin{bmatrix} 1 \\ 0 \end{bmatrix})`,
+          ],
+        },
+        {
+          heading: "3. Slide 19 Theorem: AB vs BA (and Aᵀ)",
+          text: "For any square $n \\times n$ matrices $A$ and $B$:",
+          math: [
+            R`\operatorname{eig}(AB) = \operatorname{eig}(BA), \qquad \text{but eigenvectors of } AB \neq \text{eigenvectors of } BA`,
+            R`\textbf{Warning: } \lambda(AB) \neq \lambda(A)\lambda(B) \quad \text{and} \quad \lambda(A + B) \neq \lambda(A) + \lambda(B) \text{ in general!}`,
+          ],
+        },
+      ],
+      rules: [
+        "Final Exam 2024 Proof: $A^2 x = A(Ax) = A(\\lambda x) = \\lambda(Ax) = \\lambda^2 x$ (1 line!).",
+        "Singular matrix trap: $\\det(A) = 0 \\iff \\lambda = 0$ is an eigenvalue (and $A^{-1}$ does not exist).",
+        "A matrix is diagonalizable ($A = S\\Lambda S^{-1}$) if and only if it has $n$ linearly independent eigenvectors.",
+      ],
+    },
   ];
 
   // Map every exam generator ID and drill kind to the exact recommended study guides
@@ -961,6 +1066,17 @@
     palu3: ["elim-palu", "elim-lu"],
     ldl3: ["elim-ldl", "elim-lu"],
     null2x3: ["subspaces-col-null"],
+    eig_vals: ["eigen-2x2", "eigen-tricks-traps"],
+    eig_vec: ["eigen-2x2", "subspaces-col-null"],
+    eig_full: ["eigen-2x2", "eigen-tricks-traps"],
+    eig_markov: ["eigen-2x2"],
+    eig_transform: ["eigen-tricks-traps", "eigen-2x2"],
+    eig_irrational: ["eigen-2x2"],
+    eig_traps: ["eigen-tricks-traps", "eigen-2x2"],
+    eig_trace_det: ["eigen-2x2", "eigen-tricks-traps"],
+    vec_ortho: ["vec-dot-angle", "vec-linear-combinations"],
+    mat_poly: ["mat-mul-views", "mat-transpose-sym"],
+    inv_eq: ["inv-gauss-jordan", "inv-formulas"],
   };
 
   function normText(s) {

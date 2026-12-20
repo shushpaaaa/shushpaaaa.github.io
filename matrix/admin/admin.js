@@ -1107,7 +1107,7 @@
               id: "diff",
               value: b.pickDiff,
               isOpen: b.openPickerMenu === "diff",
-              options: ["easy", "normal", "hard"].map(df => ({ value: df, label: df[0].toUpperCase() + df.slice(1) })),
+              options: ["easy", "normal", "hard", "extreme"].map(df => ({ value: df, label: df[0].toUpperCase() + df.slice(1) })),
             })}
           </div>
           <button type="button" class="btn btn-primary" style="height:36px;" data-action="b-add-single">+ Add after topic Qs</button>
@@ -1184,7 +1184,7 @@
           <div class="config-group">
             <span class="config-label">Difficulty</span>
             <div class="segmented">
-              ${["easy", "normal", "hard"].map(df => `<button type="button" class="seg-btn ${b.difficulty === df ? "active" : ""}" data-b-diff="${df}" style="text-transform:capitalize;">${df}</button>`).join("")}
+              ${["easy", "normal", "hard", "extreme"].map(df => `<button type="button" class="seg-btn ${b.difficulty === df ? "active" : ""}" data-b-diff="${df}" style="text-transform:capitalize;">${df}</button>`).join("")}
             </div>
           </div>
 
