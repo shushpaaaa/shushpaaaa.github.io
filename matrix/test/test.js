@@ -544,7 +544,7 @@
           ${S.renderGiven(q.given)}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : "Select your verdict (test zero, scaling, and addition)"))) : (q.genId === "complete_basis" ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : "Your answer (exact integer or fraction such as -3/2)")))}</span>
+            <span class="stat-label">${S.answerPromptLabel(q)}</span>
             ${S.renderAnswerInputs(q, state.answers[idx], isLocked, isRetryMode ? grade : null)}
           </div>
 

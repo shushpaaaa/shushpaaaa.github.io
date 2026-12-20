@@ -2089,6 +2089,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
       const cy = uz * vx - ux * vz;
       const cz = ux * vy - uy * vx;
       paraArea3D = Math.hypot(cx, cy, cz);
+    } else if (state.vecDim >= 4) {
+      const dotF = va.dotUV.toFloat();
+      paraArea3D = Math.sqrt(Math.max(0, va.normSqU.toFloat() * va.normSqV.toFloat() - dotF * dotF));
     }
 
     const boxEdges = box.edges;
@@ -2104,6 +2107,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
             <div class="segmented">
               <button class="seg-btn ${state.vecDim === 2 ? "active" : ""}" data-vec-dim="2">2D</button>
               <button class="seg-btn ${state.vecDim === 3 ? "active" : ""}" data-vec-dim="3">3D</button>
+              <button class="seg-btn ${state.vecDim === 4 ? "active" : ""}" data-vec-dim="4">4D</button>
             </div>
           </div>
 
@@ -2158,14 +2162,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
         <section class="card" style="display:flex;flex-direction:column;">
           <div class="card-header">
             <div>
-              <h2 class="card-title">${state.vecDim === 3 ? "Interactive 3D vector space" : "Coordinate drafting view"}</h2>
-              <p class="card-caption">${state.vecDim === 2 ? `Parallelogram area = |det| = ${fmt(va.paraArea2D)}` : `3D parallelogram area ‖u × v‖ = ${paraArea3D.toFixed(3)}`}</p>
+              <h2 class="card-title">${state.vecDim === 3 ? "Interactive 3D vector space" : (state.vecDim >= 4 ? `3D projection of ℝ<sup>${state.vecDim}</sup> (x<sub>1</sub>, x<sub>2</sub>, x<sub>3</sub>)` : "Coordinate drafting view")}</h2>
+              <p class="card-caption">${state.vecDim === 2 ? `Parallelogram area = |det| = ${fmt(va.paraArea2D)}` : (state.vecDim === 3 ? `3D parallelogram area ‖u × v‖ = ${paraArea3D.toFixed(3)}` : `ℝ${state.vecDim === 4 ? "⁴" : ""} parallelogram area = ${paraArea3D.toFixed(3)} · projecting first 3 coords`)}</p>
             </div>
-            ${state.vecDim === 3 ? `<button type="button" class="btn" data-action="vec-cam-reset">Reset view</button>` : ""}
+            ${state.vecDim >= 3 ? `<button type="button" class="btn" data-action="vec-cam-reset">Reset view</button>` : ""}
           </div>
-          <div class="canvas-shell ${state.vecDim === 3 ? "is-3d" : ""}" data-orbit="vec" style="height:348px;">
+          <div class="canvas-shell ${state.vecDim >= 3 ? "is-3d" : ""}" data-orbit="vec" style="height:348px;">
             <canvas id="vec-canvas"></canvas>
-            ${state.vecDim === 3 ? `<span class="canvas-orbit-hint">Drag to orbit 3D</span>` : ""}
+            ${state.vecDim >= 3 ? `<span class="canvas-orbit-hint">Drag to orbit 3D</span>` : ""}
           </div>
           <div class="canvas-legend">
             <span><span class="legend-swatch" style="background:var(--accent);"></span>u</span>
@@ -2326,10 +2330,10 @@ Sum (-) = ${fmt(s.upSum)}</div>
 
     const ux = Frac.parse(state.vecU[0]).toFloat();
     const uy = Frac.parse(state.vecU[1] || "0").toFloat();
-    const uz = state.vecDim === 3 ? Frac.parse(state.vecU[2] || "0").toFloat() : 0;
+    const uz = state.vecDim >= 3 ? Frac.parse(state.vecU[2] || "0").toFloat() : 0;
     const vx = Frac.parse(state.vecV[0]).toFloat();
     const vy = Frac.parse(state.vecV[1] || "0").toFloat();
-    const vz = state.vecDim === 3 ? Frac.parse(state.vecV[2] || "0").toFloat() : 0;
+    const vz = state.vecDim >= 3 ? Frac.parse(state.vecV[2] || "0").toFloat() : 0;
     const c1 = Frac.parse(state.vecC1).toFloat();
     const c2 = Frac.parse(state.vecC2).toFloat();
     const wx = c1 * ux + c2 * vx;
@@ -4031,9 +4035,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
       state.mode = "operations";
     } else if (p.mode === "vectors") {
       if (p.u && p.v) {
-        state.vecDim = p.dim || p.u.length;
-        state.vecU = p.u.map(v => v.toStr());
-        state.vecV = p.v.map(v => v.toStr());
+        state.vecDim = Math.max(2, Math.min(4, p.dim || p.u.length));
+        state.vecU = p.u.slice(0, state.vecDim).map(v => v.toStr());
+        state.vecV = p.v.slice(0, state.vecDim).map(v => v.toStr());
       }
       if (p.triP) state.triP = p.triP.map(pt => pt.map(v => v.toStr()));
       if (p.boxO && p.boxE) {
@@ -6118,6 +6122,12 @@ Sum (-) = ${fmt(s.upSum)}</div>
           state.rrefStep = 0;
           state.rrefTab = d.kind === "axb_cases" ? "cases" : "solution";
           state.mode = "rref";
+        } else if (d.kind === "mat_poly") {
+          state.opM = d.A.length; state.opK = d.A[0].length; state.opP = d.A[0].length;
+          state.opA = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
+          state.opB = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
+          state.opTab = "pow";
+          state.mode = "operations";
         } else if (d.kind === "null2x3" || d.kind === "colspace_check" || d.kind === "indep_basis_q" || d.kind === "basis_3spaces" || d.kind === "complete_basis") {
           state.subM = d.A.length; state.subN = d.A[0].length;
           state.subA = d.A.map(r => r.map(v => typeof v === "string" ? v : v.toStr()));
@@ -6541,7 +6551,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       const shell = e.target.closest("[data-orbit]");
       if (!shell) return;
       const kind = shell.dataset.orbit;
-      if (kind === "vec" && state.vecDim !== 3) return;
+      if (kind === "vec" && state.vecDim < 3) return;
       e.preventDefault();
       shell.classList.add("is-dragging");
       if (shell.setPointerCapture) shell.setPointerCapture(e.pointerId);

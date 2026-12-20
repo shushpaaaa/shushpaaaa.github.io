@@ -233,12 +233,15 @@
       answerType: q.answerType,
       answerLabel: q.answerLabel || null,
       answerLabels: q.answerLabels || null,
+      ...(q.orthoTargets ? { hasOrthoTargets: true } : {}),
     };
     if (q.answerType === "choice") {
-      pub.choices = Array.isArray(q.choices) ? q.choices.map(c => ({ id: c.id, label: c.label })) : [
-        { id: "yes", label: "Yes, it is a subspace" },
-        { id: "no", label: "No, not a subspace" },
-      ];
+      pub.choices = Array.isArray(q.choices)
+        ? q.choices.map(c => (typeof c === "string" ? { id: c, label: c } : { id: c.id, label: c.label }))
+        : [
+            { id: "yes", label: "Yes, it is a subspace" },
+            { id: "no", label: "No, not a subspace" },
+          ];
     } else if (q.answerType === "vector") {
       pub.answerLen = q.expected.length;
     } else if (q.answerType === "matrix") {
@@ -473,8 +476,8 @@
     const ok = Boolean(grade && grade.correct);
     const showDiff = Boolean(grade && !grade.correct && grade.cellStates);
     if (q.answerType === "choice") {
-      const mChoice = (q.choices || []).find(c => c.id === raw[0][0]);
-      const lbl = mChoice ? mChoice.label : String(raw[0][0] || "—");
+      const mChoice = (q.choices || []).find(c => (typeof c === "string" ? c : c.id) === raw[0][0]);
+      const lbl = mChoice ? (typeof mChoice === "string" ? mChoice : mChoice.label) : String(raw[0][0] || "—");
       return `<span class="status-pill ${ok ? "pos" : "neg"}">${formatMathHtml(lbl)}</span>`;
     }
     if (q.answerType === "b_equation") {
@@ -518,8 +521,9 @@
 
   function renderExpectedSolution(q, decimal = false) {
     if (q.answerType === "choice") {
-      const m = (q.choices || []).find(c => c.id === q.expected);
-      return `<div class="mono-block">${formatMathHtml(m ? m.label : String(q.expected ?? ""))}</div>`;
+      const m = (q.choices || []).find(c => (typeof c === "string" ? c : c.id) === q.expected);
+      const lbl = m ? (typeof m === "string" ? m : m.label) : String(q.expected ?? "");
+      return `<div class="mono-block">${formatMathHtml(lbl)}</div>`;
     }
     if (q.answerType === "b_equation") {
       const txt = q.expectedText || (E.formatBExprFrac && q.expected ? E.formatBExprFrac(q.expected) : String(q.expected ?? ""));
@@ -556,15 +560,17 @@
           ];
       const dis = readonly ? "disabled" : "";
       const btns = choices.map(c => {
-        const isSel = picked === c.id;
+        const cid = typeof c === "string" ? c : c.id;
+        const clbl = typeof c === "string" ? c : c.label;
+        const isSel = picked === cid;
         const cls = ["choice-btn"];
         if (grade) {
           if (isSel) cls.push(grade.correct ? "correct" : "wrong");
-          else if (readonly && q.expected !== undefined && c.id === q.expected) cls.push("correct");
+          else if (readonly && q.expected !== undefined && cid === q.expected) cls.push("correct");
         } else if (isSel) {
           cls.push("selected");
         }
-        return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(c.id)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(c.label)}</span></button>`;
+        return `<button type="button" class="${cls.join(" ")}" data-test-choice="${escapeHtml(cid)}" ${dis}><span class="choice-radio" aria-hidden="true"></span><span>${formatMathHtml(clbl)}</span></button>`;
       }).join("");
       const gridCls = choices.length === 3 ? "choice-grid cols-3" : (choices.length === 4 ? "choice-grid cols-2-wide" : "choice-grid");
       return `<div class="${gridCls}" role="radiogroup" aria-label="Answer choice">${btns}</div>`;
@@ -666,8 +672,8 @@
     if (!hasAnyInput(raw)) return "No answer entered";
     if (q.answerType === "choice") {
       const val = String((raw && raw[0] && raw[0][0]) || "");
-      const m = (q.choices || []).find(c => c.id === val);
-      return m ? m.label : val;
+      const m = (q.choices || []).find(c => (typeof c === "string" ? c : c.id) === val);
+      return m ? (typeof m === "string" ? m : m.label) : val;
     }
     if (q.answerType === "b_equation") {
       return String((raw && raw[0] && raw[0][0]) || "—");
@@ -687,6 +693,24 @@
       ).join("\n");
     }
     return (raw || []).map(r => `[ ${r.map(v => v || "—").join("  ")} ]`).join("\n");
+  }
+
+  function answerPromptLabel(q) {
+    if (!q) return "Your answer (exact integer or fraction such as -3/2)";
+    if (q.answerType === "b_equation") return "Write the solvability condition on (b₁, b₂, b₃)";
+    if (q.answerType === "choice") {
+      if (q.topic === "eigen") return "Select the exact answer (eigenvalues, eigenvectors & theorems)";
+      if (q.genId === "col_space_q") return "Select the exact answer about C(A)";
+      if (q.genId === "axb_cases") return "Select the exact number of solutions for Ax = b";
+      if (q.genId === "indep_basis_q") return "Select the exact verdict on independence, span, or basis";
+      if (q.genId === "sub_check") return "Select your verdict (test zero, scaling, and addition)";
+      return "Select the exact answer";
+    }
+    if (q.genId === "complete_basis") return "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0";
+    if (q.genId === "basis_3spaces") return "Enter any valid basis for each space (exact integers or fractions)";
+    if (q.orthoTargets || q.hasOrthoTargets) return "Enter ANY non-zero vector w perpendicular to both u and v";
+    if (q.topic === "eigen") return "Your answer (exact integer, decimal, or fraction such as 1/2 or 0.5)";
+    return "Your answer (exact integer or fraction such as -3/2)";
   }
 
   function formatDuration(sec) {
@@ -777,6 +801,7 @@
     renderDesmosBeqHtml,
     syncDesmosBeqDOM,
     formatUserAnswerText,
+    answerPromptLabel,
     formatDuration,
     slugify,
     randomSlug,
