@@ -1,6 +1,6 @@
 // MatrixLab Offline-First Service Worker & 1-Click Update Engine
 // Bump CACHE_NAME whenever APP_VERSION / version.json changes.
-const CACHE_NAME = "matrixlab-v2.6.1";
+const CACHE_NAME = "matrixlab-v2.6.2";
 const KATEX_CACHE = "matrixlab-katex-v1";
 
 const CORE_ASSETS = [
@@ -32,6 +32,7 @@ self.addEventListener("install", (event) => {
       )
     )
   );
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
@@ -65,10 +66,10 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
-  // Never intercept /matrix/admin/ or /matrix/test/ portal pages/assets (except admin/config.js used by /matrix/)
+  // Never intercept /matrix/admin, /matrix/admin/*, /matrix/test, or /matrix/test/* (except admin/config.js used by /matrix/)
   if (
-    (url.pathname.includes("/admin/") && !url.pathname.endsWith("/admin/config.js")) ||
-    url.pathname.includes("/test/")
+    (/\/admin(\/|$)/.test(url.pathname) && !url.pathname.endsWith("/admin/config.js")) ||
+    /\/test(\/|$)/.test(url.pathname)
   ) {
     return;
   }
@@ -98,8 +99,10 @@ self.addEventListener("fetch", (event) => {
   // Only handle same-origin app requests
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (index.html / root): cache-first with network fallback, ignoring query strings like ?v=13
+  // Navigation requests (only for MatrixLab root /matrix/ or /, never sub-apps like /matrix/admin or /matrix/test)
   if (req.mode === "navigate") {
+    const isMatrixRoot = /^(\/matrix)?\/?(index\.html)?$/.test(url.pathname);
+    if (!isMatrixRoot) return;
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match("./index.html").then((cached) => {
@@ -126,4 +129,5 @@ self.addEventListener("fetch", (event) => {
       })
     )
   );
+  self.skipWaiting();
 });
