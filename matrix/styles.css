@@ -660,7 +660,7 @@ html.theme-transitioning *::after {
 /* Content Canvas */
 .content-wrap {
   width: 100%;
-  max-width: 1440px;
+  max-width: none;
   padding: 24px 32px 48px 32px;
   display: flex;
   flex-direction: column;
