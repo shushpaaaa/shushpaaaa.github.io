@@ -5,9 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MatrixLab — Exact Rational Linear Algebra Workbench | olzhas.app</title>
   <meta name="description" content="Exact BigInt rational linear algebra workbench by Olzhas Huseynzade: 5-method inverse finder, PA=LU &amp; LDLᵀ elimination, RREF studio, determinants, subspaces, Eigenvalues (§6.1), 3D vectors, 26 KaTeX guides, and closed-book Exam Mode." />
-  <meta name="theme-color" content="#141415" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MatrixLab">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#fafafa" id="theme-color-meta">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://olzhas.app/matrix/">
   <meta property="og:title" content="MatrixLab — Exact Rational Linear Algebra Workbench">
@@ -24,11 +28,15 @@
     (function () {
       try {
         var t = location.search.indexOf("theme=dark") !== -1 ? "dark" : localStorage.getItem("matrixlab-theme");
-        if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+          var mc = document.getElementById("theme-color-meta");
+          if (mc) mc.setAttribute("content", t === "dark" ? "#141415" : "#fafafa");
+        }
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261220b">
+  <link rel="stylesheet" href="styles.css?v=20261220c">
 </head>
 <body>
   <div class="app-shell">
@@ -135,6 +143,14 @@
         </div>
 
         <div class="topbar-actions">
+          <div class="app-install-wrap" id="app-install-wrap">
+            <button type="button" class="btn app-install-btn" id="app-install-btn" aria-haspopup="dialog" aria-expanded="false" title="Install MatrixLab desktop app or check for updates">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              <span id="app-install-label">Get app</span>
+              <span class="app-update-dot" id="app-update-dot" hidden aria-hidden="true"></span>
+            </button>
+            <div class="app-popover" id="app-install-popover" hidden role="dialog" aria-label="Install or update MatrixLab"></div>
+          </div>
           <div class="segmented" role="group" aria-label="Number display format">
             <button class="seg-btn active" id="fmt-frac" data-fmt="frac">Exact p/q</button>
             <button class="seg-btn" id="fmt-dec" data-fmt="dec">Decimal</button>
@@ -151,10 +167,11 @@
   </div>
 
   <div class="exam-overlay" id="exam-overlay" hidden role="dialog" aria-modal="true" aria-label="Exam mode"></div>
+  <div class="update-toast" id="update-toast" hidden role="status" aria-live="polite"></div>
 
-  <script defer src="engine.js?v=20261220b"></script>
-  <script defer src="docs.js?v=20261220b"></script>
-  <script defer src="admin/config.js?v=20261220b"></script>
-  <script defer src="app.js?v=20261220b"></script></script>
+  <script defer src="engine.js?v=20261220c"></script>
+  <script defer src="docs.js?v=20261220c"></script>
+  <script defer src="admin/config.js?v=20261220c"></script>
+  <script defer src="app.js?v=20261220c"></script></script>
 </body>
 </html>

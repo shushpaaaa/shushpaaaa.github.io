@@ -3298,3 +3298,245 @@ body.has-paused-exam #docs-article-host {
 .exam-share-input:focus {
   border-color: var(--accent);
 }
+
+/* Quiet Topbar Get App / Updater Popover (PWA) */
+.app-install-wrap {
+  position: relative;
+}
+
+.app-install-btn {
+  position: relative;
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: var(--hairline);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.app-install-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border-color: var(--hairline-strong);
+}
+
+.app-install-btn.is-open {
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border-color: var(--hairline-strong);
+}
+
+.app-install-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.app-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.app-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 348px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-md);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-popover[hidden] {
+  display: none;
+}
+
+.app-pop-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-pop-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.app-pop-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.app-pop-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.app-pop-os-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app-pop-steps {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.app-pop-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.app-pop-step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.app-pop-steps strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.app-pop-cta {
+  width: 100%;
+  justify-content: center;
+  height: 36px;
+}
+
+.app-pop-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  flex-wrap: wrap;
+}
+
+.app-pop-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.app-pop-ver .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pos);
+}
+
+.app-pop-ver .dot.is-update {
+  background: var(--accent);
+}
+
+.app-pop-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.update-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 120;
+  max-width: 340px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-toast[hidden] {
+  display: none;
+}
+
+.update-toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.update-toast-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.update-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .app-install-btn #app-install-label {
+    display: none;
+  }
+  .app-popover {
+    right: -40px;
+  }
+}

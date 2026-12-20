@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#171717"/>
+  <rect x="12" y="12" width="488" height="488" rx="100" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="4"/>
+  <!-- Left matrix bracket -->
+  <path d="M164 136 H120 V376 H164" fill="none" stroke="#fafafa" stroke-width="22" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Right matrix bracket -->
+  <path d="M348 136 H392 V376 H348" fill="none" stroke="#fafafa" stroke-width="22" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Crisp geometric A monogram -->
+  <path d="M256 154 L196 350 M256 154 L316 350 M214 292 H298" fill="none" stroke="#fafafa" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

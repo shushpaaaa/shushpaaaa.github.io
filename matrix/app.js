@@ -5374,9 +5374,15 @@ Sum (-) = ${fmt(s.upSum)}</div>
     }
   }
 
+  function syncThemeColorMeta() {
+    const mc = document.getElementById("theme-color-meta");
+    if (mc) mc.setAttribute("content", state.theme === "dark" ? "#141415" : "#fafafa");
+  }
+
   function applyTheme(nextTheme) {
     state.theme = nextTheme;
     document.documentElement.setAttribute("data-theme", state.theme);
+    syncThemeColorMeta();
     try { localStorage.setItem("matrixlab-theme", state.theme); } catch (_) {}
     if (state.mode === "vectors") drawAllVectorCanvases();
     if (state.mode === "eigen") drawEigenCanvas();
@@ -6676,12 +6682,417 @@ Sum (-) = ${fmt(s.upSum)}</div>
     }, 1500);
   }
 
+  // =========================================================================
+  // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
+  // =========================================================================
+  const APP_VERSION = "2.6.0";
+  const DESKTOP_DOWNLOADS = {
+    mac: {
+      url: "./downloads/MatrixLab-macOS.dmg",
+      filename: "MatrixLab-macOS.dmg",
+      label: "Download for macOS (.dmg)",
+      meta: "Native macOS app (~10 MB) · Standalone window · Built-in 1-click OTA updates",
+    },
+    win: {
+      url: "./downloads/MatrixLab-Windows.exe",
+      filename: "MatrixLab-Windows.exe",
+      label: "Download for Windows (.exe)",
+      meta: "Native Windows 64-bit app (~10 MB) · Standalone window · Built-in 1-click OTA updates",
+    },
+  };
+
+  function getNativeBridge() {
+    return (window.go && window.go.main && window.go.main.App) ? window.go.main.App : null;
+  }
+
+  const pwaState = {
+    open: false,
+    os: /Win/i.test(navigator.platform || navigator.userAgent || "") ? "win" : "mac",
+    deferredPrompt: null,
+    isDesktop: Boolean(getNativeBridge()),
+    activeVersion: APP_VERSION,
+    usingOTABundle: false,
+    isStandalone: Boolean(
+      getNativeBridge() ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true
+    ),
+    swReg: null,
+    offlineReady: Boolean(getNativeBridge()),
+    updateAvailable: false,
+    remoteVersion: null,
+    remoteNotes: "",
+    checking: false,
+    updating: false,
+    statusMsg: "",
+    toastDismissed: false,
+    reloading: false,
+  };
+
+  function compareSemver(a, b) {
+    const pa = String(a || "0").split(".").map(x => parseInt(x, 10) || 0);
+    const pb = String(b || "0").split(".").map(x => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  function renderAppInstallUI() {
+    const btn = document.getElementById("app-install-btn");
+    const lbl = document.getElementById("app-install-label");
+    const dot = document.getElementById("app-update-dot");
+    const pop = document.getElementById("app-install-popover");
+    const toast = document.getElementById("update-toast");
+    if (!btn || !pop) return;
+
+    const curVer = pwaState.activeVersion || APP_VERSION;
+    btn.classList.toggle("is-open", pwaState.open);
+    btn.setAttribute("aria-expanded", pwaState.open ? "true" : "false");
+    if (lbl) {
+      if (pwaState.updateAvailable) lbl.textContent = "Update";
+      else if (pwaState.isDesktop || pwaState.isStandalone) lbl.textContent = `v${curVer}`;
+      else lbl.textContent = "Get app";
+    }
+    if (dot) dot.hidden = !pwaState.updateAvailable;
+
+    if (pwaState.open) {
+      const dl = DESKTOP_DOWNLOADS[pwaState.os] || DESKTOP_DOWNLOADS.mac;
+      const downloadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
+
+      const webDownloadBody = `
+        <a class="btn btn-primary app-pop-cta" href="${escapeHtml(dl.url)}" download="${escapeHtml(dl.filename)}" style="text-decoration:none;">
+          ${downloadIcon}
+          <span>${escapeHtml(dl.label)}</span>
+        </a>
+        <div class="app-pop-steps">
+          <li style="list-style:none;">
+            <span class="app-pop-step-num">1</span>
+            <span>${pwaState.os === "mac"
+              ? `Open <strong>MatrixLab-macOS.dmg</strong> and drag <strong>MatrixLab</strong> into Applications. <em>(First launch: right-click → Open if macOS prompts.)</em>`
+              : `Run <strong>MatrixLab-Windows.exe</strong> directly — no installer bloat or Electron overhead. <em>(First launch: More info → Run anyway if SmartScreen prompts.)</em>`}</span>
+          </li>
+          <li style="list-style:none;">
+            <span class="app-pop-step-num">2</span>
+            <span><strong>Auto-updates built in:</strong> Whenever MatrixLab gets new topics or fixes, click <strong>Update now</strong> inside the app — zero re-downloading.</span>
+          </li>
+        </div>
+      `;
+
+      const installedBody = `
+        <div class="app-pop-steps">
+          <li style="list-style:none;">
+            <span class="app-pop-step-num" style="background:var(--pos-soft);color:var(--pos);border-color:transparent;">✓</span>
+            <span><strong>${pwaState.isDesktop ? "MatrixLab Native Desktop App" : "Installed Desktop App"}</strong> — runs locally &amp; offline${pwaState.usingOTABundle ? " (live OTA bundle active)" : ""}. Updates apply in-place with one click from <span class="mono-inline">olzhas.app/matrix</span>.</span>
+          </li>
+        </div>
+      `;
+
+      const updateCta = pwaState.updateAvailable
+        ? `<button type="button" class="btn btn-primary app-pop-cta" data-pwa-action="apply-update" ${pwaState.updating ? "disabled" : ""}>${pwaState.updating ? "Updating…" : `Update now${pwaState.remoteVersion ? ` (v${pwaState.remoteVersion})` : ""}`}</button>`
+        : "";
+
+      pop.innerHTML = `
+        <div class="app-pop-head">
+          <div>
+            <h3 class="app-pop-title">${(pwaState.isDesktop || pwaState.isStandalone) ? "MatrixLab Desktop App" : "Download MatrixLab"}</h3>
+            <p class="app-pop-sub">${(pwaState.isDesktop || pwaState.isStandalone) ? "Native desktop app · In-place OTA updates" : escapeHtml(dl.meta)}</p>
+          </div>
+          <button type="button" class="btn btn-icon app-pop-close" data-pwa-action="close" aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        ${(pwaState.isDesktop || pwaState.isStandalone) ? installedBody : `
+          <div class="app-pop-os-row">
+            <span class="stat-label">Platform</span>
+            <div class="segmented" role="group" aria-label="Choose operating system">
+              <button type="button" class="seg-btn ${pwaState.os === "mac" ? "active" : ""}" data-pwa-os="mac">macOS</button>
+              <button type="button" class="seg-btn ${pwaState.os === "win" ? "active" : ""}" data-pwa-os="win">Windows</button>
+            </div>
+          </div>
+          ${webDownloadBody}
+        `}
+
+        ${updateCta}
+        ${pwaState.statusMsg ? `<div class="app-pop-status">${escapeHtml(pwaState.statusMsg)}</div>` : ""}
+
+        <div class="app-pop-meta">
+          <span class="app-pop-ver">
+            <span class="dot ${pwaState.updateAvailable ? "is-update" : ""}"></span>
+            v${escapeHtml(curVer)} · ${pwaState.offlineReady ? "Offline ready" : "Online"}
+          </span>
+          <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-pwa-action="check-update" ${pwaState.checking ? "disabled" : ""}>${pwaState.checking ? "Checking…" : "Check for updates"}</button>
+        </div>
+      `;
+      pop.hidden = false;
+    } else {
+      pop.hidden = true;
+    }
+
+    if (toast) {
+      if (pwaState.updateAvailable && !pwaState.toastDismissed && !pwaState.open && !state.exam.open) {
+        toast.innerHTML = `
+          <div class="update-toast-head">
+            <span>Update available${pwaState.remoteVersion ? ` (v${escapeHtml(pwaState.remoteVersion)})` : ""}</span>
+          </div>
+          <div class="update-toast-sub">${escapeHtml(pwaState.remoteNotes || "A newer version of MatrixLab is ready. Your saved matrices and exam log are preserved.")}</div>
+          <div class="update-toast-actions">
+            <button type="button" class="btn btn-primary" style="height:30px;padding:0 12px;font-size:12.5px;" data-pwa-action="apply-update" ${pwaState.updating ? "disabled" : ""}>${pwaState.updating ? "Updating…" : "Update now"}</button>
+            <button type="button" class="btn" style="height:30px;padding:0 10px;font-size:12.5px;" data-pwa-action="dismiss-toast">Later</button>
+          </div>
+        `;
+        toast.hidden = false;
+      } else {
+        toast.hidden = true;
+      }
+    }
+  }
+
+  async function checkForAppUpdate(manual = false) {
+    if (pwaState.checking) return;
+    pwaState.checking = true;
+    if (manual) pwaState.statusMsg = "Checking server for updates…";
+    renderAppInstallUI();
+
+    const bridge = getNativeBridge();
+    try {
+      if (bridge && typeof bridge.CheckForUpdate === "function") {
+        const res = await bridge.CheckForUpdate();
+        if (res && res.error) {
+          if (manual) pwaState.statusMsg = res.error;
+        } else if (res) {
+          pwaState.activeVersion = res.currentVersion || pwaState.activeVersion;
+          pwaState.remoteVersion = res.remoteVersion || null;
+          pwaState.remoteNotes = res.notes || "";
+          pwaState.updateAvailable = Boolean(res.available);
+          if (pwaState.updateAvailable) {
+            pwaState.toastDismissed = false;
+            pwaState.statusMsg = `Version v${pwaState.remoteVersion} is ready to install in-place.`;
+          } else if (manual) {
+            pwaState.statusMsg = `You're up to date (v${pwaState.activeVersion}).`;
+          }
+        }
+        return;
+      }
+
+      if (pwaState.swReg) {
+        try { await pwaState.swReg.update(); } catch (_) {}
+        if (pwaState.swReg.waiting) {
+          pwaState.updateAvailable = true;
+        }
+      }
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+      if (res && res.ok) {
+        const meta = await res.json();
+        if (meta && meta.version) {
+          pwaState.remoteVersion = String(meta.version);
+          pwaState.remoteNotes = String(meta.notes || "");
+          if (compareSemver(meta.version, pwaState.activeVersion) > 0) {
+            pwaState.updateAvailable = true;
+          }
+        }
+      }
+      if (pwaState.updateAvailable) {
+        pwaState.toastDismissed = false;
+        pwaState.statusMsg = pwaState.remoteVersion
+          ? `Version v${pwaState.remoteVersion} is ready to install.`
+          : "A newer version is ready to install.";
+      } else if (manual) {
+        pwaState.statusMsg = `You're up to date (v${pwaState.activeVersion}).`;
+      }
+    } catch (_) {
+      if (manual) pwaState.statusMsg = "Offline — couldn't reach update server right now.";
+    } finally {
+      pwaState.checking = false;
+      renderAppInstallUI();
+    }
+  }
+
+  async function applyAppUpdate() {
+    if (pwaState.updating) return;
+    pwaState.updating = true;
+    pwaState.statusMsg = "Downloading & applying update…";
+    renderAppInstallUI();
+    allowIntentionalReload = true;
+
+    const bridge = getNativeBridge();
+    if (bridge && typeof bridge.ApplyUpdate === "function") {
+      try {
+        const res = await bridge.ApplyUpdate();
+        if (res && res.success) {
+          pwaState.statusMsg = `Updated to v${res.newVersion || pwaState.remoteVersion || ""}! Reloading…`;
+          renderAppInstallUI();
+          return;
+        }
+        pwaState.updating = false;
+        pwaState.statusMsg = (res && res.error) ? `Update failed: ${res.error}` : "Update failed — please try again.";
+        renderAppInstallUI();
+        return;
+      } catch (err) {
+        pwaState.updating = false;
+        pwaState.statusMsg = "Update failed — check your internet connection.";
+        renderAppInstallUI();
+        return;
+      }
+    }
+
+    try {
+      if (pwaState.swReg && pwaState.swReg.waiting) {
+        pwaState.swReg.waiting.postMessage({ type: "SKIP_WAITING" });
+        setTimeout(() => window.location.reload(), 900);
+        return;
+      }
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter(k => k.startsWith("matrixlab-") && !k.includes("katex")).map(k => caches.delete(k)));
+      }
+      if (pwaState.swReg) {
+        try { await pwaState.swReg.update(); } catch (_) {}
+      }
+    } catch (_) {}
+    window.location.reload();
+  }
+
+  async function triggerPwaInstall() {
+    if (!pwaState.deferredPrompt) return;
+    const promptEvt = pwaState.deferredPrompt;
+    pwaState.deferredPrompt = null;
+    try {
+      promptEvt.prompt();
+      const choice = await promptEvt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        pwaState.statusMsg = "MatrixLab installed! Opening desktop app…";
+        pwaState.open = false;
+      }
+    } catch (_) {}
+    renderAppInstallUI();
+  }
+
+  function initPwaAndUpdater() {
+    const btn = document.getElementById("app-install-btn");
+    const wrap = document.getElementById("app-install-wrap");
+    const toast = document.getElementById("update-toast");
+
+    if (btn) {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pwaState.open = !pwaState.open;
+        renderAppInstallUI();
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      const osBtn = e.target.closest("[data-pwa-os]");
+      if (osBtn) {
+        pwaState.os = osBtn.dataset.pwaOs;
+        renderAppInstallUI();
+        return;
+      }
+      const actBtn = e.target.closest("[data-pwa-action]");
+      if (actBtn) {
+        const act = actBtn.dataset.pwaAction;
+        if (act === "close") { pwaState.open = false; renderAppInstallUI(); }
+        else if (act === "install") triggerPwaInstall();
+        else if (act === "check-update") checkForAppUpdate(true);
+        else if (act === "apply-update") applyAppUpdate();
+        else if (act === "dismiss-toast") { pwaState.toastDismissed = true; renderAppInstallUI(); }
+        return;
+      }
+      if (pwaState.open && wrap && !wrap.contains(e.target) && (!toast || !toast.contains(e.target))) {
+        pwaState.open = false;
+        renderAppInstallUI();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && pwaState.open) {
+        pwaState.open = false;
+        renderAppInstallUI();
+      }
+    });
+
+    // Native Go + Wails Desktop App Bridge
+    const bridge = getNativeBridge();
+    if (bridge) {
+      pwaState.isDesktop = true;
+      pwaState.isStandalone = true;
+      pwaState.offlineReady = true;
+      if (typeof bridge.GetAppInfo === "function") {
+        bridge.GetAppInfo().then((info) => {
+          if (info && info.version) pwaState.activeVersion = info.version;
+          if (info && info.usingOTABundle) pwaState.usingOTABundle = true;
+          renderAppInstallUI();
+        }).catch(() => renderAppInstallUI());
+      }
+      renderAppInstallUI();
+      setTimeout(() => checkForAppUpdate(false), 1800);
+      return;
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      pwaState.deferredPrompt = e;
+      renderAppInstallUI();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      pwaState.deferredPrompt = null;
+      pwaState.isStandalone = true;
+      pwaState.open = false;
+      renderAppInstallUI();
+    });
+
+    if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+      navigator.serviceWorker.register("./sw.js").then((reg) => {
+        pwaState.swReg = reg;
+        pwaState.offlineReady = Boolean(reg.active);
+        if (reg.waiting) pwaState.updateAvailable = true;
+
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed") {
+              if (navigator.serviceWorker.controller) {
+                pwaState.updateAvailable = true;
+                pwaState.toastDismissed = false;
+              } else {
+                pwaState.offlineReady = true;
+              }
+              renderAppInstallUI();
+            }
+          });
+        });
+
+        renderAppInstallUI();
+        setTimeout(() => checkForAppUpdate(false), 2500);
+      }).catch(() => {
+        renderAppInstallUI();
+      });
+
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (pwaState.reloading) return;
+        pwaState.reloading = true;
+        if (pwaState.updating) {
+          allowIntentionalReload = true;
+          window.location.reload();
+        }
+      });
+    } else {
+      renderAppInstallUI();
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     const openedShare = syncFromHash();
+    syncThemeColorMeta();
     if (!openedShare && !state.exam.open) restoreActiveExamState();
     renderSavedMatrices();
     attachEvents();
     render();
+    initPwaAndUpdater();
     scheduleSupabaseKeepAlive();
     window.addEventListener("hashchange", () => { syncFromHash(); render(); });
   });
