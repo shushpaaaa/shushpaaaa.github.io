@@ -1,5 +1,5 @@
 {
-  "version": "2.6.4",
+  "version": "2.6.5",
   "released": "2026-12-20",
-  "notes": "Full-width desktop layout on large displays; web always live-updates directly from commits while desktop apps keep 1-click OTA updates."
+  "notes": "Added 4D Vectors & Geometry support (fixes Extreme open-in-workspace crash), fixed mat_poly drill routing to Matrix algebra, and fixed Admin/Student portal Eigen choice rendering & prompts."
 }
