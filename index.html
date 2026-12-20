@@ -1963,8 +1963,33 @@
       }
 
       .spec-ledger,
-      .pipeline-steps {
+      .pipeline-steps,
+      .sim-grid {
         grid-template-columns: 1fr;
+      }
+
+      html {
+        overflow-x: clip;
+      }
+
+      .sim-card,
+      .pipeline-board,
+      .contact-panel {
+        padding: 16px;
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      .contact-val {
+        overflow-wrap: anywhere;
+      }
+
+      .terminal-input {
+        font-size: 16px;
+      }
+
+      .site-footer {
+        padding-bottom: 84px;
       }
     }
 

@@ -1,6 +1,6 @@
 // MatrixLab Offline-First Service Worker & 1-Click Update Engine
 // Bump CACHE_NAME whenever APP_VERSION / version.json changes.
-const CACHE_NAME = "matrixlab-v2.6.0";
+const CACHE_NAME = "matrixlab-v2.6.1";
 const KATEX_CACHE = "matrixlab-katex-v1";
 
 const CORE_ASSETS = [

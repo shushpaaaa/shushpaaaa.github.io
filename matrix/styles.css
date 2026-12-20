@@ -3536,7 +3536,383 @@ body.has-paused-exam #docs-article-host {
   .app-install-btn #app-install-label {
     display: none;
   }
+}
+
+/* =========================================================================
+   PHONE-ONLY POLISH (<= 720px) — Desktop (> 720px) untouched
+   Prevents horizontal viewport drag, off-screen popovers/menus, iOS zoom,
+   and cramped matrices/tables/cards on mobile phones.
+   ========================================================================= */
+@media (max-width: 720px) {
+  html,
+  body,
+  .app-shell,
+  .main-area {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  /* Compact single-row phone topbar */
+  .topbar {
+    height: 52px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topbar-left {
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .page-title {
+    font-size: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .page-subtitle {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar-actions .segmented {
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .topbar-actions .seg-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  /* Proportionate off-canvas sidebar drawer */
+  .sidebar {
+    width: min(280px, 84vw);
+    left: calc(-1 * min(280px, 84vw) - 12px);
+    height: 100dvh;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+
+  .sidebar.open {
+    transform: translateX(calc(min(280px, 84vw) + 12px));
+  }
+
+  /* Viewport-safe popovers & toasts (never clip off left/right edge) */
   .app-popover {
-    right: -40px;
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .update-toast {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  .dim-picker-menu {
+    max-height: 220px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Main canvas & cards */
+  .content-wrap {
+    padding: 12px 12px max(32px, env(safe-area-inset-bottom)) 12px;
+    gap: 14px;
+  }
+
+  .card,
+  .stat-card,
+  .review-item,
+  .exam-q-card,
+  .exam-stage,
+  .doc-article,
+  .eigen-pair-card,
+  .rref-subspace-pane,
+  .exam-launch-card {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .card {
+    padding: 14px;
+    border-radius: 10px;
+  }
+
+  .card-header {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .exam-launch-card {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .exam-launch-card .btn-lg {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* 2-column compact stat grid */
+  .stat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .stat-card {
+    padding: 12px;
+  }
+
+  .stat-value {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Fix Eigenvalues 420px min-width overflow on phones */
+  .eigen-pair-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Contained horizontal scrolling for wide matrices & equations (zero page drag) */
+  .eq-flow {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 10px;
+    padding-bottom: 4px;
+  }
+
+  .mat-wrap {
+    max-width: 100%;
+  }
+
+  .mat-cell {
+    min-width: 32px;
+    padding: 4px 6px;
+    font-size: 13px;
+  }
+
+  /* 16px input font-size prevents iOS Safari forced zoom on focus */
+  .mat-cell-input {
+    height: 36px;
+    font-size: 16px;
+    padding: 0 4px;
+  }
+
+  .docs-search-input,
+  .exam-share-input,
+  .ruler-num-input,
+  .beq-native-input {
+    font-size: 16px;
+  }
+
+  /* Comfortable thumb targets & wrapping controls */
+  .btn {
+    min-height: 36px;
+  }
+
+  .matrix-editor-bar {
+    gap: 6px;
+  }
+
+  .segmented {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .tabs {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Scrollable wide tables, KaTeX blocks & banners inside their cards */
+  .data-table,
+  .rref-cases-table,
+  .eigen-transform-table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table th,
+  .data-table td,
+  .rref-cases-table th,
+  .rref-cases-table td {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .doc-math-block,
+  .mono-block,
+  .info-banner {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overflow-wrap: anywhere;
+  }
+
+  .doc-math-block {
+    padding: 12px 14px;
+  }
+
+  .doc-article {
+    padding: 16px;
+  }
+
+  /* Canvases comfortably sized on phone */
+  .canvas-shell {
+    height: 260px;
+  }
+
+  .canvas-shell-sm {
+    height: 204px;
+  }
+
+  /* Sticky paused-exam return bar on phone */
+  .resume-exam-banner {
+    top: 60px;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .resume-exam-copy {
+    font-size: 12.5px;
+    flex: 1 1 180px;
+  }
+
+  /* Exam Mode & Shared Results on phone */
+  .exam-overlay {
+    overflow-x: clip;
+  }
+
+  .exam-topbar {
+    height: auto;
+    min-height: 52px;
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .exam-stage {
+    padding: 16px 12px max(40px, env(safe-area-inset-bottom)) 12px;
+    gap: 16px;
+  }
+
+  .exam-heading {
+    font-size: 20px;
+  }
+
+  .exam-q-card {
+    padding: 16px 14px;
+    gap: 16px;
+  }
+
+  .exam-q-prompt {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+
+  /* Fix 2-col topic dropdown alignment on 601px..720px */
+  .topic-card-wrap:nth-child(3n) .topic-dropdown {
+    left: 0;
+    right: auto;
+    transform-origin: top left;
+  }
+
+  .topic-card-wrap:nth-child(2n) .topic-dropdown {
+    left: auto;
+    right: 0;
+    transform-origin: top right;
+  }
+
+  .exam-share-input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .exam-actions-bar {
+    gap: 8px;
+  }
+
+  .review-item {
+    padding: 14px;
+  }
+
+  .review-pane {
+    padding: 12px;
+  }
+
+  .beq-desmos {
+    max-width: 100%;
+  }
+
+  .reload-guard-dialog {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 600px) {
+  /* Single-column exam topics so subtype dropdowns stay 100% inside viewport */
+  .topic-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .topic-dropdown,
+  .topic-card-wrap:nth-child(2n) .topic-dropdown,
+  .topic-card-wrap:nth-child(3n) .topic-dropdown {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    transform-origin: top center;
+  }
+
+  .scrubber-bar {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-actions .seg-btn {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .resume-exam-banner .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .exam-actions-bar > .btn,
+  .exam-actions-bar > div {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .stat-row {
+    grid-template-columns: 1fr;
   }
 }
