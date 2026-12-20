@@ -6704,10 +6704,10 @@ Sum (-) = ${fmt(s.upSum)}</div>
       meta: "Native macOS app (~10 MB) · Standalone window · Built-in 1-click OTA updates",
     },
     win: {
-      url: "./downloads/MatrixLab-Windows.exe",
-      filename: "MatrixLab-Windows.exe",
-      label: "Download for Windows (.exe)",
-      meta: "Native Windows 64-bit app (~10 MB) · Standalone window · Built-in 1-click OTA updates",
+      url: "./downloads/MatrixLab-Windows-Setup.exe",
+      filename: "MatrixLab-Windows-Setup.exe",
+      label: "Download for Windows (Setup .exe)",
+      meta: "Native Windows 64-bit installer · Start Menu & Search · Built-in 1-click OTA updates",
     },
   };
 
@@ -6759,6 +6759,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
 
     const curVer = pwaState.activeVersion || APP_VERSION;
     const isDesktop = Boolean(pwaState.isDesktop);
+    const backLink = document.querySelector(".sidebar-back-link");
+    if (backLink) backLink.hidden = isDesktop;
     btn.classList.toggle("is-open", pwaState.open);
     btn.setAttribute("aria-expanded", pwaState.open ? "true" : "false");
     if (lbl) {
@@ -6830,7 +6832,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
               <span class="app-pop-step-num">1</span>
               <span>${pwaState.os === "mac"
                 ? `Open <strong>MatrixLab-macOS.dmg</strong> and drag <strong>MatrixLab</strong> into Applications. <em>(First launch: right-click → Open if macOS prompts.)</em>`
-                : `Run <strong>MatrixLab-Windows.exe</strong> directly — no Electron overhead or heavy installer. <em>(First launch: More info → Run anyway if SmartScreen prompts.)</em>`}</span>
+                : `Run <strong>MatrixLab-Windows-Setup.exe</strong> to install MatrixLab into your Start Menu &amp; Windows Search (with clean uninstaller). <em>(If SmartScreen prompts: More info → Run anyway.)</em>`}</span>
             </li>
             <li style="list-style:none;">
               <span class="app-pop-step-num">2</span>
