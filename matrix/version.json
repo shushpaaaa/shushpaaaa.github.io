@@ -1,5 +1,5 @@
 {
-  "version": "2.6.3",
+  "version": "2.6.4",
   "released": "2026-12-20",
-  "notes": "Full-width workspace layout on large/maximized displays (eliminates right-side blank margin)."
+  "notes": "Full-width desktop layout on large displays; web always live-updates directly from commits while desktop apps keep 1-click OTA updates."
 }

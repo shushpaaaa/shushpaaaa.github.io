@@ -6685,7 +6685,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.3";
+  const APP_VERSION = "2.6.4";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",
@@ -6748,63 +6748,62 @@ Sum (-) = ${fmt(s.upSum)}</div>
     if (!btn || !pop) return;
 
     const curVer = pwaState.activeVersion || APP_VERSION;
+    const isDesktop = Boolean(pwaState.isDesktop);
     btn.classList.toggle("is-open", pwaState.open);
     btn.setAttribute("aria-expanded", pwaState.open ? "true" : "false");
     if (lbl) {
-      if (pwaState.updateAvailable) lbl.textContent = "Update";
-      else if (pwaState.isDesktop || pwaState.isStandalone) lbl.textContent = `v${curVer}`;
+      if (isDesktop && pwaState.updateAvailable) lbl.textContent = "Update";
+      else if (isDesktop) lbl.textContent = `v${curVer}`;
       else lbl.textContent = "Get app";
     }
-    if (dot) dot.hidden = !pwaState.updateAvailable;
+    if (dot) dot.hidden = !(isDesktop && pwaState.updateAvailable);
 
     if (pwaState.open) {
       const dl = DESKTOP_DOWNLOADS[pwaState.os] || DESKTOP_DOWNLOADS.mac;
       const downloadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
 
-      const webDownloadBody = `
-        <a class="btn btn-primary app-pop-cta" href="${escapeHtml(dl.url)}" download="${escapeHtml(dl.filename)}" style="text-decoration:none;">
-          ${downloadIcon}
-          <span>${escapeHtml(dl.label)}</span>
-        </a>
-        <div class="app-pop-steps">
-          <li style="list-style:none;">
-            <span class="app-pop-step-num">1</span>
-            <span>${pwaState.os === "mac"
-              ? `Open <strong>MatrixLab-macOS.dmg</strong> and drag <strong>MatrixLab</strong> into Applications. <em>(First launch: right-click → Open if macOS prompts.)</em>`
-              : `Run <strong>MatrixLab-Windows.exe</strong> directly — no installer bloat or Electron overhead. <em>(First launch: More info → Run anyway if SmartScreen prompts.)</em>`}</span>
-          </li>
-          <li style="list-style:none;">
-            <span class="app-pop-step-num">2</span>
-            <span><strong>Auto-updates built in:</strong> Whenever MatrixLab gets new topics or fixes, click <strong>Update now</strong> inside the app — zero re-downloading.</span>
-          </li>
-        </div>
-      `;
-
-      const installedBody = `
-        <div class="app-pop-steps">
-          <li style="list-style:none;">
-            <span class="app-pop-step-num" style="background:var(--pos-soft);color:var(--pos);border-color:transparent;">✓</span>
-            <span><strong>${pwaState.isDesktop ? "MatrixLab Native Desktop App" : "Installed Desktop App"}</strong> — runs locally &amp; offline${pwaState.usingOTABundle ? " (live OTA bundle active)" : ""}. Updates apply in-place with one click from <span class="mono-inline">olzhas.app/matrix</span>.</span>
-          </li>
-        </div>
-      `;
-
-      const updateCta = pwaState.updateAvailable
-        ? `<button type="button" class="btn btn-primary app-pop-cta" data-pwa-action="apply-update" ${pwaState.updating ? "disabled" : ""}>${pwaState.updating ? "Updating…" : `Update now${pwaState.remoteVersion ? ` (v${pwaState.remoteVersion})` : ""}`}</button>`
-        : "";
-
-      pop.innerHTML = `
-        <div class="app-pop-head">
-          <div>
-            <h3 class="app-pop-title">${(pwaState.isDesktop || pwaState.isStandalone) ? "MatrixLab Desktop App" : "Download MatrixLab"}</h3>
-            <p class="app-pop-sub">${(pwaState.isDesktop || pwaState.isStandalone) ? "Native desktop app · In-place OTA updates" : escapeHtml(dl.meta)}</p>
+      if (isDesktop) {
+        const updateCta = pwaState.updateAvailable
+          ? `<button type="button" class="btn btn-primary app-pop-cta" data-pwa-action="apply-update" ${pwaState.updating ? "disabled" : ""}>${pwaState.updating ? "Updating…" : `Update now${pwaState.remoteVersion ? ` (v${pwaState.remoteVersion})` : ""}`}</button>`
+          : "";
+        pop.innerHTML = `
+          <div class="app-pop-head">
+            <div>
+              <h3 class="app-pop-title">MatrixLab Desktop App</h3>
+              <p class="app-pop-sub">Native desktop app · In-place OTA updates</p>
+            </div>
+            <button type="button" class="btn btn-icon app-pop-close" data-pwa-action="close" aria-label="Close">
+              <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
-          <button type="button" class="btn btn-icon app-pop-close" data-pwa-action="close" aria-label="Close">
-            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-
-        ${(pwaState.isDesktop || pwaState.isStandalone) ? installedBody : `
+          <div class="app-pop-steps">
+            <li style="list-style:none;">
+              <span class="app-pop-step-num" style="background:var(--pos-soft);color:var(--pos);border-color:transparent;">✓</span>
+              <span><strong>MatrixLab Native Desktop App</strong> — runs locally &amp; offline${pwaState.usingOTABundle ? " (live OTA bundle active)" : ""}. Updates apply in-place with one click from <span class="mono-inline">olzhas.app/matrix</span>.</span>
+            </li>
+          </div>
+          ${updateCta}
+          ${pwaState.statusMsg ? `<div class="app-pop-status">${escapeHtml(pwaState.statusMsg)}</div>` : ""}
+          <div class="app-pop-meta">
+            <span class="app-pop-ver">
+              <span class="dot ${pwaState.updateAvailable ? "is-update" : ""}"></span>
+              v${escapeHtml(curVer)} · Offline ready
+            </span>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-pwa-action="check-update" ${pwaState.checking ? "disabled" : ""}>${pwaState.checking ? "Checking…" : "Check for updates"}</button>
+          </div>
+        `;
+      } else {
+        // Website mode: pure download menu — always live-served from GitHub/CDN with zero SW update UI
+        pop.innerHTML = `
+          <div class="app-pop-head">
+            <div>
+              <h3 class="app-pop-title">Download MatrixLab</h3>
+              <p class="app-pop-sub">${escapeHtml(dl.meta)}</p>
+            </div>
+            <button type="button" class="btn btn-icon app-pop-close" data-pwa-action="close" aria-label="Close">
+              <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
           <div class="app-pop-os-row">
             <span class="stat-label">Platform</span>
             <div class="segmented" role="group" aria-label="Choose operating system">
@@ -6812,27 +6811,31 @@ Sum (-) = ${fmt(s.upSum)}</div>
               <button type="button" class="seg-btn ${pwaState.os === "win" ? "active" : ""}" data-pwa-os="win">Windows</button>
             </div>
           </div>
-          ${webDownloadBody}
-        `}
-
-        ${updateCta}
-        ${pwaState.statusMsg ? `<div class="app-pop-status">${escapeHtml(pwaState.statusMsg)}</div>` : ""}
-
-        <div class="app-pop-meta">
-          <span class="app-pop-ver">
-            <span class="dot ${pwaState.updateAvailable ? "is-update" : ""}"></span>
-            v${escapeHtml(curVer)} · ${pwaState.offlineReady ? "Offline ready" : "Online"}
-          </span>
-          <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-pwa-action="check-update" ${pwaState.checking ? "disabled" : ""}>${pwaState.checking ? "Checking…" : "Check for updates"}</button>
-        </div>
-      `;
+          <a class="btn btn-primary app-pop-cta" href="${escapeHtml(dl.url)}" download="${escapeHtml(dl.filename)}" style="text-decoration:none;">
+            ${downloadIcon}
+            <span>${escapeHtml(dl.label)}</span>
+          </a>
+          <div class="app-pop-steps">
+            <li style="list-style:none;">
+              <span class="app-pop-step-num">1</span>
+              <span>${pwaState.os === "mac"
+                ? `Open <strong>MatrixLab-macOS.dmg</strong> and drag <strong>MatrixLab</strong> into Applications. <em>(First launch: right-click → Open if macOS prompts.)</em>`
+                : `Run <strong>MatrixLab-Windows.exe</strong> directly — no Electron overhead or heavy installer. <em>(First launch: More info → Run anyway if SmartScreen prompts.)</em>`}</span>
+            </li>
+            <li style="list-style:none;">
+              <span class="app-pop-step-num">2</span>
+              <span><strong>In-app updates built in:</strong> Once installed, click <strong>Update now</strong> inside the desktop app whenever new features ship — zero re-downloading.</span>
+            </li>
+          </div>
+        `;
+      }
       pop.hidden = false;
     } else {
       pop.hidden = true;
     }
 
     if (toast) {
-      if (pwaState.updateAvailable && !pwaState.toastDismissed && !pwaState.open && !state.exam.open) {
+      if (isDesktop && pwaState.updateAvailable && !pwaState.toastDismissed && !pwaState.open && !state.exam.open) {
         toast.innerHTML = `
           <div class="update-toast-head">
             <span>Update available${pwaState.remoteVersion ? ` (v${escapeHtml(pwaState.remoteVersion)})` : ""}</span>
@@ -7031,58 +7034,18 @@ Sum (-) = ${fmt(s.upSum)}</div>
       return;
     }
 
-    window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      pwaState.deferredPrompt = e;
-      renderAppInstallUI();
-    });
-
-    window.addEventListener("appinstalled", () => {
-      pwaState.deferredPrompt = null;
-      pwaState.isStandalone = true;
-      pwaState.open = false;
-      renderAppInstallUI();
-    });
-
-    if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-      navigator.serviceWorker.register("./sw.js").then((reg) => {
-        pwaState.swReg = reg;
-        pwaState.offlineReady = Boolean(reg.active);
-        if (reg.waiting) pwaState.updateAvailable = true;
-
-        reg.addEventListener("updatefound", () => {
-          const nw = reg.installing;
-          if (!nw) return;
-          nw.addEventListener("statechange", () => {
-            if (nw.state === "installed") {
-              if (navigator.serviceWorker.controller) {
-                pwaState.updateAvailable = true;
-                pwaState.toastDismissed = false;
-              } else {
-                pwaState.offlineReady = true;
-              }
-              renderAppInstallUI();
-            }
-          });
-        });
-
-        renderAppInstallUI();
-        setTimeout(() => checkForAppUpdate(false), 2500);
-      }).catch(() => {
-        renderAppInstallUI();
-      });
-
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (pwaState.reloading) return;
-        pwaState.reloading = true;
-        if (pwaState.updating) {
-          allowIntentionalReload = true;
-          window.location.reload();
-        }
-      });
-    } else {
-      renderAppInstallUI();
+    // Website mode: always load latest deployed commit immediately (clean up any legacy Service Worker caches)
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
     }
+    if ("caches" in window) {
+      caches.keys()
+        .then((keys) => Promise.all(keys.filter((k) => k.startsWith("matrixlab-")).map((k) => caches.delete(k))))
+        .catch(() => {});
+    }
+    renderAppInstallUI();
   }
 
   document.addEventListener("DOMContentLoaded", () => {
