@@ -102,6 +102,9 @@
     drillInputs: [],
     drillChecked: false,
     drillReveal: false,
+    drillMenuOpen: false,
+    drillSearchQuery: "",
+    drillActiveIdx: 0,
 
     // Full-Screen Dedicated Exam Mode
     exam: {
@@ -2834,40 +2837,201 @@ Sum (-) = ${fmt(s.upSum)}</div>
     }
   }
 
+  const DRILL_TOPICS = [
+    { id: "inv2", label: "2×2 inv", fullName: "2×2 matrix inverse", section: "§2.5", category: "Inverses", keywords: "inverse 2x2 a^-1 ad-bc swap negate invertible" },
+    { id: "inv3", label: "3×3 inv", fullName: "3×3 & 4×4 matrix inverse", section: "§2.5", category: "Inverses", keywords: "inverse 3x3 4x4 a^-1 gauss jordan cofactor invertible" },
+    { id: "inv_eq", label: "AX = A+kX", fullName: "Matrix equations & poly inverses", section: "§2.5", category: "Inverses", keywords: "matrix equation ax=a+kx ax=b q^-1b factor polynomial inverse nilpotent proof" },
+    { id: "det3", label: "Det", fullName: "Determinants (3×3 & 4×4)", section: "§3.2", category: "Determinants", keywords: "determinant det 3x3 4x4 cofactor expansion pivot sarrus cramer scalar" },
+    { id: "cof3", label: "Cofactor C", fullName: "Cofactor matrix C & ACᵀ", section: "§3.2", category: "Determinants", keywords: "cofactor matrix minor checkerboard act adjugate adjoint det(a)i" },
+    { id: "lu3", label: "A = LU", fullName: "Elimination & LU factorization", section: "§2.6", category: "Elimination & LU", keywords: "lu elimination upper triangular lower factorize gaussian multipliers" },
+    { id: "palu3", label: "PA = LU", fullName: "PA = LU with row swaps", section: "§2.7", category: "Elimination & LU", keywords: "palu permutation row swap exchange zero pivot elimination lu" },
+    { id: "ldl3", label: "S = LDLᵀ", fullName: "Symmetric S = LDLᵀ", section: "§2.7", category: "Elimination & LU", keywords: "ldl ldlt symmetric diagonal pivot matrix transpose factorization" },
+    { id: "null2x3", label: "Nullspace", fullName: "Nullspace special solution s", section: "§4.2", category: "Subspaces, Ax = b & Basis", keywords: "nullspace null space n(a) special solution free variable rref homogeneous as=0" },
+    { id: "subspace_check", label: "Subspace?", fullName: "Subspace test (Yes / No)", section: "§4.1", category: "Subspaces, Ax = b & Basis", keywords: "subspace test yes no closure origin linear plane trap vector space" },
+    { id: "colspace_check", label: "Col space C(A)", fullName: "Column space C(A) mastery", section: "§4.1", category: "Subspaces, Ax = b & Basis", keywords: "column space c(a) span ambient shape full row rank membership" },
+    { id: "axb_complete", label: "Ax = b", fullName: "Complete solution x = xₚ + xₙ", section: "§4.3", category: "Subspaces, Ax = b & Basis", keywords: "complete solution xp xn particular nullspace special solutions rref augmented system" },
+    { id: "axb_cond", label: "b₁,b₂,b₃", fullName: "Solvability condition on b", section: "§4.3", category: "Subspaces, Ax = b & Basis", keywords: "solvability condition b1 b2 b3 consistent zero row equation column space" },
+    { id: "axb_param", label: "Find d / q", fullName: "Find unknown d in b or q in A", section: "§4.3", category: "Subspaces, Ax = b & Basis", keywords: "unknown parameter d q c singular consistency rank drop solvability" },
+    { id: "axb_cases", label: "Rank cases", fullName: "4 rank cases (0, 1, or ∞)", section: "§4.3", category: "Subspaces, Ax = b & Basis", keywords: "4 rank cases zero one infinite solutions full column row rank rref" },
+    { id: "indep_basis_q", label: "Indep / Basis", fullName: "Independence, span & basis", section: "§4.4", category: "Subspaces, Ax = b & Basis", keywords: "linear independence independent dependent basis span dimension maximal subset" },
+    { id: "basis_3spaces", label: "3 Bases", fullName: "Bases of C(A), C(Aᵀ) & N(A)", section: "§4.4", category: "Subspaces, Ax = b & Basis", keywords: "three 3 fundamental bases column space row space nullspace c(a) c(at) n(a)" },
+    { id: "complete_basis", label: "Complete v₃", fullName: "Complete a basis for ℝ³", section: "§4.4", category: "Subspaces, Ax = b & Basis", keywords: "complete basis r3 v3 extend vector determinant nonzero" },
+    { id: "eig_vals", label: "Eigen λ", fullName: "Eigenvalues λ (2×2 & 3×3)", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "eigenvalues lambda characteristic polynomial trace det 2x2 3x3 triangular" },
+    { id: "eig_vec", label: "Eigenvec x", fullName: "Eigenvector x for given λ", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "eigenvector x nullspace a-lambda i shear negative eigenspace" },
+    { id: "eig_full", label: "Eigenpair", fullName: "Full eigenpairs (λ, x)", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "eigenpairs full eigenvalues eigenvectors lambda x both pairs 2x2 3x3" },
+    { id: "eig_markov", label: "Markov / Dec", fullName: "Markov & decimal matrices", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "markov decimal steady state columns sum to 1 stochastic probability" },
+    { id: "eig_transform", label: "Eigen A²/A⁻¹", fullName: "A², A⁻¹, A ± cI & p(A)", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "transform a^2 a^-1 a+ci shift power polynomial det p(a) slide 13" },
+    { id: "eig_irrational", label: "Eigen √ / i", fullName: "Irrational √ & complex i", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "irrational sqrt square root complex imaginary rotation golden ratio fibonacci quadratic" },
+    { id: "eig_traps", label: "Eigen traps", fullName: "Shears, AB vs BA & traps", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "eigen traps conceptual shear defective ab ba transpose symmetric singular zero vector" },
+    { id: "eig_trace_det", label: "Find k (λ)", fullName: "Trace, det & unknown k", section: "§6.1", category: "Eigenvalues & eigenvectors", keywords: "trace det unknown k repeated eigenvalue discriminant missing lambda" },
+    { id: "vec_ortho", label: "Ortho / Unit", fullName: "Unit vector, angle & normal", section: "§1.2", category: "Vectors & algebra", keywords: "orthogonal perpendicular unit vector norm length angle cosine normal plane dot cross 4d" },
+    { id: "mat_poly", label: "f(A) & Aⁿ", fullName: "Matrix polynomials & powers", section: "§2.4", category: "Vectors & algebra", keywords: "polynomial f(a) powers a^n shear nilpotent rank 1 rotation j^4 binomial" },
+  ];
+
+  function normDrillSearch(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/×/g, "x")
+      .replace(/−/g, "-")
+      .replace(/ᵀ/g, "t")
+      .replace(/λ/g, "lambda")
+      .replace(/√/g, "sqrt")
+      .replace(/⊥/g, "perp")
+      .replace(/ℝ/g, "r")
+      .replace(/¹/g, "1").replace(/²/g, "2").replace(/³/g, "3").replace(/ⁿ/g, "n")
+      .replace(/₁/g, "1").replace(/₂/g, "2").replace(/₃/g, "3").replace(/ₚ/g, "p").replace(/ₙ/g, "n")
+      .replace(/⁻¹/g, "-1")
+      .replace(/[§,?!·•()[\]{}]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function editDistanceBounded(a, b, maxD) {
+    const la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > maxD) return maxD + 1;
+    let prev = Array.from({ length: lb + 1 }, (_, j) => j);
+    for (let i = 1; i <= la; i++) {
+      const curr = [i];
+      let rowMin = i;
+      for (let j = 1; j <= lb; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        curr.push(val);
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxD) return maxD + 1;
+      prev = curr;
+    }
+    return prev[lb];
+  }
+
+  function isSubsequence(needle, hay) {
+    if (needle.length < 2) return false;
+    let i = 0;
+    for (let j = 0; j < hay.length && i < needle.length; j++) {
+      if (hay[j] === needle[i]) i++;
+    }
+    return i === needle.length;
+  }
+
+  function filterDrillTopics(rawQuery) {
+    const q = normDrillSearch(rawQuery);
+    if (!q) return DRILL_TOPICS.map(t => ({ topic: t, score: 0 }));
+    const tokens = q.split(" ").filter(Boolean);
+    const scored = [];
+    for (const topic of DRILL_TOPICS) {
+      const labelN = normDrillSearch(topic.label);
+      const nameN = normDrillSearch(topic.fullName);
+      const secN = normDrillSearch(topic.section);
+      const catN = normDrillSearch(topic.category);
+      const kwN = normDrillSearch(topic.keywords);
+      const allWords = `${labelN} ${nameN} ${secN} ${catN} ${kwN}`.split(" ").filter(Boolean);
+      const hay = `${labelN} ${nameN} ${secN} ${catN} ${kwN}`;
+
+      let totalScore = 0;
+      let allMatched = true;
+      for (const tok of tokens) {
+        let best = 0;
+        if (labelN === tok || nameN === tok) best = Math.max(best, 120);
+        else if (labelN.startsWith(tok) || nameN.startsWith(tok)) best = Math.max(best, 100);
+        else if (labelN.includes(tok) || nameN.includes(tok)) best = Math.max(best, 80);
+        else if (secN.includes(tok)) best = Math.max(best, 75);
+        else if (allWords.some(w => w.startsWith(tok))) best = Math.max(best, 70);
+        else if (kwN.includes(tok) || catN.includes(tok)) best = Math.max(best, 55);
+
+        // Typo tolerance & subsequence fuzzy match for smart search
+        if (best === 0 && tok.length >= 3) {
+          const maxEdits = tok.length >= 6 ? 2 : 1;
+          for (const w of allWords) {
+            if (w.length < 2) continue;
+            const dFull = editDistanceBounded(tok, w, maxEdits);
+            if (dFull <= maxEdits) {
+              best = Math.max(best, 48 - dFull * 10);
+            } else if (w.length > tok.length && tok.length >= 4) {
+              const dPref = editDistanceBounded(tok, w.slice(0, tok.length), 1);
+              if (dPref <= 1) best = Math.max(best, 42);
+            }
+          }
+        }
+        if (best === 0 && tok.length >= 3) {
+          if (allWords.some(w => isSubsequence(tok, w)) || isSubsequence(tok, labelN.replace(/\s+/g, ""))) {
+            best = 32;
+          }
+        }
+        if (best === 0) {
+          allMatched = false;
+          break;
+        }
+        totalScore += best;
+      }
+      if (allMatched) {
+        if (hay.includes(q)) totalScore += 25;
+        scored.push({ topic, score: totalScore });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored;
+  }
+
+  function renderDrillTopicListHtml(query) {
+    const matches = filterDrillTopics(query);
+    if (!matches.length) {
+      return `
+        <div class="drill-topic-empty">
+          <span>No topics match "${escapeHtml(query.trim())}"</span>
+          <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-action="drill-topic-clear">Show all ${DRILL_TOPICS.length} topics</button>
+        </div>
+      `;
+    }
+    const activeIdx = Math.max(0, Math.min(state.drillActiveIdx || 0, matches.length - 1));
+    state.drillActiveIdx = activeIdx;
+    const isSearching = normDrillSearch(query).length > 0;
+    const checkSvg = `<svg class="drill-topic-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>`;
+
+    let html = "";
+    let lastCat = "";
+    matches.forEach(({ topic }, idx) => {
+      if (!isSearching && topic.category !== lastCat) {
+        lastCat = topic.category;
+        html += `<div class="drill-topic-group">${escapeHtml(topic.category)}</div>`;
+      }
+      const isSelected = topic.id === state.drillKind;
+      const isHighlighted = idx === activeIdx;
+      html += `
+        <button type="button" role="option" aria-selected="${isSelected ? "true" : "false"}"
+          class="drill-topic-opt${isSelected ? " is-selected" : ""}${isHighlighted ? " is-highlighted" : ""}"
+          data-drill-kind="${escapeHtml(topic.id)}" data-drill-opt-idx="${idx}">
+          <span class="drill-topic-opt-main">
+            <span class="drill-topic-opt-title">${formatMathHtml(topic.label)}</span>
+            <span class="drill-topic-opt-sub">${formatMathHtml(topic.fullName)}</span>
+          </span>
+          <span class="drill-topic-opt-right">
+            <span class="drill-topic-opt-sec">${escapeHtml(topic.section)}</span>
+            ${isSelected ? checkSvg : ""}
+          </span>
+        </button>
+      `;
+    });
+    return html;
+  }
+
+  function updateDrillTopicMenuDOM() {
+    const listEl = document.getElementById("drill-topic-list");
+    if (listEl) {
+      listEl.innerHTML = renderDrillTopicListHtml(state.drillSearchQuery);
+      const hi = listEl.querySelector(".drill-topic-opt.is-highlighted");
+      if (hi) hi.scrollIntoView({ block: "nearest" });
+    }
+    const clearBtn = document.getElementById("drill-topic-clear-btn");
+    if (clearBtn) {
+      clearBtn.style.display = state.drillSearchQuery ? "inline-flex" : "none";
+    }
+  }
+
   function renderDrillsMode() {
     ensureDrill(false);
     const d = state.drill;
-
-    const kinds = [
-      { id: "inv2", label: "2×2 inv" },
-      { id: "inv3", label: "3×3 inv" },
-      { id: "det3", label: "Det" },
-      { id: "cof3", label: "Cofactor C" },
-      { id: "lu3", label: "A = LU" },
-      { id: "palu3", label: "PA = LU" },
-      { id: "ldl3", label: "S = LDLᵀ" },
-      { id: "null2x3", label: "Nullspace" },
-      { id: "subspace_check", label: "Subspace?" },
-      { id: "colspace_check", label: "Col space C(A)" },
-      { id: "axb_complete", label: "Ax = b" },
-      { id: "axb_cond", label: "b₁,b₂,b₃" },
-      { id: "axb_param", label: "Find d / q" },
-      { id: "axb_cases", label: "Rank cases" },
-      { id: "indep_basis_q", label: "Indep / Basis" },
-      { id: "basis_3spaces", label: "3 Bases" },
-      { id: "complete_basis", label: "Complete v₃" },
-      { id: "eig_vals", label: "Eigen λ" },
-      { id: "eig_vec", label: "Eigenvec x" },
-      { id: "eig_full", label: "Eigenpair" },
-      { id: "eig_markov", label: "Markov / Dec" },
-      { id: "eig_transform", label: "Eigen A²/A⁻¹" },
-      { id: "eig_irrational", label: "Eigen √ / i" },
-      { id: "eig_traps", label: "Eigen traps" },
-      { id: "eig_trace_det", label: "Find k (λ)" },
-      { id: "vec_ortho", label: "Ortho / Unit" },
-      { id: "mat_poly", label: "f(A) & Aⁿ" },
-      { id: "inv_eq", label: "AX = A+kX" },
-    ];
+    const activeTopic = DRILL_TOPICS.find(k => k.id === state.drillKind) || DRILL_TOPICS[0];
 
     const diffs = [
       { id: "easy", label: "Easy" },
@@ -3115,8 +3279,31 @@ Sum (-) = ${fmt(s.upSum)}</div>
             <div class="segmented" role="group" aria-label="Drill difficulty">
               ${diffs.map(df => `<button class="seg-btn ${state.drillDiff === df.id ? "active" : ""}" data-drill-diff="${df.id}">${df.label}</button>`).join("")}
             </div>
-            <div class="segmented" role="group" aria-label="Drill problem type">
-              ${kinds.map(k => `<button class="seg-btn ${state.drillKind === k.id ? "active" : ""}" data-drill-kind="${k.id}">${k.label}</button>`).join("")}
+            <div class="drill-topic-box" data-drill-topic-box="1">
+              ${state.drillMenuOpen ? `
+                <div class="drill-topic-search-wrap">
+                  <svg class="drill-topic-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                  <input type="text" id="drill-topic-search" class="drill-topic-input" value="${escapeHtml(state.drillSearchQuery)}" placeholder="Search topic (markov, rref, det...)" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="drill-topic-list" aria-label="Search drill topic">
+                  <button type="button" id="drill-topic-clear-btn" class="drill-topic-clear" data-action="drill-topic-clear" title="Clear search" aria-label="Clear search" style="display:${state.drillSearchQuery ? "inline-flex" : "none"};">
+                    <svg class="drill-topic-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                  </button>
+                  <button type="button" class="drill-topic-clear" data-action="drill-topic-close" title="Close topic menu" aria-label="Close topic menu">
+                    <svg class="drill-topic-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+                  </button>
+                </div>
+                <div id="drill-topic-list" class="drill-topic-menu" role="listbox" aria-label="Drill topics">
+                  ${renderDrillTopicListHtml(state.drillSearchQuery)}
+                </div>
+              ` : `
+                <button type="button" class="drill-topic-trigger" data-action="drill-topic-open" aria-haspopup="listbox" aria-expanded="false" title="Switch practice topic">
+                  <span class="drill-topic-trigger-left">
+                    <svg class="drill-topic-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                    <span class="drill-topic-trigger-label">${formatMathHtml(activeTopic.label)}</span>
+                    <span class="drill-topic-trigger-sec">${escapeHtml(activeTopic.section)}</span>
+                  </span>
+                  <svg class="drill-topic-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+              `}
             </div>
           </div>
         </div>
@@ -3207,6 +3394,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       answerType: q.answerType,
       explanation: q.explanation || "",
     };
+    if (q.promptClean) out.promptClean = q.promptClean;
     if (q.ruleBadge) out.ruleBadge = q.ruleBadge;
     if (q.answerLabel) out.answerLabel = q.answerLabel;
     if (q.answerLabels) out.answerLabels = q.answerLabels;
@@ -4434,12 +4622,12 @@ Sum (-) = ${fmt(s.upSum)}</div>
 
           <div class="exam-config-row">
             <div class="config-group">
-              <span class="config-label">Documentation hints</span>
-              <div class="segmented" role="group" aria-label="Documentation hints during exam">
+              <span class="config-label">Exam hints</span>
+              <div class="segmented" role="group" aria-label="Exam hints during exam">
                 <button type="button" class="seg-btn ${ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="on">On</button>
                 <button type="button" class="seg-btn ${!ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="off">Off</button>
               </div>
-              <span class="config-hint">${ex.allowDocHints ? "Show clickable method guides and Hint button during the exam" : "Closed-book mode — hides Hint, documentation links, and exit controls until you finish the exam"}</span>
+              <span class="config-hint">${ex.allowDocHints ? "Show Hint button, method guides, question badges, and in-question hints (like det(A), free variables, and shortcuts)" : "Closed-book mode — hides Hint, documentation links, topic badges, in-question giveaways, and exit controls until you finish"}</span>
             </div>
 
             <div class="config-group">
@@ -4812,7 +5000,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="status-pill neutral">${escapeHtml(q.section)} · ${escapeHtml(topicObj.name)}</span>
               <span class="status-pill ${q.difficulty === "extreme" ? "neg" : "neutral"}" style="text-transform:capitalize;">${escapeHtml(q.difficulty)}</span>
-              ${q.ruleBadge ? `<span class="status-pill neutral">${formatMathHtml(q.ruleBadge)}</span>` : ""}
+              ${ex.allowDocHints && q.ruleBadge ? `<span class="status-pill neutral">${formatMathHtml(q.ruleBadge)}</span>` : ""}
               ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left") : (usedAtt === 0 ? `+${extraAtt} extra ${extraAtt === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)}</span>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
@@ -4821,12 +5009,12 @@ Sum (-) = ${fmt(s.upSum)}</div>
             </div>
           </div>
 
-          <h2 class="exam-q-prompt">${idx + 1}. ${formatMathHtml(q.prompt)}</h2>
+          <h2 class="exam-q-prompt">${idx + 1}. ${formatMathHtml(ex.allowDocHints ? q.prompt : (q.promptClean || q.prompt))}</h2>
           ${givenHtml}
           ${ex.allowDocHints ? renderMethodPills(qMethodDocs, "Ways to solve this:") : ""}
 
           <div class="exam-answer-box">
-            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.topic === "eigen" ? "Select the exact answer (eigenvalues, eigenvectors & theorems)" : (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : (q.genId === "sub_check" ? "Select your verdict (test zero, scaling, and addition)" : "Select the exact answer"))))) : (q.genId === "complete_basis" ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : (q.orthoTargets ? "Enter ANY non-zero vector w perpendicular to both u and v" : (q.topic === "eigen" ? "Your answer (exact integer, decimal, or fraction such as 1/2 or 0.5)" : "Your answer (exact integer or fraction such as -3/2)")))))}</span>
+            <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.topic === "eigen" ? "Select the exact answer" : (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : (q.genId === "sub_check" ? (ex.allowDocHints ? "Select your verdict (test zero, scaling, and addition)" : "Select your answer") : "Select the exact answer"))))) : (q.genId === "complete_basis" ? (ex.allowDocHints ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : "Enter a vector v₃") : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : (q.orthoTargets ? "Enter ANY non-zero vector w perpendicular to both u and v" : (q.topic === "eigen" ? "Your answer (exact integer, decimal, or fraction such as 1/2 or 0.5)" : "Your answer (exact integer or fraction such as -3/2)")))))}</span>
             ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
           </div>
 
@@ -5632,6 +5820,10 @@ Sum (-) = ${fmt(s.upSum)}</div>
       if (el.id === "docs-search-input") {
         state.docQuery = el.value;
         updateDocsDOM();
+      } else if (el.id === "drill-topic-search") {
+        state.drillSearchQuery = el.value;
+        state.drillActiveIdx = 0;
+        updateDrillTopicMenuDOM();
       } else if (el.dataset.drill) {
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value;
@@ -5646,6 +5838,47 @@ Sum (-) = ${fmt(s.upSum)}</div>
     // Arrow key navigation inside matrix grids
     ws.addEventListener("keydown", e => {
       const el = e.target;
+      if (el.id === "drill-topic-search") {
+        const matches = filterDrillTopics(state.drillSearchQuery);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (matches.length) {
+            state.drillActiveIdx = (state.drillActiveIdx + 1) % matches.length;
+            updateDrillTopicMenuDOM();
+          }
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (matches.length) {
+            state.drillActiveIdx = (state.drillActiveIdx - 1 + matches.length) % matches.length;
+            updateDrillTopicMenuDOM();
+          }
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const chosen = matches[state.drillActiveIdx] || matches[0];
+          if (chosen) {
+            state.drillKind = chosen.topic.id;
+            state.drillMenuOpen = false;
+            state.drillSearchQuery = "";
+            state.drillActiveIdx = 0;
+            ensureDrill(true);
+            render();
+          }
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          state.drillMenuOpen = false;
+          state.drillSearchQuery = "";
+          state.drillActiveIdx = 0;
+          render();
+          return;
+        }
+        return;
+      }
       if (el.dataset && el.dataset.beqInput && e.key === "Enter") {
         e.preventDefault();
         state.drillChecked = true;
@@ -5733,6 +5966,13 @@ Sum (-) = ${fmt(s.upSum)}</div>
     });
 
     document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && state.drillMenuOpen) {
+        state.drillMenuOpen = false;
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = 0;
+        render();
+        return;
+      }
       if (e.key === "Escape" && state.openDimMenu) {
         state.openDimMenu = null;
         render();
@@ -5760,8 +6000,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
     });
 
     document.addEventListener("click", e => {
-      if (state.openDimMenu && !e.target.closest("[data-dim-picker]")) {
+      if (state.openDimMenu && e.target.isConnected && !e.target.closest("[data-dim-picker]")) {
         state.openDimMenu = null;
+        render();
+      }
+      if (state.drillMenuOpen && e.target.isConnected && !e.target.closest("[data-drill-topic-box]")) {
+        state.drillMenuOpen = false;
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = 0;
         render();
       }
     });
@@ -6040,8 +6286,33 @@ Sum (-) = ${fmt(s.upSum)}</div>
         state.drillInputs = [[t.dataset.drillChoice]];
         state.drillChecked = false;
         render();
+      } else if (t.dataset.action === "drill-topic-open") {
+        e.stopPropagation();
+        state.drillMenuOpen = true;
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = Math.max(0, DRILL_TOPICS.findIndex(k => k.id === state.drillKind));
+        render();
+        const inp = document.getElementById("drill-topic-search");
+        if (inp) inp.focus();
+      } else if (t.dataset.action === "drill-topic-close") {
+        e.stopPropagation();
+        state.drillMenuOpen = false;
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = 0;
+        render();
+      } else if (t.dataset.action === "drill-topic-clear") {
+        e.stopPropagation();
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = 0;
+        const inp = document.getElementById("drill-topic-search");
+        if (inp) { inp.value = ""; inp.focus(); }
+        updateDrillTopicMenuDOM();
       } else if (t.dataset.drillKind) {
+        e.stopPropagation();
         state.drillKind = t.dataset.drillKind;
+        state.drillMenuOpen = false;
+        state.drillSearchQuery = "";
+        state.drillActiveIdx = 0;
         ensureDrill(true); render();
       } else if (t.dataset.drillDiff) {
         state.drillDiff = t.dataset.drillDiff;
@@ -6695,7 +6966,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.5";
+  const APP_VERSION = "2.6.6";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",

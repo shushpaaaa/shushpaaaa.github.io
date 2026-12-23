@@ -3607,6 +3607,7 @@
         fam: "cs_ambient",
         ruleBadge: `C(A) · Ambient space (${m}×${n})`,
         prompt: `If A is a ${m}×${n} matrix (${m} rows, ${n} columns), which space does its column space C(A) live inside?`,
+        promptClean: `If A is a ${m}×${n} matrix, which space does its column space C(A) live inside?`,
         A,
         given: A ? [{ type: "matrix", label: "A", data: A }] : [],
         choices: [
@@ -3798,6 +3799,7 @@
         fam: actualIn ? "cs_b_in_yes" : "cs_b_in_no",
         ruleBadge: "C(A) · Membership test (b ∈ C(A))",
         prompt: "Is the vector b in the column space C(A) (meaning Ax = b has at least one solution)?",
+        promptClean: "Is the vector b in the column space C(A)?",
         A,
         given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
         choices: [
@@ -3853,6 +3855,7 @@
         fam: fills ? "cs_fills_yes" : "cs_fills_no",
         ruleBadge: `C(A) · Full row rank check (${sub.m}×${sub.n})`,
         prompt: `Does the column space C(A) fill ALL of ℝ^${sub.m} (so that Ax = b is solvable for EVERY vector b in ℝ^${sub.m})?`,
+        promptClean: `Does the column space C(A) fill ALL of ℝ^${sub.m}?`,
         A,
         given: [{ type: "matrix", label: "A", data: A }],
         choices: [
@@ -4001,6 +4004,9 @@
         prompt: freeCount === 1
           ? `Solve Ax = b completely as x = xₚ + c·s. Find xₚ (set free ${freeDesc} = 0) and special solution s (set ${freeDesc} = 1).`
           : `Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂. Set free (${freeDesc}) = (0, 0) for xₚ, (1, 0) for s₁, and (0, 1) for s₂.`,
+        promptClean: freeCount === 1
+          ? "Solve Ax = b completely as x = xₚ + c·s (set the free variable to 0 for xₚ and to 1 for s)."
+          : "Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂ (set the free variables to (0, 0) for xₚ, and (1, 0), (0, 1) for s₁, s₂).",
         given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
         expectedMatrices,
         hint: `Row-reduce [A | b] to RREF [R | d]. Pivot columns are ${sub.pivotCols.map(c => c + 1).join(" & ")}; free column${freeCount > 1 ? "s" : ""}: ${sub.freeCols.map(c => c + 1).join(" & ")}. Put 0 in free slots and drop d into pivot slots for xₚ, then solve Rs = 0.`,
@@ -4019,6 +4025,7 @@
         A, b, xp, specials: [s1, s2], pivotCols: [0, 2], freeCols: [1, 3],
         ruleBadge: "Ax = b · Complete solution (3×4, rank 2)",
         prompt: "Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂. Set free (x2 and x4) = (0, 0) for xₚ, (1, 0) for s₁, and (0, 1) for s₂.",
+        promptClean: "Solve Ax = b completely as x = xₚ + c₁s₁ + c₂s₂ (set the free variables to (0, 0) for xₚ, and (1, 0), (0, 1) for s₁, s₂).",
         given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
         expectedMatrices: [
           { label: "xₚ", data: vecToColMat(xp) },
@@ -4037,6 +4044,7 @@
       A, b, xp, specials: [s], pivotCols: [0, 1], freeCols: [2],
       ruleBadge: "Ax = b · Complete solution (3×3, rank 2)",
       prompt: "Solve Ax = b completely as x = xₚ + c·s. Find xₚ (set free x3 = 0) and special solution s (set x3 = 1).",
+      promptClean: "Solve Ax = b completely as x = xₚ + c·s (set the free variable to 0 for xₚ and to 1 for s).",
       given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
       expectedMatrices: [
         { label: "xₚ", data: vecToColMat(xp) },
@@ -4296,6 +4304,7 @@
         A,
         ruleBadge: `Ax = b · Symbolic condition (${A.length}×${cols})`,
         prompt: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable (b ∈ C(A)).",
+        promptClean: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable.",
         given: [{ type: "matrix", label: "A", data: A }],
         expectedCoeffs: [Frac.of(c1), Frac.of(c2), Frac.of(c3)],
         expectedText: exactLabel,
@@ -4310,6 +4319,7 @@
       A,
       ruleBadge: "Ax = b · Symbolic condition (3×3)",
       prompt: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable (b ∈ C(A)).",
+      promptClean: "Write the exact condition on b = (b₁, b₂, b₃)ᵀ so that Ax = b is solvable.",
       given: [{ type: "matrix", label: "A", data: A }],
       expectedCoeffs: [Frac.of(-2), Frac.of(-1), Frac.ONE],
       expectedText: "−2b₁ − b₂ + b₃ = 0",
@@ -4483,6 +4493,7 @@
             expected: cVal,
             ruleBadge: "Final 2024 Style · 3×4 Consistency (find c)",
             prompt: "Use row reduction on this 3×4 system Ax = b to find the exact value of c that makes Ax = b consistent.",
+            promptClean: "Find the exact value of c that makes this 3×4 system Ax = b consistent.",
             hint: `Eliminate [A | b] → [U | rhs]. Row 3 becomes all zeros on the left because R₃ = (${k1.toStr()})R₁ + (${k2.toStr()})R₂, so set the bottom right-hand side to 0!`,
             explanation: `Row 3 is (${k1.toStr()})R₁ + (${k2.toStr()})R₂, so consistency forces c = (${k1.toStr()})(${b1.toStr()}) + (${k2.toStr()})(${b2.toStr()}) = ${cVal.toStr()}. (Bonus check: the free variables of Ax = 0 are ${freeNames}.)`,
           };
@@ -4516,6 +4527,7 @@
             given,
             ruleBadge: "Ax = b · Find d, xₚ & s (3×3)",
             prompt: `Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x${freeCol + 1} = 0) and s (free x${freeCol + 1} = 1).`,
+            promptClean: "Find the exact value of d that makes Ax = b solvable, then find xₚ (set the free variable to 0) and special solution s (set the free variable to 1).",
             expectedMatrices: [
               { label: "d", data: [[dVal]], isScalar: true },
               { label: "xₚ", data: vecToColMat(xp) },
@@ -4536,6 +4548,7 @@
           expected: dVal,
           ruleBadge: "Ax = b · Find unknown d in b (3×3)",
           prompt: "For what exact value of d is the system Ax = b solvable (puts b in C(A))?",
+          promptClean: "For what exact value of d is the system Ax = b solvable?",
           hint: "Do forward elimination on [A | b] → [U | c] (you can stop at U!). Set the bottom-right expression in the zero row equal to 0 and solve for d.",
           explanation: `Forward elimination of [A | b] → [U | c] produces an all-zero bottom row on the left, forcing the right side to equal 0 when d = ${dVal.toStr()}. Verified Axₚ = b with xₚ = (${xp.map(v => v.toStr()).join(", ")})ᵀ.`,
         };
@@ -4552,6 +4565,7 @@
           mode: "d", answerType: "multi_matrix", A_num: A, b_num: b, given,
           ruleBadge: "Ax = b · Find d, xₚ & s (3×3)",
           prompt: "Find the exact value of d that makes Ax = b solvable, then plug it in and reduce [A | b] → [R | d] to find xₚ (free x3 = 0) and s (free x3 = 1).",
+          promptClean: "Find the exact value of d that makes Ax = b solvable, then find xₚ (set the free variable to 0) and special solution s (set the free variable to 1).",
           expectedMatrices: [
             { label: "d", data: [[Frac.of(7)]], isScalar: true },
             { label: "xₚ", data: vecToColMat(xp) },
@@ -4565,6 +4579,7 @@
         mode: "d", answerType: "scalar", A_num: A, b_num: b, given, answerLabel: "d", expected: Frac.of(7),
         ruleBadge: "Ax = b · Find unknown d in b (3×3)",
         prompt: "For what exact value of d is the system Ax = b solvable (puts b in C(A))?",
+        promptClean: "For what exact value of d is the system Ax = b solvable?",
         hint: "Forward elimination on [A | b] → [U | c] gives a zero row at the bottom. Set its right side = 0.",
         explanation: "Eliminating [A | b] → [U | c] yields [0 0 0 | d − 7], so d = 7.",
       };
@@ -4615,6 +4630,7 @@
           given,
           ruleBadge: "Ax = b · Find q & nullspace s (3×3)",
           prompt: `Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x${freeCol + 1} = 1).`,
+          promptClean: "Find the value of q that drops rank(A) from 3 to 2, then find the special solution s in N(A) (set the free variable to 1).",
           expectedMatrices: [
             { label: "q", data: [[q0]], isScalar: true },
             { label: "s", data: vecToColMat(s) },
@@ -4634,6 +4650,7 @@
         expected: q0,
         ruleBadge: "Ax = b · Find unknown q in A (3×3)",
         prompt: "For what exact value of q does rank(A) drop from 3 down to 2 (making A singular, det A = 0)?",
+        promptClean: "For what exact value of q does rank(A) drop from 3 down to 2?",
         hint: "Eliminate A to upper triangular U (stop at U!). Set the bottom-right (3, 3) entry equal to 0 and solve for q.",
         explanation: `Forward elimination turns the (3, 3) entry into a linear expression in q that vanishes at q = ${q0.toStr()}. Thus rank(A) = 2 when q = ${q0.toStr()} and rank(A) = 3 for all q ≠ ${q0.toStr()}.`,
       };
@@ -4650,6 +4667,7 @@
         mode: "q", answerType: "multi_matrix", A_num: Asing, b_num: null, given,
         ruleBadge: "Ax = b · Find q & nullspace s (3×3)",
         prompt: "Find the value of q that drops rank(A) from 3 to 2, then plug it in and reduce A to RREF R to find the special solution s (setting free variable x3 = 1).",
+        promptClean: "Find the value of q that drops rank(A) from 3 to 2, then find the special solution s in N(A) (set the free variable to 1).",
         expectedMatrices: [
           { label: "q", data: [[Frac.of(2)]], isScalar: true },
           { label: "s", data: vecToColMat(s) },
@@ -4662,6 +4680,7 @@
       mode: "q", answerType: "scalar", A_num: Asing, b_num: null, given, answerLabel: "q", expected: Frac.of(2),
       ruleBadge: "Ax = b · Find unknown q in A (3×3)",
       prompt: "For what exact value of q does rank(A) drop from 3 down to 2 (making A singular, det A = 0)?",
+      promptClean: "For what exact value of q does rank(A) drop from 3 down to 2?",
       hint: "Eliminate A to U and set the bottom-right (3, 3) pivot equal to 0.",
       explanation: "Forward elimination yields U = [1 2 0; 0 2 2; 0 0 q − 2], so rank drops to 2 at q = 2.",
     };
@@ -4980,6 +4999,7 @@
         fam: "ib_max_indep",
         ruleBadge: "Midterm 2025 Style · Maximal Independent Subset",
         prompt: "Reduce [α₁ α₂ α₃ α₄] to echelon form U. Which set of ORIGINAL vectors is a valid maximal linearly independent subset (pivot-column basis)?",
+        promptClean: "Which subset of {α₁, α₂, α₃, α₄} is a valid maximal linearly independent subset?",
         A,
         given: [0, 1, 2, 3].map(c => ({ type: "vector", label: subNames[c], data: A.map(r => r[c]) })),
         choices: allOpts,
@@ -5029,6 +5049,7 @@
       given: [{ type: "matrix", label: "A", data: A }],
       ruleBadge: `L 29 · 3 Fundamental Bases (${m}×${n}, rank ${r})`,
       prompt: `Find a basis for C(A) (put ${r} column vectors of A as a ${m}×${r} matrix), Row Space C(Aᵀ) (put ${r} row vectors of U or R as a ${r}×${n} matrix), and Nullspace N(A) (put ${nul} s-vector${nul > 1 ? "s" : ""} as a ${n}×${nul} matrix). Any valid basis of each space is accepted!`,
+      promptClean: "Find a basis for C(A) (as columns), Row Space C(Aᵀ) (as rows), and Nullspace N(A) (as columns).",
       expectedMatrices: [
         { label: "C(A) cols", data: colBasisMat },
         { label: "C(Aᵀ) rows", data: rowBasisMat },
@@ -5103,6 +5124,7 @@
       ],
       ruleBadge: "L 29 · Complete a basis for ℝ³",
       prompt: "Enter ANY vector v₃ in ℝ³ that completes {v₁, v₂, v₃} into a basis for all of ℝ³ (any v₃ with det([v₁, v₂, v₃]) ≠ 0 is accepted!).",
+      promptClean: "Enter ANY vector v₃ in ℝ³ that completes {v₁, v₂, v₃} into a basis for ℝ³.",
       hint,
       explanation,
     };
@@ -5319,6 +5341,7 @@
         title: "3×3 Block-Triangular Eigenvalues",
         ruleBadge: "Eigenvalues · 3×3 Block-Triangular",
         prompt: `Find all 3 eigenvalues of this 3×3 block-triangular matrix A (enter in any order as a 3-entry list).`,
+        promptClean: `Find all 3 eigenvalues of this 3×3 matrix A (enter in any order).`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "vector",
         unorderedSet: true,
@@ -5411,6 +5434,7 @@
           title: "Triangular Shear Eigenvector",
           ruleBadge: "Eigenvector · Repeated λ Shear (Slides 15–16)",
           prompt: `This triangular matrix has repeated eigenvalue λ = ${lam.toStr()}. Find a non-zero eigenvector x satisfying Ax = (${lam.toStr()})x.`,
+          promptClean: `Matrix A has eigenvalue λ = ${lam.toStr()}. Find a non-zero eigenvector x satisfying Ax = (${lam.toStr()})x.`,
           given: [{ type: "matrix", label: "A", data: A }],
           answerType: "vector",
           answerLabel: "x",
@@ -5429,6 +5453,7 @@
           title: "Markov Steady-State Eigenvector",
           ruleBadge: "Eigenvector · Markov Decimal (Slides 4–6)",
           prompt: `Find ANY non-zero eigenvector x of this Markov matrix A for eigenvalue λ = ${chosen.lamStr} (clean integers like (3, 2) or decimals like (0.3, 0.2) are both accepted!).`,
+          promptClean: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x satisfying Ax = (${chosen.lamStr})x.`,
           given: [{ type: "matrix", label: "A", data: disp }],
           answerType: "vector",
           answerLabel: "x",
@@ -5454,8 +5479,8 @@
         answerLabel: "x",
         expected: chosen.vec,
         targetLambda: chosen.lam,
-        hint: `Watch the double minus! A − (${chosen.lamStr})I = A + ${chosen.lam.abs().toStr()}I. Check your answer by testing Ax = (${chosen.lamStr})x.`,
-        explanation: `A + ${chosen.lam.abs().toStr()}I has nullspace spanned by x = ${chosen.vecStr}.`,
+        hint: `Watch the double minus! A − (${chosen.lamStr})I = A + ${chosen.lam.abs().eq(Frac.ONE) ? "I" : `${chosen.lam.abs().toStr()}I`}. Check your answer by testing Ax = (${chosen.lamStr})x.`,
+        explanation: `A + ${chosen.lam.abs().eq(Frac.ONE) ? "I" : `${chosen.lam.abs().toStr()}I`} has nullspace spanned by x = ${chosen.vecStr}.`,
         solverPayload: { mode: "eigen", A },
       };
     }
@@ -5474,6 +5499,7 @@
           title: "Extreme 3×3 Fractional Eigenvector",
           ruleBadge: "Extreme · 3×3 Fractional λ Nullspace",
           prompt: `This 3×3 matrix A has fractional eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
+          promptClean: `This 3×3 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
           given: [{ type: "matrix", label: "A", data: A3 }],
           answerType: "vector",
           answerLabel: "x",
@@ -5623,6 +5649,7 @@
         title: "Markov Matrix (Slides 4–6)",
         ruleBadge: "Markov · 2×2 Decimal Shortcut",
         prompt: `Every column of this Markov matrix A sums to 1. Find its two eigenvalues λ₁, λ₂ and the steady-state eigenvector x₁ for λ = 1 (integers like (3, 2) or decimals like (0.3, 0.2) both work!).`,
+        promptClean: `Find both eigenvalues λ₁, λ₂ of matrix A and an eigenvector x₁ for λ = 1.`,
         given: [{ type: "matrix", label: "A", data: disp }],
         answerType: "multi_matrix",
         expectedMatrices: [
@@ -5646,6 +5673,7 @@
         title: useNonMarkov ? "Non-Markov Decimal Eigenpairs" : "Markov Full Eigenpairs",
         ruleBadge: useNonMarkov ? "Decimal · Watch Column Sums!" : "Markov · Full Eigenpairs (Slides 4–6)",
         prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this decimal matrix A. Check whether columns sum to 1 before using any shortcut! (Any pair order and any non-zero multiple of x works.)`,
+        promptClean: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of matrix A (in any pair order; any non-zero multiple of each eigenvector works).`,
         given: [{ type: "matrix", label: "A", data: disp }],
         answerType: "multi_matrix",
         expectedMatrices: [
@@ -5671,6 +5699,7 @@
         title: "Rational / Fine-Decimal Markov",
         ruleBadge: "Markov · Fractional / 2-Decimal Precision",
         prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this Markov matrix A (fractions or exact decimals accepted; any non-zero multiple of x works).`,
+        promptClean: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of matrix A (in any pair order; any non-zero multiple of each eigenvector works).`,
         given: [{ type: "matrix", label: "A", data: disp }],
         answerType: "multi_matrix",
         expectedMatrices: [
@@ -5702,6 +5731,7 @@
       title: "3×3 Markov Steady-State Vector",
       ruleBadge: "Markov · 3×3 Steady State (λ = 1)",
       prompt: `Every column of this 3×3 Markov matrix A sums to 1 (so λ = 1 is an eigenvalue). Find ANY non-zero steady-state eigenvector x ∈ ℝ³ satisfying Ax = x.`,
+      promptClean: `Find ANY non-zero eigenvector x ∈ ℝ³ of matrix A satisfying Ax = x.`,
       given: [{ type: "matrix", label: "A", data: disp3 }],
       answerType: "vector",
       answerLabel: "x",
@@ -5759,6 +5789,7 @@
         title: `Transform Eigenvalues (${op.label})`,
         ruleBadge: "Slide 7–13 · Transform Shortcut",
         prompt: `Find the two eigenvalues of ${op.label} for this matrix A (tip: find λ₁, λ₂ of A first, then apply λ → ${op.rule} — don't compute ${op.label}!). Enter in any order.`,
+        promptClean: `Find the two eigenvalues of ${op.label} for this matrix A (in any order).`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "pair",
         unorderedPair: true,
@@ -5779,20 +5810,23 @@
       const bCoef = randNonZero(-3, 3);
       const cCoef = randNonZero(-4, 4);
       const poly3 = l => l.mul(l).mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
-      const bTerm = bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`;
-      const cTerm = cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`;
+      const bTerm = bCoef === 1 ? "+ A" : (bCoef === -1 ? "− A" : (bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`));
+      const cTerm = cCoef === 1 ? "+ I" : (cCoef === -1 ? "− I" : (cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`));
       const expr3 = `A³ ${bTerm} ${cTerm}`;
       const detVal = poly3(l1).mul(poly3(l2)).mul(poly3(l3));
+      const bLam3 = bCoef === 1 ? "+ λ" : (bCoef === -1 ? "− λ" : (bCoef > 0 ? `+ ${bCoef}λ` : `− ${Math.abs(bCoef)}λ`));
+      const cLam3 = cCoef > 0 ? `+ ${cCoef}` : `− ${Math.abs(cCoef)}`;
       return {
         genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
         title: `Extreme 3×3 det(p(A))`,
         ruleBadge: "Extreme · 3×3 Cubic det(p(A)) = Π p(λᵢ)",
         prompt: `Using eigenvalues of this 3×3 matrix A (do NOT compute A³!), find the exact determinant det(${expr3}).`,
+        promptClean: `Compute the exact determinant det(${expr3}) for this 3×3 matrix A.`,
         given: [{ type: "matrix", label: "A", data: A3 }],
         answerType: "scalar",
         answerLabel: "det",
         expected: detVal,
-        hint: `Find λ₁, λ₂, λ₃ of A, evaluate p(λ) = λ³ ${bTerm.replace("A", "λ")} ${cTerm.replace("I", "")} at each λᵢ, and multiply p(λ₁)·p(λ₂)·p(λ₃)!`,
+        hint: `Find λ₁, λ₂, λ₃ of A, evaluate p(λ) = λ³ ${bLam3} ${cLam3} at each λᵢ, and multiply p(λ₁)·p(λ₂)·p(λ₃)!`,
         explanation: `A has λ = ${l1.toStr()}, ${l2.toStr()}, ${l3.toStr()} ⇒ p(λ) gives ${poly3(l1).toStr()}, ${poly3(l2).toStr()}, ${poly3(l3).toStr()} ⇒ det = ${detVal.toStr()}.`,
         solverPayload: { mode: "eigen", A: A3 },
       };
@@ -5804,8 +5838,10 @@
     const bCoef = randNonZero(-3, 3);
     const cCoef = randNonZero(-4, 4);
     const poly = (l) => l.mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
-    const bTerm = bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`;
-    const cTerm = cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`;
+    const bTerm = bCoef === 1 ? "+ A" : (bCoef === -1 ? "− A" : (bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`));
+    const cTerm = cCoef === 1 ? "+ I" : (cCoef === -1 ? "− I" : (cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`));
+    const bLam = bCoef === 1 ? "+ λ" : (bCoef === -1 ? "− λ" : (bCoef > 0 ? `+ ${bCoef}λ` : `− ${Math.abs(bCoef)}λ`));
+    const cLam = cCoef > 0 ? `+ ${cCoef}` : `− ${Math.abs(cCoef)}`;
     const expr = `A² ${bTerm} ${cTerm}`;
 
     if (Math.random() < 0.5) {
@@ -5815,12 +5851,13 @@
         title: `Polynomial Eigenvalues p(A)`,
         ruleBadge: "Eigenvalues · Matrix Polynomial p(A)",
         prompt: `Find both eigenvalues of B = ${expr} (in any order) without multiplying A²!`,
+        promptClean: `Find both eigenvalues of B = ${expr} (in any order).`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "pair",
         unorderedPair: true,
         answerLabels: ["μ₁", "μ₂"],
         expected: vals,
-        hint: `If Ax = λx, then (${expr})x = (λ² ${bTerm.replace("A", "λ")} ${cTerm.replace("I", "")})x! Find λ₁, λ₂ of A first.`,
+        hint: `If Ax = λx, then (${expr})x = (λ² ${bLam} ${cLam})x! Find λ₁, λ₂ of A first.`,
         explanation: `A has eigenvalues ${l1.toStr()} and ${l2.toStr()} ⇒ B has eigenvalues ${vals.map(v => v.toStr()).join(" and ")}.`,
         solverPayload: { mode: "eigen", A },
       };
@@ -5831,6 +5868,7 @@
       title: `Determinant of p(A) via Eigenvalues`,
       ruleBadge: "Eigenvalues · det(p(A)) = Π p(λᵢ)",
       prompt: `Using eigenvalues (without building A²), compute the exact determinant det(${expr}).`,
+      promptClean: `Compute the exact determinant det(${expr}) for this matrix A.`,
       given: [{ type: "matrix", label: "A", data: A }],
       answerType: "scalar",
       answerLabel: "det",
@@ -5859,6 +5897,7 @@
         title: "Irrational Eigenvalues (Slides 17–18)",
         ruleBadge: "Eigenvalues · Quadratic Formula & √",
         prompt: `Find the exact irrational eigenvalues λ₁, λ₂ of A using the quadratic formula or completing the square.`,
+        promptClean: `Find the exact eigenvalues λ₁, λ₂ of A.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "choice",
         choices,
@@ -5874,6 +5913,7 @@
         {
           A: [[1, 2], [1, 3]],
           prompt: `Matrix A (Prof. Wang Slide 17, AB) has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
+          promptClean: `Matrix A has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
           ans: "(2, 1 + √3)ᵀ",
           wrong: ["(2, 1 − √3)ᵀ", "(2, −1 − √3)ᵀ", "(1 + √3, 2)ᵀ"],
           hint: "Compute Row 1 of (A − (2+√3)I): [−1 − √3, 2]. Now swap and flip one sign!",
@@ -5882,6 +5922,7 @@
         {
           A: [[3, 2], [1, 1]],
           prompt: `Matrix A (Prof. Wang Slide 18, BA) has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
+          promptClean: `Matrix A has eigenvalue λ₁ = 2 + √3. Which vector is an exact eigenvector for λ₁ = 2 + √3?`,
           ans: "(2, √3 − 1)ᵀ",
           wrong: ["(2, 1 + √3)ᵀ", "(2, 1 − √3)ᵀ", "(√3 − 1, 2)ᵀ"],
           hint: "Row 1 of (A − (2+√3)I) is [1 − √3, 2]. Swap and flip one sign → (2, √3 − 1)ᵀ!",
@@ -5898,6 +5939,7 @@
         {
           A: [[0, -1], [1, 0]],
           prompt: `Find the exact eigenvalues of the 90° rotation matrix Q. (Remember: no real line stays fixed!)`,
+          promptClean: `Find the exact eigenvalues of matrix A.`,
           ans: "λ = +i and λ = −i (purely imaginary)",
           wrong: ["λ = 1 and λ = −1 (real)", "λ = 0 and λ = 0 (repeated)", "λ = 1 + i and λ = 1 − i"],
           hint: "trace(Q) = 0, det(Q) = 1 ⇒ λ² + 1 = 0 ⇒ λ² = −1.",
@@ -5912,6 +5954,7 @@
         title: "Irrational √ & Complex Eigenpairs",
         ruleBadge: "Eigenvalues · Exact √ Eigenvector / Complex",
         prompt: item.prompt,
+        promptClean: item.promptClean,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "choice",
         choices,
@@ -5926,6 +5969,7 @@
       {
         A: [[2, -3], [3, 2]],
         prompt: `Find the exact complex eigenvalues of this scaled rotation matrix A.`,
+        promptClean: `Find the exact eigenvalues of matrix A.`,
         ans: "2 + 3i and 2 − 3i",
         wrong: ["3 + 2i and 3 − 2i", "2 + √13 and 2 − √13", "±3i"],
         hint: "trace = 4, det = 4 + 9 = 13 ⇒ λ² − 4λ + 13 = 0 ⇒ (λ − 2)² = −9.",
@@ -5942,6 +5986,7 @@
       {
         A: [[1, 1], [1, 0]],
         prompt: `Find the exact eigenvalues of the Fibonacci matrix A (Golden Ratio!).`,
+        promptClean: `Find the exact eigenvalues of matrix A.`,
         ans: "(1 + √5)/2 and (1 − √5)/2",
         wrong: ["(1 + √3)/2 and (1 − √3)/2", "1 ± √5", "(−1 ± √5)/2"],
         hint: "trace = 1, det = −1 ⇒ λ² − λ − 1 = 0 ⇒ quadratic formula with b = −1, c = −1.",
@@ -5964,6 +6009,7 @@
       title: "Complex & Golden-Ratio Eigenvalues",
       ruleBadge: "Eigenvalues · Complex a ± bi & √5",
       prompt: item.prompt,
+      promptClean: item.promptClean,
       given: [{ type: "matrix", label: "A", data: A }],
       answerType: "choice",
       choices,
@@ -5978,6 +6024,7 @@
     const easyBank = [
       {
         prompt: "A square matrix A is singular (det(A) = 0). Which number is GUARANTEED to be an eigenvalue of A?",
+        promptClean: "A square matrix A is singular. Which number is GUARANTEED to be an eigenvalue of A?",
         ans: "λ = 0 (with eigenspace equal to the nullspace N(A))",
         wrong: ["λ = 1 (always)", "λ = −1 (always)", "No real eigenvalues exist"],
         hint: "det(A) = λ₁ · λ₂ · ... · λₙ = 0 ⇒ at least one λᵢ must be 0!",
@@ -6003,6 +6050,7 @@
     const normalBank = [
       {
         prompt: "Prof. Wang Slide 19: Let A and B be square n×n matrices. Compare the eigenvalues and eigenvectors of AB and BA.",
+        promptClean: "Let A and B be square n×n matrices. Compare the eigenvalues and eigenvectors of AB and BA.",
         ans: "AB and BA have the SAME eigenvalues, but DIFFERENT eigenvectors in general",
         wrong: [
           "AB and BA have both the SAME eigenvalues and the SAME eigenvectors",
@@ -6014,6 +6062,7 @@
       },
       {
         prompt: "Prof. Wang Slide 15–16: How many linearly independent eigenvectors does the shear matrix A = [[3, 5], [0, 3]] have?",
+        promptClean: "How many linearly independent eigenvectors does the matrix A = [[3, 5], [0, 3]] have?",
         ans: "Only 1 independent eigenvector: (1, 0)ᵀ (defective matrix)",
         wrong: [
           "2 independent eigenvectors: (1, 0)ᵀ and (0, 1)ᵀ",
@@ -6041,6 +6090,7 @@
     const hardBank = [
       {
         prompt: "Real Final 2024 Problem I(1): If x ≠ 0 satisfies Ax = λx, why is x ALSO an eigenvector of A² (and with what eigenvalue)?",
+        promptClean: "If x ≠ 0 satisfies Ax = λx, why is x ALSO an eigenvector of A² (and with what eigenvalue)?",
         ans: "A²x = A(Ax) = A(λx) = λ(Ax) = λ²x → same eigenvector x, eigenvalue λ²",
         wrong: [
           "A²x = (Ax)² = λ²x² → eigenvector x², eigenvalue λ²",
@@ -6083,6 +6133,7 @@
       title: "Eigenvalue Concepts & Exam Traps",
       ruleBadge: "L 30–31 · Exam Trap Check",
       prompt: item.prompt,
+      promptClean: item.promptClean,
       given: matA ? [{ type: "matrix", label: "A", data: matA }] : [],
       answerType: "choice",
       choices,
@@ -6104,6 +6155,7 @@
         title: "Find Missing λ via Trace",
         ruleBadge: "Eigenvalues · Trace Shortcut",
         prompt: `You are told that λ₁ = ${l1.toStr()} is one eigenvalue of A. Use the trace shortcut to find the second eigenvalue λ₂.`,
+        promptClean: `You are told that λ₁ = ${l1.toStr()} is one eigenvalue of A. Find the second eigenvalue λ₂.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "scalar",
         answerLabel: "λ₂",
@@ -6169,6 +6221,7 @@
       title: "3×3 Missing Eigenvalue via Trace",
       ruleBadge: "Eigenvalues · 3×3 Trace Formula",
       prompt: `Two eigenvalues of this 3×3 matrix A are λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Use the trace formula to find the third eigenvalue λ₃.`,
+      promptClean: `Two eigenvalues of this 3×3 matrix A are λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Find the third eigenvalue λ₃.`,
       given: [{ type: "matrix", label: "A", data: A }],
       answerType: "scalar",
       answerLabel: "λ₃",
@@ -6232,8 +6285,8 @@
           answerType: "scalar",
           answerLabel: "c",
           expected: cVal,
-          hint: `Two vectors are perpendicular iff u · w = 0: (${a})(${w1}) + c(${w2}) + (${b})(${w3}) = 0.`,
-          explanation: `u · w = ${a * w1} + (${w2})c + ${b * w3} = 0 ⇒ (${w2})c = ${-(a * w1 + b * w3)} ⇒ c = ${cVal.toStr()}.`,
+          hint: `Two vectors are perpendicular iff u · w = 0: (${a})(${w1}) + (${w2})c + (${b})(${w3}) = 0.`,
+          explanation: `u · w = ${a * w1} + (${w2})c + (${b * w3}) = 0 ⇒ (${w2})c = ${-(a * w1 + b * w3)} ⇒ c = ${cVal.toStr()}.`,
           solverPayload: { mode: "vectors", dim: 3, u: [Frac.of(a), cVal, Frac.of(b)], v: w },
         };
       }
@@ -6256,6 +6309,7 @@
         title: "Unit vector u = v / ‖v‖",
         ruleBadge: `Vectors · Unit Vector (${v.length}D)`,
         prompt: `Find the exact unit vector u in the same direction as v (compute ‖v‖ first, then divide each entry by ‖v‖).`,
+        promptClean: "Find the exact unit vector u in the same direction as v.",
         given: [{ type: "vector", label: "v", data: v }],
         answerType: "vector",
         answerLabel: "u",
@@ -6289,6 +6343,7 @@
           title: "Exact angle θ between vectors",
           ruleBadge: "Vectors · Cosine Formula cos θ",
           prompt: "Compute cos θ = (u · v) / (‖u‖ ‖v‖) to find the exact angle θ between u and v.",
+          promptClean: "Find the exact angle θ between u and v.",
           given: [{ type: "vector", label: "u", data: u }, { type: "vector", label: "v", data: v }],
           answerType: "choice",
           choices,
@@ -6350,7 +6405,8 @@
     // EXTREME vec_ortho: 4D fractional orthogonality or 4D unit vector or skewed plane normal
     if (diff === "extreme" && Math.random() < 0.5) {
       if (Math.random() < 0.5) {
-        const quads = [[1, 1, 1, 1, 2], [1, 2, 2, 4, 5], [2, 2, 3, 6, 7], [1, 2, 4, 4, 6]];
+        // Exact 4D integer Pythagorean quadruples: a² + b² + c² + d² = norm²
+        const quads = [[1, 1, 1, 1, 2], [1, 2, 2, 4, 5], [1, 1, 3, 5, 6], [2, 2, 4, 5, 7], [1, 4, 4, 4, 7]];
         const q = pick(quads);
         const norm = q[4];
         const vRaw = shuffle(q.slice(0, 4).map(x => x * pick([-1, 1])));
@@ -6361,6 +6417,7 @@
           title: "4D exact unit vector",
           ruleBadge: "Extreme · 4D Unit Vector u = v / ‖v‖",
           prompt: "Compute ‖v‖ in ℝ⁴ and enter the exact 4D unit vector u = v / ‖v‖.",
+          promptClean: "Find the exact 4D unit vector u in the same direction as v.",
           given: [{ type: "vector", label: "v", data: v }],
           answerType: "vector",
           answerLabel: "u",
@@ -6406,6 +6463,7 @@
           title: "Normal vector perpendicular to u and v",
           ruleBadge: "Midterm 2024 & Model Test 3 · Plane Normal w ⊥ u, v",
           prompt: "Find ANY non-zero vector w ∈ ℝ³ perpendicular to BOTH u and v (a normal vector to the plane spanned by u and v). Any non-zero scalar multiple is accepted!",
+          promptClean: "Find ANY non-zero vector w ∈ ℝ³ perpendicular to BOTH u and v.",
           given: [{ type: "vector", label: "u", data: u }, { type: "vector", label: "v", data: v }],
           answerType: "vector",
           answerLabel: "w",
@@ -6464,13 +6522,14 @@
       const b = randNonZero(-2, 2);
       const c = randNonZero(-3, 3);
       const polyStr = fmtPolyExpr([c, b, 1], "x");
-      const matStr = fmtPolyExpr([c, b, 1], "A").replace(/([+-]\s*\d+)$/, "$1I");
+      const matStr = fmtPolyExpr([c, b, 1], "A").replace(/([+−-])\s*1$/, "$1 I").replace(/([+−-]\s*\d+)$/, "$1I");
       const res = evalMatPoly(A, [Frac.of(c), Frac.of(b), Frac.ONE]);
       return {
         genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
         title: "Quadratic matrix polynomial f(A)",
         ruleBadge: "Midterm 2025 · Matrix Polynomial f(A)",
-        prompt: `Given f(x) = ${polyStr}, compute the exact 2×2 matrix f(A). (Remember: the constant term ${c} becomes ${c}I, NOT adding ${c} to every entry!)`,
+        prompt: `Given f(x) = ${polyStr}, compute the exact 2×2 matrix f(A). (Remember: the constant term ${c} becomes ${c === 1 ? "I" : (c === -1 ? "−I" : `${c}I`)}, NOT adding ${c} to every entry!)`,
+        promptClean: `Given f(x) = ${polyStr}, compute the exact 2×2 matrix f(A).`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "f(A)",
@@ -6518,6 +6577,7 @@
           title: `Shear matrix power A^${nPow}`,
           ruleBadge: `Powers · Shear Pattern A^${nPow}`,
           prompt: `Spot the pattern from A² and A³ to compute the exact matrix A^${nPow} (do NOT multiply ${nPow} times!).`,
+          promptClean: `Compute the exact 2×2 matrix A^${nPow}.`,
           given: [{ type: "matrix", label: "A", data: A }],
           answerType: "matrix",
           answerLabel: `A^${nPow}`,
@@ -6537,6 +6597,7 @@
         title: `3×3 Jordan power A^${nPow}`,
         ruleBadge: `Model Test 2 · Nilpotent Trick (I + N)^${nPow}`,
         prompt: `Find the pattern for Aⁿ and compute the exact 3×3 matrix A^${nPow}.`,
+        promptClean: `Compute the exact 3×3 matrix A^${nPow}.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: `A^${nPow}`,
@@ -6560,6 +6621,7 @@
           title: `Extreme rotation power J^${nPow}`,
           ruleBadge: `Extreme · J⁴ = −4I ⇒ J^${nPow}`,
           prompt: `Use J² and J⁴ = −4I to compute the exact 2×2 matrix J^${nPow}.`,
+          promptClean: `Compute the exact 2×2 matrix J^${nPow}.`,
           given: [{ type: "matrix", label: "J", data: J }],
           answerType: "matrix",
           answerLabel: `J^${nPow}`,
@@ -6579,6 +6641,7 @@
           title: `3×3 Nilpotent binomial (I + N)^${k}`,
           ruleBadge: `Extreme · Nilpotent N³ = 0`,
           prompt: `Notice N³ = 0. Use the binomial expansion to compute the exact 3×3 matrix (I + N)^${k}.`,
+          promptClean: `Compute the exact 3×3 matrix (I + N)^${k}.`,
           given: [{ type: "matrix", label: "N", data: N }],
           answerType: "matrix",
           answerLabel: `(I + N)^${k}`,
@@ -6596,7 +6659,8 @@
         genId: "mat_poly", topic: "algebra", section: "§2.4", difficulty: diff,
         title: "3×3 Cubic matrix polynomial f(A)",
         ruleBadge: "Extreme · 3×3 Cubic f(A)",
-        prompt: `Compute the exact 3×3 matrix f(A) for f(x) = ${polyStr} (remember: constant ${d} becomes ${d}I!).`,
+        prompt: `Compute the exact 3×3 matrix f(A) for f(x) = ${polyStr} (remember: constant ${d} becomes ${d === 1 ? "I" : (d === -1 ? "−I" : `${d}I`)}!).`,
+        promptClean: `Compute the exact 3×3 matrix f(A) for f(x) = ${polyStr}.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "f(A)",
@@ -6629,6 +6693,7 @@
           title: `Rank-1 high power A^${nPow}`,
           ruleBadge: `Model Test 3 · Rank-1 Trick A² = (${b.t})A`,
           prompt: `Compute A² first to spot the rank-1 pattern, then find the exact 3×3 matrix A^${nPow}.`,
+          promptClean: `Compute the exact 3×3 matrix A^${nPow}.`,
           given: [{ type: "matrix", label: "A", data: A }],
           answerType: "matrix",
           answerLabel: `A^${nPow}`,
@@ -6648,6 +6713,7 @@
         title: `Rank-1 binomial power (I + A)^${mPow}`,
         ruleBadge: `Model Test 3 · (I + A)^${mPow} Shortcut`,
         prompt: `Compute A² first, then use the binomial shortcut to find the exact 3×3 matrix (I + A)^${mPow}.`,
+        promptClean: `Compute the exact 3×3 matrix (I + A)^${mPow}.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: `(I + A)^${mPow}`,
@@ -6669,6 +6735,7 @@
         title: `Scaled rotation power J^${nPow}`,
         ruleBadge: `Model Test 3 · J⁴ = −4I Shortcut`,
         prompt: `Compute J² and J⁴ first, then find the exact 2×2 matrix J^${nPow}.`,
+        promptClean: `Compute the exact 2×2 matrix J^${nPow}.`,
         given: [{ type: "matrix", label: "J", data: J }],
         answerType: "matrix",
         answerLabel: `J^${nPow}`,
@@ -6709,6 +6776,7 @@
           title: "Solve Qx = b using Q⁻¹",
           ruleBadge: "Model Test 2 · x = Q⁻¹b",
           prompt: "You are already given the inverse Q⁻¹ below. Use it directly to solve Qx = b for x (no elimination needed!).",
+          promptClean: "Given Q⁻¹ and b below, solve Qx = b for x.",
           given: [{ type: "matrix", label: "Q⁻¹", data: Qinv }, { type: "vector", label: "b", data: b }],
           answerType: "vector",
           answerLabel: "x",
@@ -6775,6 +6843,7 @@
           title: `Extreme 3×3 equation AX = B${kStr}`,
           ruleBadge: "Extreme · 3×3 Fractional (A − kI)X = B",
           prompt: `Solve the 3×3 matrix equation AX = B${kStr} for the exact 3×3 matrix X (fractions expected!).`,
+          promptClean: `Solve the 3×3 matrix equation AX = B${kStr} for the exact 3×3 matrix X.`,
           given: [{ type: "matrix", label: "A", data: A }, { type: "matrix", label: "B", data: B }],
           answerType: "matrix",
           answerLabel: "X",
@@ -6799,14 +6868,7 @@
           hint: "Move 4I right: A(A² + A − 2I) = 4I, then divide both sides by 4!",
           explanation: "A · [(1/4)(A² + A − 2I)] = I ⇒ A⁻¹ = (1/4)(A² + A − 2I).",
         },
-        {
-          prompt: "Let A satisfy A² − 3A + I = 0. What is (A − 2I)⁻¹ in terms of A and I?",
-          correct: "I − A",
-          wrong: ["A − I", "(1/2)(A − I)", "A − 3I"],
-          hint: "Compute (A − 2I)(A − I) = A² − 3A + 2I = (A² − 3A + I) + I = I! Wait: check the sign carefully!",
-          explanation: "Actually (A − 2I)(A − I) = A² − 3A + 2I = 0 + I = I ⇒ wait, let's check: (A−2I)(A−I) = A²−3A+2I = (A²−3A+I)+I = +I! Let's fix sign in bank.",
-        },
-      ].slice(0, 2);
+      ];
       const cm = pick(cubicBank);
       return {
         genId: "inv_eq", topic: "inverse", section: "§2.5", difficulty: diff,
@@ -6871,6 +6933,7 @@
       },
       {
         prompt: "Let A satisfy A² − 2A − 3I = 0. What is (A − 3I)⁻¹? Wait — careful! Factor A² − 2A − 3I = 0 first: what is (A − I)⁻¹?",
+        promptClean: "Let A satisfy A² − 2A − 3I = 0. What is (A − I)⁻¹ in terms of A and I?",
         correct: "(1/4)(A − I)",
         wrong: ["(1/3)(A − 2I)", "(1/2)(A − I)", "(A − I) is always singular"],
         hint: "Complete the square: (A − I)² = A² − 2A + I = 4I!",
@@ -6897,6 +6960,7 @@
       title: "Polynomial & nilpotent inverse identity",
       ruleBadge: "Model Test 3 · Algebraic Inverse Proof",
       prompt: pm.prompt,
+      promptClean: pm.promptClean,
       given: [],
       answerType: "choice",
       choices: shuffle([pm.correct, ...pm.wrong]).map(lbl => ({ id: lbl, label: lbl })),
@@ -6954,7 +7018,9 @@
         v[dim - 1] = new Frac(BigInt(randNonZero(-5, 5)), 3n);
       }
       const va = analyzeVectors(u, v, c1, c2);
-      const sign2 = c2.isNeg() ? ` − ${c2.abs().toStr()}` : ` + ${c2.toStr()}`;
+      const absC2 = c2.abs();
+      const fmtC2 = absC2.d > 1n ? `(${absC2.toStr()})` : absC2.toStr();
+      const sign2 = c2.isNeg() ? ` − ${fmtC2}` : ` + ${fmtC2}`;
       return {
         genId, topic: "vectors", section: "§1.1", difficulty: diff,
         title: "Linear combination",
@@ -6986,11 +7052,11 @@
             return {
               genId, topic: "vectors", section: "§3.3", difficulty: diff,
               title: "Shifted 3D box volume",
-              prompt: `Find the volume of the parallelepiped with base vertex O = (${O.map(x => x.toStr()).join(", ")}) and adjacent corners P1, P2, P3`,
+              prompt: `Find the volume of the parallelepiped with base vertex O = (${O.map(x => x.toStr()).join(", ")}) and adjacent corners P₁, P₂, P₃`,
               given: [
-                { type: "vector", label: "P1", data: a },
-                { type: "vector", label: "P2", data: b },
-                { type: "vector", label: "P3", data: c },
+                { type: "vector", label: "P₁", data: a },
+                { type: "vector", label: "P₂", data: b },
+                { type: "vector", label: "P₃", data: c },
               ],
               answerType: "scalar",
               answerLabel: "Volume",
@@ -7014,13 +7080,13 @@
           return {
             genId, topic: "vectors", section: "§3.3", difficulty: diff,
             title: "2D triangle area",
-            prompt: `Compute the exact area of the triangle with vertices P1 = (${p1[0].toStr()}, ${p1[1].toStr()}), P2 = (${p2[0].toStr()}, ${p2[1].toStr()}), and P3 = (${p3[0].toStr()}, ${p3[1].toStr()})`,
+            prompt: `Compute the exact area of the triangle with vertices P₁ = (${p1[0].toStr()}, ${p1[1].toStr()}), P₂ = (${p2[0].toStr()}, ${p2[1].toStr()}), and P₃ = (${p3[0].toStr()}, ${p3[1].toStr()})`,
             given: [],
             answerType: "scalar",
             answerLabel: "Area",
             expected: tri.area,
-            hint: "Shift P1 to the origin: edges e1 = P2 - P1 and e2 = P3 - P1, then Area = |det([e1; e2])| / 2",
-            explanation: `e1 = (${tri.edge1[0].toStr()}, ${tri.edge1[1].toStr()}), e2 = (${tri.edge2[0].toStr()}, ${tri.edge2[1].toStr()}), det = ${tri.det3.toStr()} → Area = |${tri.det3.toStr()}| / 2 = ${tri.area.toStr()}`,
+            hint: "Shift P₁ to the origin: edges e₁ = P₂ − P₁ and e₂ = P₃ − P₁, then Area = |det([e₁; e₂])| / 2",
+            explanation: `e₁ = (${tri.edge1[0].toStr()}, ${tri.edge1[1].toStr()}), e₂ = (${tri.edge2[0].toStr()}, ${tri.edge2[1].toStr()}), det = ${tri.det3.toStr()} → Area = |${tri.det3.toStr()}| / 2 = ${tri.area.toStr()}`,
             solverPayload: { mode: "vectors", triP: [p1, p2, p3] },
           };
         }
@@ -7039,6 +7105,7 @@
           title: "Extreme triple product (2×4 · 4×3 · 3×2)",
           ruleBadge: "Extreme · Midterm 2025 Triple Product",
           prompt: "Compute the exact 2×2 triple matrix product CAB (tip: choose the grouping C(AB) or (CA)B that does fewer multiplications!).",
+          promptClean: "Compute the exact 2×2 triple matrix product CAB.",
           given: [
             { type: "matrix", label: "C", data: C },
             { type: "matrix", label: "A", data: A },
@@ -7066,6 +7133,7 @@
             title: "Triple product CAB (C = Bᵀ)",
             ruleBadge: "Midterm 2024 Style · Triple Product CAB",
             prompt: "Compute the exact 2×2 triple product CAB where C = Bᵀ (tip: compute AB first, then multiply by C on the left!).",
+            promptClean: "Compute the exact 2×2 triple product CAB.",
             given: [
               { type: "matrix", label: "C", data: C },
               { type: "matrix", label: "A", data: A },
@@ -7159,6 +7227,7 @@
         genId, topic: "algebra", section: "§2.7", difficulty: diff,
         title: `Symmetric product AᵀA (${n}×${n})`,
         prompt: `Compute the guaranteed symmetric ${n}×${n} matrix AᵀA from this ${m}×${n} matrix A`,
+        promptClean: `Compute the ${n}×${n} matrix AᵀA from this ${m}×${n} matrix A.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "AᵀA",
@@ -7175,6 +7244,7 @@
         genId, topic: "elimination", section: "§2.6", difficulty: diff,
         title: "LU factorization (find U)",
         prompt: "Eliminate A to upper triangular U in A = LU (zero row swaps needed)",
+        promptClean: "Find the upper triangular factor U in A = LU.",
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "U",
@@ -7191,6 +7261,7 @@
         genId, topic: "elimination", section: "§2.6", difficulty: diff,
         title: "LU factorization (find L)",
         prompt: "Find the unit lower triangular factor L in A = LU (diagonal entries are 1, zero row swaps needed)",
+        promptClean: "Find the unit lower triangular factor L in A = LU.",
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "L",
@@ -7259,6 +7330,7 @@
           title: "Extreme 4×4 Two-step LU solve",
           ruleBadge: "Extreme · 4×4 Forward + Backward Sub",
           prompt: "Solve the 4×4 system LUx = b in two stages: first solve Lc = b (forward substitution), then solve Ux = c (backward substitution).",
+          promptClean: "Given L, U, and b, solve Lc = b for c and Ux = c for x.",
           given: [
             { type: "matrix", label: "L", data: L },
             { type: "matrix", label: "U", data: U },
@@ -7288,6 +7360,7 @@
           title: "Two-step LU solve (Lc = b, Ux = c)",
           ruleBadge: "Model Test 2 · Forward + Backward Substitution",
           prompt: "Using the given factorization A = LU, solve Ax = b in two stages: first solve Lc = b for c (forward substitution), then solve Ux = c for x (backward substitution).",
+          promptClean: "Given A = LU and b, solve Lc = b for c and Ux = c for x.",
           given: [
             { type: "matrix", label: "L", data: L },
             { type: "matrix", label: "U", data: U },
@@ -7336,6 +7409,7 @@
         genId, topic: "inverse", section: "§2.5", difficulty: diff,
         title: "2×2 matrix inverse",
         prompt: `Compute the exact inverse A⁻¹ of this 2×2 matrix${hasFractionalEntry(inverse) ? " (enter exact fractions like 1/3)" : ""}`,
+        promptClean: "Compute the exact inverse A⁻¹ of this 2×2 matrix.",
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "A⁻¹",
@@ -7354,6 +7428,7 @@
         title: `${sz}×${sz} matrix inverse`,
         ruleBadge: sz === 4 ? "Extreme · 4×4 Matrix Inverse" : undefined,
         prompt: `Compute the exact inverse A⁻¹ of this ${sz}×${sz} matrix (det(A) = ${d.toStr()}${hasFractionalEntry(inverse) ? ", exact fractions" : ", all integers"})`,
+        promptClean: `Compute the exact inverse A⁻¹ of this ${sz}×${sz} matrix.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "A⁻¹",
@@ -7375,6 +7450,7 @@
         title: `Single entry (A⁻¹)_{${i + 1},${j + 1}} (${sz}×${sz})`,
         ruleBadge: sz === 4 ? "Extreme · 4×4 Cofactor Inverse Entry" : undefined,
         prompt: `Without inverting the entire ${sz}×${sz} matrix, find ONLY the single entry (A⁻¹)_{${i + 1},${j + 1}} (Row ${i + 1}, Col ${j + 1} of A⁻¹). Hint: det(A) = ${d.toStr()}`,
+        promptClean: `Find the single entry (A⁻¹)_{${i + 1},${j + 1}} (Row ${i + 1}, Col ${j + 1} of A⁻¹) of this ${sz}×${sz} matrix A.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "scalar",
         answerLabel: `(A⁻¹)_{${i + 1},${j + 1}}`,
@@ -7418,6 +7494,7 @@
             title: `Extreme ${sz}×${sz}: det(A) & det(2C)`,
             ruleBadge: `Extreme · ${sz}×${sz} Cofactor Identity det(2C)`,
             prompt: `Compute det(A) for this ${sz}×${sz} matrix A, then let C be its cofactor matrix (ACᵀ = (det A)I) and find det(2C).`,
+            promptClean: `Compute det(A) for this ${sz}×${sz} matrix A, then let C be its cofactor matrix and find det(2C).`,
             given: [{ type: "matrix", label: "A", data: A }],
             answerType: "pair",
             answerLabels: ["det(A)", "det(2C)"],
@@ -7448,21 +7525,24 @@
         };
       }
 
-      // HITSZ Final 2024 Problem II: concrete 3x3 compute det(A) AND det(C) where AC^T = (det A)I
+      // HITSZ Final 2024 Problem II: concrete n×n compute det(A) AND det(C) where AC^T = (det A)I
       if (diff === "hard" && Math.random() < 0.5) {
         const { A, det: d } = buildVerifiedDet("normal");
-        const detC = d.mul(d);
+        const sz = A.length;
+        let detC = Frac.ONE;
+        for (let p = 0; p < sz - 1; p++) detC = detC.mul(d);
         return {
           genId, topic: "determinant", section: "§3.2", difficulty: diff,
-          title: "Final 2024: det(A) & cofactor det(C)",
+          title: `Final 2024: ${sz}×${sz} det(A) & cofactor det(C)`,
           ruleBadge: "Final 2024 Problem II · ACᵀ = (det A)I ⇒ det(C)",
-          prompt: "First compute det(A) for this 3×3 matrix A. Then let C be the cofactor matrix satisfying ACᵀ = (det A)I and find det(C).",
+          prompt: `First compute det(A) for this ${sz}×${sz} matrix A. Then let C be the cofactor matrix satisfying ACᵀ = (det A)I and find det(C).`,
+          promptClean: `Compute det(A) for this ${sz}×${sz} matrix A, then let C be its cofactor matrix and find det(C).`,
           given: [{ type: "matrix", label: "A", data: A }],
           answerType: "pair",
           answerLabels: ["det(A)", "det(C)"],
           expected: [d, detC],
-          hint: "Take determinants of both sides of ACᵀ = (det A)I: det(A)·det(Cᵀ) = (det A)³ ⇒ det(C) = (det A)² (for 3×3)!",
-          explanation: `det(A) = ${d.toStr()}. From ACᵀ = (det A)I, taking det gives det(A)·det(C) = (det A)³ ⇒ det(C) = (det A)² = (${d.toStr()})² = ${detC.toStr()}.`,
+          hint: `Take determinants of both sides of ACᵀ = (det A)I: det(A)·det(Cᵀ) = (det A)^${sz} ⇒ det(C) = (det A)^${sz - 1} (for ${sz}×${sz})!`,
+          explanation: `det(A) = ${d.toStr()}. From ACᵀ = (det A)I, taking det gives det(A)·det(C) = (det A)^${sz} ⇒ det(C) = (det A)^${sz - 1} = (${d.toStr()})^${sz - 1} = ${detC.toStr()}.`,
           solverPayload: { mode: "determinant", A },
         };
       }
@@ -7503,6 +7583,7 @@
         {
           label: `det(C)`,
           prompt: `Suppose A is an invertible ${n}×${n} matrix with det(A) = ${dVal.toStr()}, and C is its cofactor matrix satisfying ACᵀ = (det A)I. Compute det(C).`,
+          promptClean: `Suppose A is an invertible ${n}×${n} matrix with det(A) = ${dVal.toStr()}, and C is its cofactor matrix. Compute det(C).`,
           expected: detCVal,
           hint: `Take det of both sides of ACᵀ = (det A)I: det(A)·det(Cᵀ) = (det A)^${n} ⇒ det(C) = (det A)^${n - 1}!`,
           explanation: `det(C) = det(Cᵀ) = (det A)^(${n}−1) = (${dVal.toStr()})^${n - 1} = ${detCVal.toStr()}.`,
@@ -7513,6 +7594,7 @@
         genId, topic: "determinant", section: "§3.1", difficulty: diff,
         title: "Determinant identity",
         prompt: chosen.prompt,
+        promptClean: chosen.promptClean,
         given: [],
         answerType: "scalar",
         answerLabel: chosen.label,
@@ -7531,16 +7613,17 @@
       const cr = cramersRule(A, b);
       const colIdx = randInt(0, n - 1);
       const target = cr.results[colIdx];
+      const subDigit = ["₁", "₂", "₃", "₄"][colIdx] || String(colIdx + 1);
       return {
         genId, topic: "determinant", section: "§3.3", difficulty: diff,
-        title: `Cramer's rule (find x${colIdx + 1})`,
-        prompt: `Using Cramer's rule on Ax = b, find the exact value of x${colIdx + 1}`,
+        title: `Cramer's rule (find x${subDigit})`,
+        prompt: `Using Cramer's rule on Ax = b, find the exact value of x${subDigit}`,
         given: [{ type: "matrix", label: "A", data: A }, { type: "vector", label: "b", data: b }],
         answerType: "scalar",
-        answerLabel: `x${colIdx + 1}`,
+        answerLabel: `x${subDigit}`,
         expected: target.x,
-        hint: `Replace Column ${colIdx + 1} of A with b to form B${colIdx + 1}, then x${colIdx + 1} = det(B${colIdx + 1}) / det(A)`,
-        explanation: `det(A) = ${cr.detA.toStr()}, det(B${colIdx + 1}) = ${target.detB.toStr()} → x${colIdx + 1} = ${target.detB.toStr()} / ${cr.detA.toStr()} = ${target.x.toStr()}`,
+        hint: `Replace Column ${colIdx + 1} of A with b to form B${subDigit}, then x${subDigit} = det(B${subDigit}) / det(A)`,
+        explanation: `det(A) = ${cr.detA.toStr()}, det(B${subDigit}) = ${target.detB.toStr()} → x${subDigit} = ${target.detB.toStr()} / ${cr.detA.toStr()} = ${target.x.toStr()}`,
         solverPayload: { mode: "determinant", A, b, tab: "cramer" },
       };
     }
@@ -7556,6 +7639,7 @@
         title: `Cofactor C_{${i + 1},${j + 1}} (${sz}×${sz})`,
         ruleBadge: sz === 4 ? "Extreme · 4×4 Cofactor (3×3 Minor)" : undefined,
         prompt: `Compute the exact cofactor C_{${i + 1},${j + 1}} = (-1)^(${i + 1}+${j + 1}) det(M_{${i + 1},${j + 1}}) of this ${sz}×${sz} matrix A`,
+        promptClean: `Compute the exact cofactor C_{${i + 1},${j + 1}} of this ${sz}×${sz} matrix A.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "scalar",
         answerLabel: `C_{${i + 1},${j + 1}}`,
@@ -7571,15 +7655,15 @@
       return {
         genId, topic: "determinant", section: "§3.2", difficulty: diff,
         title: "Cofactor matrix C & ACᵀ",
-        prompt: "Find the full 3×3 cofactor matrix C = [Cᵢⱼ], then compute the product ACᵀ",
+        prompt: "Find the full 3×3 cofactor matrix C = [C_{ij}], then compute the product ACᵀ",
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "multi_matrix",
         expectedMatrices: [
           { label: "C", data: C },
           { label: "ACᵀ", data: ACT },
         ],
-        hint: "Each entry is Cᵢⱼ = (-1)^(i+j) det(Mᵢⱼ) using the checkerboard (+ - + / - + - / + - +). Then ACᵀ always equals (det A)·I!",
-        explanation: `Every cofactor Cᵢⱼ = (-1)^(i+j) det(Mᵢⱼ) builds C, and multiplying A by Cᵀ gives ACᵀ = (${d.toStr()})I = det(A)·I`,
+        hint: "Each entry is C_{ij} = (-1)^(i+j) det(M_{ij}) using the checkerboard (+ - + / - + - / + - +). Then ACᵀ always equals (det A)·I!",
+        explanation: `Every cofactor C_{ij} = (-1)^(i+j) det(M_{ij}) builds C, and multiplying A by Cᵀ gives ACᵀ = (${d.toStr()})I = det(A)·I`,
         solverPayload: { mode: "inverse", invTab: "cof", A },
       };
     }
@@ -7610,6 +7694,7 @@
         genId, topic: "subspaces", section: "§4.1", difficulty: diff,
         title: "Column space C(A)",
         prompt: cs.prompt,
+        promptClean: cs.promptClean,
         ruleBadge: cs.ruleBadge,
         given: cs.given || [],
         answerType: "choice",
@@ -7627,6 +7712,7 @@
         genId, topic: "subspaces", section: "§4.3", difficulty: diff,
         title: "Complete solution Ax = b",
         prompt: ax.prompt,
+        promptClean: ax.promptClean,
         ruleBadge: ax.ruleBadge,
         given: ax.given,
         answerType: "multi_matrix",
@@ -7644,6 +7730,7 @@
         genId, topic: "subspaces", section: "§4.3", difficulty: diff,
         title: "Solvability condition on b",
         prompt: ac.prompt,
+        promptClean: ac.promptClean,
         ruleBadge: ac.ruleBadge,
         given: ac.given,
         answerType: "b_equation",
@@ -7678,6 +7765,7 @@
         genId, topic: "subspaces", section: "§4.3", difficulty: diff,
         title: ap.mode === "d" ? "Find unknown d in b" : "Find unknown q in A",
         prompt: ap.prompt,
+        promptClean: ap.promptClean,
         ruleBadge: ap.ruleBadge,
         given: ap.given,
         answerType: ap.answerType,
@@ -7698,6 +7786,7 @@
         genId, topic: "subspaces", section: "§4.4", difficulty: diff,
         title: "Independence & Basis",
         prompt: ib.prompt,
+        promptClean: ib.promptClean,
         ruleBadge: ib.ruleBadge,
         given: ib.given || [],
         answerType: "choice",
@@ -7715,6 +7804,7 @@
         genId, topic: "subspaces", section: "§4.4", difficulty: diff,
         title: "Bases of C(A), C(Aᵀ) & N(A)",
         prompt: b3.prompt,
+        promptClean: b3.promptClean,
         ruleBadge: b3.ruleBadge,
         given: b3.given,
         answerType: "multi_matrix",
@@ -7731,6 +7821,7 @@
         genId, topic: "subspaces", section: "§4.4", difficulty: diff,
         title: "Complete a basis for ℝ³",
         prompt: cb.prompt,
+        promptClean: cb.promptClean,
         ruleBadge: cb.ruleBadge,
         given: cb.given,
         answerType: "vector",
@@ -7757,6 +7848,7 @@
         genId, topic: "subspaces", section: "§4.2", difficulty: diff,
         title: "Nullspace special solution",
         prompt: `Find the special solution vector s in N(A) satisfying As = 0 (setting free variable x${freeCol + 1} = 1)`,
+        promptClean: "Find the special solution vector s in N(A) satisfying As = 0 (set the free variable to 1).",
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "vector",
         answerLabel: "s",
@@ -7773,6 +7865,7 @@
         genId, topic: "subspaces", section: "§4.2", difficulty: diff,
         title: "Reduced row echelon form R",
         prompt: `Row-reduce this ${sub.m}×${sub.n} matrix A completely to its Reduced Row Echelon Form R (pivots = 1, zeros above and below pivots)`,
+        promptClean: `Row-reduce this ${sub.m}×${sub.n} matrix A to its Reduced Row Echelon Form R.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "matrix",
         answerLabel: "R",
@@ -7811,6 +7904,7 @@
       genId: "rank_null", topic: "subspaces", section: "§4.2", difficulty: diff,
       title: "Rank and nullity",
       prompt: `Find the rank r = dim C(A) and nullity (n − r) = dim N(A) of this ${sub.m}×${sub.n} matrix`,
+      promptClean: `Find the rank r and nullity of this ${sub.m}×${sub.n} matrix A.`,
       given: [{ type: "matrix", label: "A", data: A }],
       answerType: "pair",
       answerLabels: ["Rank r", "Nullity n − r"],
