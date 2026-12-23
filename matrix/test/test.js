@@ -19,6 +19,7 @@
     attemptsUsed: [],
     locked: [],
     grades: [],
+    finalReview: null, // [{ qFull, grade }] computed on submit when showResultsAtEnd is true
     current: 0,
     startTime: 0,
     elapsedSec: 0,
@@ -32,6 +33,22 @@
 
   function getMaxAttempts() {
     return Number((state.test && state.test.settings && state.test.settings.maxAttempts) || 0);
+  }
+
+  function shouldShowResultsAtEnd() {
+    return Boolean(state.test && state.test.settings && state.test.settings.showResultsAtEnd);
+  }
+
+  function buildFinalReview() {
+    const items = [];
+    for (let i = 0; i < state.questions.length; i++) {
+      const qFull = S.unpackVerifier(state.questions[i]);
+      const hasKey = Boolean(qFull && (qFull.expected !== undefined || (Array.isArray(qFull.expectedMatrices) && qFull.expectedMatrices.length)));
+      if (!hasKey) return null;
+      const grade = E.gradeExamAnswer(qFull, state.answers[i]);
+      items.push({ qFull, grade });
+    }
+    return items.length ? items : null;
   }
 
   function storageKeyFor(slug) {
@@ -245,6 +262,7 @@
     state.attemptsUsed = state.questions.map(() => 0);
     state.locked = state.questions.map(() => false);
     state.grades = state.questions.map(() => null);
+    state.finalReview = null;
     state.current = 0;
     state.startTime = Date.now();
     state.elapsedSec = 0;
@@ -279,7 +297,10 @@
 
   async function submitAttempt(force = false) {
     const unanswered = state.answers.filter(a => !S.hasAnyInput(a)).length;
-    if (!force && unanswered > 0 && !state.confirmSubmit) {
+    const unchecked = getMaxAttempts() > 0
+      ? state.questions.filter((_, i) => !(state.locked && state.locked[i])).length
+      : 0;
+    if (!force && (unanswered > 0 || unchecked > 0) && !state.confirmSubmit) {
       state.confirmSubmit = true;
       render();
       return;
@@ -319,8 +340,10 @@
 
       clearActiveAttempt();
       hideReloadModal();
+      state.finalReview = shouldShowResultsAtEnd() ? buildFinalReview() : null;
       state.phase = "done";
       render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       state.phase = "active";
       state.confirmSubmit = false;
@@ -400,6 +423,7 @@
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(diff)}</span>
               <span class="status-pill neutral">${timerMin > 0 ? `${timerMin} min limit` : "Untimed"}</span>
               ${maxAtt > 0 ? `<span class="status-pill neutral">+${maxAtt} extra ${maxAtt === 1 ? "attempt" : "attempts"} / question</span>` : ""}
+              ${shouldShowResultsAtEnd() ? `<span class="status-pill neutral">Score &amp; answers shown after submit</span>` : ""}
             </div>
 
             <form id="student-name-form" style="display:flex;flex-direction:column;gap:14px;">
@@ -420,7 +444,93 @@
     }
 
     if (state.phase === "done") {
+      const total = state.questions.length;
       const answeredCount = state.answers.filter(S.hasAnyInput).length;
+      const review = state.finalReview;
+
+      if (shouldShowResultsAtEnd() && Array.isArray(review) && review.length === total) {
+        const rightCount = review.filter(r => r.grade && r.grade.correct).length;
+        const wrongCount = total - rightCount;
+        const pct = total ? Math.round((rightCount / total) * 100) : 0;
+        const scoreCls = pct >= 80 ? "pos" : (pct < 50 ? "neg" : "accent");
+        const maxAtt = getMaxAttempts();
+
+        const reviewCardsHtml = review.map(({ qFull, grade }, i) => {
+          const ok = Boolean(grade && grade.correct);
+          const usedAtt = (state.attemptsUsed && state.attemptsUsed[i]) || 0;
+          return `
+            <div class="review-item ${ok ? "is-correct" : "is-wrong"}">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
+                  <span class="status-pill neutral">${S.escapeHtml(qFull.section)} · ${S.formatMathHtml(qFull.title)}</span>
+                  ${maxAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${maxAtt + 1} ${usedAtt === 1 ? "try" : "tries"}</span>` : ""}
+                </div>
+                ${grade && !ok ? `<span class="config-hint">${grade.rightCount} of ${grade.totalCount} cells right${grade.note ? ` · ${S.formatMathHtml(grade.note)}` : ""}</span>` : ""}
+              </div>
+              <p class="exam-q-prompt" style="font-size:14px;">${S.formatMathHtml(qFull.prompt)}</p>
+              ${S.renderGiven(qFull.given)}
+              <div class="review-compare">
+                <div class="review-pane review-pane-user">
+                  <div class="review-pane-head">
+                    <span class="review-pane-title">Your answer</span>
+                    <span class="review-pane-tag ${ok ? "is-pos" : "is-neg"}">${ok ? "Verified" : "Needs fix"}</span>
+                  </div>
+                  <div class="eq-flow">${S.renderUserSolution(qFull, state.answers[i], grade)}</div>
+                </div>
+                <div class="review-pane review-pane-exact">
+                  <div class="review-pane-head">
+                    <span class="review-pane-title">Exact solution</span>
+                    <span class="review-pane-tag">Reference</span>
+                  </div>
+                  <div class="eq-flow">${S.renderExpectedSolution(qFull)}</div>
+                </div>
+              </div>
+              ${qFull.explanation ? `<div class="info-banner"><strong>Derivation:</strong> ${S.formatMathHtml(qFull.explanation)}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+
+        return `
+          <main class="student-main">
+            <section class="card" style="display:flex;flex-direction:column;gap:16px;">
+              <span class="status-pill pos" style="align-self:flex-start;"><span class="dot"></span>Submitted</span>
+              <div>
+                <h1 class="auth-title">Thank you, ${S.escapeHtml(state.studentName)}</h1>
+                <p class="auth-sub">Your answers for <strong>${S.escapeHtml(state.test.title)}</strong> have been recorded.</p>
+              </div>
+              <div class="stat-row">
+                <div class="stat-card">
+                  <span class="stat-label">Questions answered</span>
+                  <span class="stat-value">${answeredCount} / ${total}</span>
+                  <span class="stat-note">${answeredCount === total ? "All questions filled" : `${total - answeredCount} left blank`}</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Questions right</span>
+                  <span class="stat-value ${scoreCls}">${rightCount} / ${total}</span>
+                  <span class="stat-note">${wrongCount === 0 ? "Every question exact" : `${wrongCount} to review`}</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Score</span>
+                  <span class="stat-value ${scoreCls}">${pct}%</span>
+                  <span class="stat-note">Exact rational accuracy</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Time</span>
+                  <span class="stat-value">${S.formatDuration(state.elapsedSec)}</span>
+                  <span class="stat-note">${total ? `~${Math.round(state.elapsedSec / total)}s / question` : ""}</span>
+                </div>
+              </div>
+            </section>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <h2 class="card-title">Question-by-question answers</h2>
+              ${reviewCardsHtml}
+            </div>
+          </main>
+        `;
+      }
+
       return `
         <main class="auth-main">
           <div class="auth-card" style="max-width:480px;">
@@ -431,12 +541,14 @@
             </div>
             <div class="stat-row">
               <div class="stat-card">
-                <span class="stat-label">Answered</span>
-                <span class="stat-value">${answeredCount} / ${state.questions.length}</span>
+                <span class="stat-label">Questions filled</span>
+                <span class="stat-value">${answeredCount} of ${total}</span>
+                <span class="stat-note">Pending grading — instructor reviews score</span>
               </div>
               <div class="stat-card">
                 <span class="stat-label">Time</span>
                 <span class="stat-value">${S.formatDuration(state.elapsedSec)}</span>
+                <span class="stat-note">Recorded on submit</span>
               </div>
             </div>
           </div>
@@ -506,9 +618,15 @@
       }
     }
 
+    const unansweredLeft = total - state.answers.filter(S.hasAnyInput).length;
+    const uncheckedLeft = isRetryMode ? state.questions.filter((_, i) => !(state.locked && state.locked[i])).length : 0;
+    const confirmMsg = isRetryMode && uncheckedLeft > 0
+      ? `${uncheckedLeft} question${uncheckedLeft === 1 ? "" : "s"} not checked yet — submit anyway?`
+      : `${unansweredLeft} unanswered — submit anyway?`;
+
     const submitBlock = state.confirmSubmit
       ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-           <span class="config-hint">${total - state.answers.filter(S.hasAnyInput).length} unanswered — submit anyway?</span>
+           <span class="config-hint">${confirmMsg}</span>
            <button type="button" class="btn" data-action="cancel-submit">Keep editing</button>
            <button type="button" class="btn btn-primary" data-action="confirm-submit">Confirm submit</button>
          </div>`

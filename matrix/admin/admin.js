@@ -86,6 +86,7 @@
       customTimerOpen: false,
       maxAttempts: 0, // 0 = off, 1, 3, 5, or custom 1..15 ("done until right" per question)
       customAttemptsOpen: false,
+      showResultsAtEnd: false, // false = instructor-only (keys stay private); true = show score, % & answers after submit
       topics: allTopics,
       subtypes: allSubtypes,
       openTopicMenu: null,
@@ -169,6 +170,7 @@
       description: b.description.trim(),
       timerMin: b.timerMin,
       maxAttempts: Number(b.maxAttempts) || 0,
+      showResultsAtEnd: Boolean(b.showResultsAtEnd),
       difficulty: b.difficulty,
       deliveryMode: b.deliveryMode,
       questions: combined,
@@ -220,6 +222,7 @@
       description: t.description || "",
       timerMin: Number(cfg.timerMin) || 0,
       maxAttempts: Number(cfg.maxAttempts) || 0,
+      showResultsAtEnd: Boolean(cfg.showResultsAtEnd),
       difficulty: cfg.difficulty || "normal",
       deliveryMode: t.mode,
       questions: combined,
@@ -640,7 +643,7 @@
       const sess = await S.ensureValidSession();
       if (!sess || !sess.user || !sess.user.id) throw new Error("Session expired. Sign in again.");
 
-      const includeVerifier = (Number(b.maxAttempts) || 0) > 0;
+      const includeVerifier = (Number(b.maxAttempts) || 0) > 0 || Boolean(b.showResultsAtEnd);
       const questionsPublic = b.deliveryMode === "fixed"
         ? fixedCombined.map(q => S.stripQuestionForStudent(q, { includeVerifier }))
         : b.curatedQuestions.map(q => S.stripQuestionForStudent(q, { includeVerifier }));
@@ -654,6 +657,7 @@
         curatedCount: b.curatedQuestions.length,
         timerMin: b.timerMin,
         maxAttempts: Number(b.maxAttempts) || 0,
+        showResultsAtEnd: Boolean(b.showResultsAtEnd),
         topics: [...b.topics],
         subtypes: b.subtypes,
       };
@@ -707,6 +711,36 @@
       }
     } finally {
       state.creating = false;
+      render();
+    }
+  }
+
+  async function toggleTestShowResults(test) {
+    try {
+      const curSettings = test.settings || {};
+      const nextShow = !Boolean(curSettings.showResultsAtEnd);
+      const nextSettings = { ...curSettings, showResultsAtEnd: nextShow };
+      const includeVerifier = (Number(curSettings.maxAttempts) || 0) > 0 || nextShow;
+      const body = { settings: nextSettings };
+      if (Array.isArray(state.activeKeyQuestions) && state.activeKeyQuestions.length) {
+        body.questions_public = state.activeKeyQuestions.map(q => S.stripQuestionForStudent(q, { includeVerifier }));
+      }
+      const updated = await S.sbRest(`matrix_tests?id=eq.${encodeURIComponent(test.id)}`, {
+        method: "PATCH",
+        auth: true,
+        prefer: "return=representation",
+        body,
+      });
+      const row = Array.isArray(updated) ? updated[0] : updated;
+      if (row) {
+        state.activeTest = row;
+        state.tests = state.tests.map(t => (t.id === row.id ? row : t));
+        showNotice(nextShow
+          ? "Students will now see their score, percentage, and answers after submitting."
+          : "End-of-test results hidden — only you see scores and answers.");
+      }
+    } catch (err) {
+      state.error = err.message || "Could not update end-of-test results setting.";
       render();
     }
   }
@@ -1242,6 +1276,17 @@
               ? "Off — 1 try per question (students submit all answers at the end)"
               : `Done until right — 1 initial check + ${b.maxAttempts} extra attempt${b.maxAttempts === 1 ? "" : "s"} (${b.maxAttempts + 1} total tries). Students see remaining attempts on wrong answers and only see the solution once solved or out of retries.`}</span>
           </div>
+
+          <div class="config-group">
+            <span class="config-label">End-of-test results</span>
+            <div class="segmented" role="group" aria-label="Show score and answers at the end">
+              <button type="button" class="seg-btn ${!b.showResultsAtEnd ? "active" : ""}" data-b-show-results="off">Hide (Instructor only)</button>
+              <button type="button" class="seg-btn ${b.showResultsAtEnd ? "active" : ""}" data-b-show-results="on">Show score &amp; answers</button>
+            </div>
+            <span class="config-hint">${b.showResultsAtEnd
+              ? "After submitting, students see questions answered, questions right, score percentage, and full question-by-question answers"
+              : "Students only see that their answers were submitted — scores and exact answers stay private in your Admin panel"}</span>
+          </div>
         </div>
       </section>
 
@@ -1266,6 +1311,15 @@
     if (!t) return "";
     const shareUrl = S.buildShareUrl(t.slug);
     const evals = state.submissions.map(sub => ({ sub, ev: evaluateSubmission(t, state.activeKeyQuestions, sub) }));
+    // Number repeat submissions by the same student name chronologically (#1 = earliest)
+    const nameTotals = {};
+    const attemptNumBySubId = {};
+    const chrono = [...state.submissions].sort((a, b) => new Date(a.submitted_at) - new Date(b.submitted_at));
+    for (const s of chrono) {
+      const key = String(s.student_name || "").trim().toLowerCase();
+      nameTotals[key] = (nameTotals[key] || 0) + 1;
+      attemptNumBySubId[s.id] = nameTotals[key];
+    }
     const totalSubs = evals.length;
     const avgPct = totalSubs ? Math.round(evals.reduce((a, x) => a + x.ev.pct, 0) / totalSubs) : 0;
     const bestPct = totalSubs ? Math.max(...evals.map(x => x.ev.pct)) : 0;
@@ -1319,9 +1373,14 @@
               </tr>
             </thead>
             <tbody>
-              ${evals.map(({ sub, ev }) => `
+              ${evals.map(({ sub, ev }) => {
+                const nameKey = String(sub.student_name || "").trim().toLowerCase();
+                const repeatBadge = nameTotals[nameKey] > 1
+                  ? ` <span class="status-pill neutral" style="margin-left:6px;font-size:11px;height:20px;padding:0 6px;">Attempt #${attemptNumBySubId[sub.id]}</span>`
+                  : "";
+                return `
                 <tr class="admin-test-row" data-open-sub="${S.escapeHtml(sub.id)}" tabindex="0">
-                  <td style="font-weight:500;color:var(--text-primary);">${S.escapeHtml(sub.student_name)}</td>
+                  <td style="font-weight:500;color:var(--text-primary);">${S.escapeHtml(sub.student_name)}${repeatBadge}</td>
                   <td class="num">${ev.score} / ${ev.total}</td>
                   <td class="num">
                     <span class="status-pill ${ev.pct >= 80 ? "pos" : (ev.pct < 50 ? "neg" : "neutral")}">${ev.pct}%</span>
@@ -1333,7 +1392,8 @@
                     <button type="button" class="btn" style="height:28px;padding:0 8px;font-size:12px;color:var(--neg);margin-left:4px;" data-del-sub="${S.escapeHtml(sub.id)}" title="Remove submission">×</button>
                   </td>
                 </tr>
-              `).join("")}
+              `;
+              }).join("")}
             </tbody>
           </table>
         ` : `<div class="alert-box">No submissions yet. Copy and send the link above — as soon as someone finishes, their name and answers appear here.</div>`);
@@ -1343,6 +1403,7 @@
         <button type="button" class="btn" data-nav="tests">← All created tests</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn" data-action="preview-saved">Preview test</button>
+          <button type="button" class="btn" data-action="toggle-show-results">${t.settings && t.settings.showResultsAtEnd ? "End results: Shown" : "End results: Hidden"}</button>
           <button type="button" class="btn" data-action="refresh-detail">Refresh</button>
           <button type="button" class="btn" data-action="toggle-active">${t.is_active ? "Close test" : "Reopen test"}</button>
           ${evals.length ? `<button type="button" class="btn" data-action="export-csv">Export CSV</button>` : ""}
@@ -1385,7 +1446,7 @@
         <div class="stat-card">
           <span class="stat-label">Questions</span>
           <span class="stat-value">${qCount}</span>
-          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}${t.settings && Number(t.settings.maxAttempts) > 0 ? ` · +${t.settings.maxAttempts} extra/Q` : ""}</span>
+          <span class="stat-note">${t.mode === "fixed" ? "Fixed curated set" : "Topic random"} · ${S.escapeHtml((t.settings && t.settings.difficulty) || "normal")}${t.settings && Number(t.settings.maxAttempts) > 0 ? ` · +${t.settings.maxAttempts} extra/Q` : ""}${t.settings && t.settings.showResultsAtEnd ? " · Results shown" : " · Results hidden"}</span>
         </div>
       </div>
 
@@ -1642,6 +1703,7 @@
               <span class="status-pill neutral" style="text-transform:capitalize;">${S.escapeHtml(p.difficulty)}</span>
               <span class="status-pill neutral">${p.timerMin > 0 ? `${p.timerMin} min limit` : "Untimed"}</span>
               ${p.maxAttempts > 0 ? `<span class="status-pill neutral">+${p.maxAttempts} extra ${p.maxAttempts === 1 ? "attempt" : "attempts"} / question</span>` : ""}
+              ${p.showResultsAtEnd ? `<span class="status-pill neutral">Score &amp; answers shown after submit</span>` : ""}
             </div>
             <div class="field-group">
               <label class="field-label">Enter your name</label>
@@ -2111,6 +2173,7 @@
       if (act === "refresh-tests") return loadTests();
       if (act === "refresh-detail" && state.activeTest) return openTestDetail(state.activeTest.id);
       if (act === "toggle-active" && state.activeTest) return toggleTestActive(state.activeTest);
+      if (act === "toggle-show-results" && state.activeTest) return toggleTestShowResults(state.activeTest);
       if (act === "delete-test" && state.activeTest) return deleteTest(state.activeTest);
       if (act === "export-csv") return exportCsv();
       if (act === "back-to-detail") {
@@ -2328,6 +2391,9 @@
       } else if (t.dataset.bAttempts !== undefined) {
         b.customAttemptsOpen = false;
         b.maxAttempts = Number(t.dataset.bAttempts) === 0 ? 0 : clampInt(t.dataset.bAttempts, ATTEMPTS_MIN, ATTEMPTS_MAX, 3);
+        render();
+      } else if (t.dataset.bShowResults) {
+        b.showResultsAtEnd = t.dataset.bShowResults === "on";
         render();
       } else if (t.dataset.bAttemptsCustom) {
         b.customAttemptsOpen = true;
