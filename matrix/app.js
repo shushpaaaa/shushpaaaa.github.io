@@ -6966,7 +6966,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.7";
+  const APP_VERSION = "2.6.8";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",
@@ -7305,13 +7305,31 @@ Sum (-) = ${fmt(s.upSum)}</div>
       pwaState.isDesktop = true;
       pwaState.isStandalone = true;
       pwaState.offlineReady = true;
+      let desktopPlatform = /Win/i.test(navigator.platform || navigator.userAgent || "") ? "windows" : "other";
       if (typeof bridge.GetAppInfo === "function") {
         bridge.GetAppInfo().then((info) => {
           if (info && info.version) pwaState.activeVersion = info.version;
+          if (info && info.platform) desktopPlatform = info.platform;
           if (info && info.usingOTABundle) pwaState.usingOTABundle = true;
           renderAppInstallUI();
         }).catch(() => renderAppInstallUI());
       }
+      // Windows desktop: wire F11 to toggle native fullscreen (macOS keeps native Ctrl+Cmd+F / green traffic light)
+      window.addEventListener("keydown", async (e) => {
+        if (desktopPlatform !== "windows") return;
+        if (e.key !== "F11" || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          if (typeof bridge.ToggleFullscreen === "function") {
+            await bridge.ToggleFullscreen();
+          } else if (window.runtime && typeof window.runtime.WindowIsFullscreen === "function") {
+            const isFs = await window.runtime.WindowIsFullscreen();
+            if (isFs) window.runtime.WindowUnfullscreen();
+            else window.runtime.WindowFullscreen();
+          }
+        } catch (_) {}
+      }, true);
       renderAppInstallUI();
       setTimeout(() => checkForAppUpdate(false), 1800);
       return;

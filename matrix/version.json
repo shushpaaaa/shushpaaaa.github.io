@@ -1,5 +1,5 @@
 {
-  "version": "2.6.7",
+  "version": "2.6.8",
   "released": "2026-12-24",
-  "notes": "Fixed desktop OTA asset precedence so downloaded updates immediately override embedded files, added fast parallel downloads (~1s), and added automatic close-and-relaunch on Update now."
+  "notes": "Fixed F11 native fullscreen toggle on Windows desktop app (also works via 1-click OTA), plus Admin End-of-test results toggle & student score/answer review."
 }
