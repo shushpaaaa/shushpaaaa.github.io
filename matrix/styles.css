@@ -27,6 +27,8 @@
   --pos-soft: rgba(22, 163, 74, 0.10);
   --neg: #dc2626;
   --neg-soft: rgba(220, 38, 38, 0.10);
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.11);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
   --bracket-color: #262626;
@@ -69,6 +71,8 @@
   --pos-soft: rgba(76, 195, 138, 0.12);
   --neg: #e5484d;
   --neg-soft: rgba(229, 72, 77, 0.12);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.14);
 
   --shadow-sm: none;
   --bracket-color: #d4d4d8;
@@ -951,6 +955,67 @@ html.theme-transitioning *::after {
   background: var(--neg-soft);
 }
 
+.mat-cell-input.invalid-fmt {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+/* Subtle Cmd/Ctrl+C & Cmd/Ctrl+V matrix clipboard feedback */
+.mat-wrap.mat-clip-flash .mat-frame::before,
+.mat-wrap.mat-clip-flash .mat-frame::after {
+  border-color: var(--accent);
+}
+.mat-wrap.mat-clip-flash .mat-cell-input {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mat-wrap.mat-clip-flash .mat-cell {
+  color: var(--accent);
+}
+.mat-wrap.mat-clip-warn .mat-frame::before,
+.mat-wrap.mat-clip-warn .mat-frame::after {
+  border-color: var(--neg);
+}
+.mat-wrap.mat-clip-warn .mat-cell-input {
+  border-color: var(--neg);
+}
+.mat-clip-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 950;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+}
+.mat-clip-toast.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.mat-clip-toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.mat-clip-toast.is-warn .mat-clip-toast-dot {
+  background: var(--neg);
+}
+
 /* Display-only Matrix Cell */
 .mat-cell {
   min-width: 48px;
@@ -1608,6 +1673,11 @@ html.theme-transitioning *::after {
 .status-pill.neg {
   background: var(--neg-soft);
   color: var(--neg);
+}
+
+.status-pill.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .status-pill.neutral {

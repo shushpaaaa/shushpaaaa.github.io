@@ -234,6 +234,102 @@
     },
   ];
 
+  const MATRIX_CLIP_MODES = new Set([
+    "inverse", "elimination", "rref", "determinant", "subspaces", "eigen", "operations",
+  ]);
+
+  // Strict numeric-cell guard helpers (for all workbench, drill, and exam numeric inputs;
+  // NEVER touches b_equation inputs where variables like b1, b2, b3 are required).
+  function isStrictNumericCell(el) {
+    return Boolean(
+      el && el.tagName === "INPUT"
+      && el.classList && el.classList.contains("mat-cell-input")
+      && !el.readOnly && !el.dataset.beqInput
+    );
+  }
+
+  function sanitizeNumericCellValue(raw) {
+    const s = String(raw ?? "").replace(/[−–—]/g, "-");
+    let out = "";
+    let hasSlash = false;
+    let segHasDot = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch >= "0" && ch <= "9") {
+        out += ch;
+      } else if (ch === "-" || ch === "+") {
+        // Allow sign only at start of value or immediately after '/'
+        if (out.length === 0 || out.endsWith("/")) out += ch;
+      } else if (ch === "/") {
+        if (!hasSlash) {
+          hasSlash = true;
+          segHasDot = false;
+          out += ch;
+        }
+      } else if (ch === ".") {
+        if (!segHasDot) {
+          segHasDot = true;
+          out += ch;
+        }
+      }
+    }
+    return out;
+  }
+
+  function findInvalidNumericEntries(answerType, rawInput, attrPrefix = "exam") {
+    if (answerType === "choice" || answerType === "b_equation") return null;
+    const invalidKeys = new Set();
+    const badValues = [];
+    let firstSelector = null;
+
+    const checkCell = (val, key, selector) => {
+      const trimmed = String(val ?? "").trim().replace(/[−–—]/g, "-");
+      if (trimmed === "") return; // empty cells are handled as unanswered, not format errors
+      if (E.tryParseFrac(trimmed) === null) {
+        invalidKeys.add(key);
+        badValues.push(trimmed);
+        if (!firstSelector) firstSelector = selector;
+      }
+    };
+
+    if (answerType === "multi_matrix") {
+      if (Array.isArray(rawInput)) {
+        rawInput.forEach((mat, k) => {
+          if (!Array.isArray(mat)) return;
+          mat.forEach((row, r) => {
+            if (!Array.isArray(row)) return;
+            row.forEach((val, c) => {
+              const key = `${k}:${r}:${c}`;
+              const sel = attrPrefix === "exam"
+                ? `input[data-exam-mcell="${key}"]`
+                : `input[data-drill-m="${key}"]`;
+              checkCell(val, key, sel);
+            });
+          });
+        });
+      }
+    } else if (Array.isArray(rawInput)) {
+      rawInput.forEach((row, r) => {
+        if (!Array.isArray(row)) return;
+        row.forEach((val, c) => {
+          const key = `${r}:${c}`;
+          const sel = attrPrefix === "exam"
+            ? `input[data-exam-cell="${key}"]`
+            : `input[data-drill="${key}"]`;
+          checkCell(val, key, sel);
+        });
+      });
+    }
+
+    if (invalidKeys.size === 0) return null;
+    const sample = badValues[0];
+    return {
+      keys: invalidKeys,
+      firstSelector,
+      message: `Invalid entry "${sample}" — enter only numbers, decimals, or fractions like -3/2 (not counted as wrong)`,
+    };
+  }
+
   // Utility helpers
   function fmt(f) {
     if (typeof f === "string") return f;
@@ -385,7 +481,31 @@
       }
     }
     const lblHtml = label ? `<span class="mat-label">${formatMathHtml(label)} =</span>` : "";
-    return `<div class="mat-wrap">${lblHtml}<div class="mat-frame" style="grid-template-columns: repeat(${n}, auto);">${cells.join("")}</div></div>`;
+    let copyAttrs = "";
+    if (!state.exam.open && MATRIX_CLIP_MODES.has(state.mode) && m >= 1 && n >= 1 && !(m === 1 && n === 1)) {
+      let allNumeric = true;
+      const tsvRows = [];
+      for (let i = 0; i < m; i++) {
+        const rVals = [];
+        for (let j = 0; j < n; j++) {
+          const val = M[i][j];
+          const raw = typeof val === "string"
+            ? val.trim()
+            : (val && typeof val.toStr === "function" ? val.toStr(false) : String(val));
+          if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\/[+-]?\d+)?$/.test(raw.replace(/−/g, "-"))) {
+            allNumeric = false;
+            break;
+          }
+          rVals.push(raw.replace(/−/g, "-"));
+        }
+        if (!allNumeric) break;
+        tsvRows.push(rVals.join("\t"));
+      }
+      if (allNumeric) {
+        copyAttrs = ` data-copy-mat="${escapeHtml(tsvRows.join("\n"))}" data-copy-dims="${m}×${n}" data-copy-label="${escapeHtml(plainMathLabel(label || "Matrix"))}"`;
+      }
+    }
+    return `<div class="mat-wrap"${copyAttrs}>${lblHtml}<div class="mat-frame" style="grid-template-columns: repeat(${n}, auto);">${cells.join("")}</div></div>`;
   }
 
   function renderVector(v, label = "") {
@@ -453,7 +573,7 @@
         );
       }
     }
-    return `<div class="mat-wrap"><span class="mat-label">${label} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${inputs.join("")}</div></div>`;
+    return `<div class="mat-wrap" data-copy-grid="${gridId}" data-copy-label="${escapeHtml(label)}"><span class="mat-label">${label} =</span><div class="mat-frame" style="grid-template-columns: repeat(${n}, 60px);">${inputs.join("")}</div></div>`;
   }
 
   function renderEditableVector(vec, vecId, label = "b") {
@@ -1953,7 +2073,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const ATA = E.mul(AT, A);
     const AAT = E.mul(A, AT);
 
-    const optList = [1, 2, 3, 4].map(k => ({ value: k, label: String(k) }));
+    const optList = [1, 2, 3, 4, 5].map(k => ({ value: k, label: String(k) }));
     const mkSel = (attr, cur) => renderDimPicker(`op:${attr}`, cur, optList, `Dimension ${attr}`);
 
     const [hi, hj] = [
@@ -2818,6 +2938,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       state.drill = E.generateDrill(state.drillKind, state.drillDiff);
       state.drillChecked = false;
       state.drillReveal = false;
+      state.drillValidationError = null;
       if (state.drill.answerType === "b_equation") {
         state.drillInputs = [[""]];
       } else if (state.drill.expectedPair) {
@@ -3089,11 +3210,17 @@ Sum (-) = ${fmt(s.upSum)}</div>
         ? E.gradeExamAnswer(d._examQ || { kind: d.kind, answerType: "pair", expected: d.expectedPair, unorderedPair: d.unorderedPair }, state.drillInputs)
         : null;
       const labels = d.answerLabels || ["λ₁", "λ₂"];
+      const invKeys = state.drillValidationError ? state.drillValidationError.keys : null;
+      const drillCls = (key, ok) => {
+        if (invKeys && invKeys.has(key)) return "mat-cell-input invalid-fmt";
+        if (state.drillChecked) return ok ? "mat-cell-input correct" : "mat-cell-input wrong";
+        return "mat-cell-input";
+      };
       const boxes = [0, 1].map(i => {
         const raw = (state.drillInputs[0] && state.drillInputs[0][i]) || "";
         const ok = grade ? grade.cellStates[0][i] : false;
         if (ok) rightCells++;
-        const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const cls = drillCls(`0:${i}`, ok);
         return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(labels[i])} =</span><input type="text" class="${cls}" style="width:84px;" data-drill="0:${i}" value="${escapeHtml(raw)}" aria-label="${escapeHtml(labels[i])}"></div>`;
       }).join("");
       if (grade) {
@@ -3112,18 +3239,19 @@ Sum (-) = ${fmt(s.upSum)}</div>
         allCorrect = grade.correct;
         drillNote = grade.note || "";
       }
+      const invKeysM = state.drillValidationError ? state.drillValidationError.keys : null;
       const blocks = d.expectedMatrices.map((sp, k) => {
         const m = sp.data.length, n = sp.data[0].length;
         if (sp.isScalar && m === 1 && n === 1) {
           const raw = (state.drillInputs[k] && state.drillInputs[k][0] && state.drillInputs[k][0][0]) || "";
-          const cls = grade ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          const cls = (invKeysM && invKeysM.has(`${k}:0:0`)) ? "mat-cell-input invalid-fmt" : (grade ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input");
           return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><input type="text" class="${cls}" style="width:68px;" data-drill-m="${k}:0:0" value="${escapeHtml(raw)}" aria-label="${sp.label}"></div>`;
         }
         const cells = [];
         for (let i = 0; i < m; i++) {
           for (let j = 0; j < n; j++) {
             const raw = (state.drillInputs[k] && state.drillInputs[k][i] && state.drillInputs[k][i][j]) || "";
-            const cls = grade ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            const cls = (invKeysM && invKeysM.has(`${k}:${i}:${j}`)) ? "mat-cell-input invalid-fmt" : (grade ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input");
             cells.push(`<input type="text" class="${cls}" style="width:48px;" data-drill-m="${k}:${i}:${j}" value="${escapeHtml(raw)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}">`);
           }
         }
@@ -3147,7 +3275,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
           ok = parsed !== null && parsed.eq(d.expectedVec[i]);
         }
         if (ok) rightCells++;
-        const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const invKeysV = state.drillValidationError ? state.drillValidationError.keys : null;
+        const cls = (invKeysV && invKeysV.has(`0:${i}`)) ? "mat-cell-input invalid-fmt" : (state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input");
         cells.push(`<input type="text" class="${cls}" data-drill="0:${i}" value="${escapeHtml(raw)}">`);
       }
       if (grade) {
@@ -3169,7 +3298,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
           const parsed = E.tryParseFrac(raw);
           const ok = parsed !== null && parsed.eq(d.expected[i][j]);
           if (ok) rightCells++;
-          const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          const invKeysG = state.drillValidationError ? state.drillValidationError.keys : null;
+          const cls = (invKeysG && invKeysG.has(`${i}:${j}`)) ? "mat-cell-input invalid-fmt" : (state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input");
           cells.push(`<input type="text" class="${cls}" data-drill="${i}:${j}" value="${escapeHtml(raw)}">`);
         }
       }
@@ -3182,7 +3312,8 @@ Sum (-) = ${fmt(s.upSum)}</div>
       const parsed = E.tryParseFrac(raw);
       const ok = parsed !== null && parsed.eq(d.expectedScalar);
       if (ok) rightCells = 1;
-      const cls = state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+      const invKeysS = state.drillValidationError ? state.drillValidationError.keys : null;
+      const cls = (invKeysS && invKeysS.has("0:0")) ? "mat-cell-input invalid-fmt" : (state.drillChecked ? (ok ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input");
       const scalarLbl = d.answerLabel ? formatMathHtml(d.answerLabel) : "det(A)";
       inputArea = `<div class="mat-wrap"><span class="mat-label">${scalarLbl} =</span><input type="text" class="${cls}" style="width:96px;" data-drill="0:0" value="${escapeHtml(raw)}"></div>`;
       allCorrect = state.drillChecked && rightCells === totalCells;
@@ -3319,6 +3450,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           <button class="btn" data-action="drill-reveal">${state.drillReveal ? "Hide explanation" : (d.expectedChoice ? "Reveal explanation" : "Reveal solution")}</button>
           <button class="btn" data-action="drill-new">New problem</button>
           ${d.A ? `<button class="btn" data-action="drill-open-solver">Open in workspace</button>` : ""}
+          ${state.drillValidationError ? `<span class="status-pill warn"><span class="dot"></span>${escapeHtml(state.drillValidationError.message)}</span>` : ""}
           ${state.drillChecked ? `<span class="status-pill ${allCorrect ? "pos" : "neg"}"><span class="dot"></span>${allCorrect ? ((d.expectedChoice || d.answerType === "b_equation") ? "Correct" : "Exact match") : ((d.expectedChoice || d.answerType === "b_equation") ? "Incorrect" : `${rightCells} of ${totalCells} cells correct`)}</span>` : ""}
           ${drillNote ? `<span class="config-hint">${formatMathHtml(drillNote)}</span>` : ""}
         </div>
@@ -3976,7 +4108,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
           timerEl.classList.toggle("warn", rem <= 60);
         }
         if (rem <= 0) {
-          finishExam();
+          finishExam({ force: true });
         }
       } else if (timerEl) {
         timerEl.textContent = formatDuration(ex.elapsedSec);
@@ -4103,6 +4235,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     ex.elapsedSec = 0;
     ex.confirmExit = false;
     ex.restoredNotice = false;
+    ex.validationError = null;
     ex.phase = "active";
     saveActiveExamState();
     startExamTimer();
@@ -4114,6 +4247,17 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const i = ex.current;
     if (ex.checked[i]) return;
     const q = ex.questions[i];
+    const invalid = findInvalidNumericEntries(q.answerType, ex.answers[i], "exam");
+    if (invalid) {
+      ex.validationError = { qIdx: i, keys: invalid.keys, message: invalid.message };
+      renderExamOverlay();
+      if (invalid.firstSelector) {
+        const badEl = document.getElementById("exam-overlay").querySelector(invalid.firstSelector);
+        if (badEl) { badEl.focus(); badEl.select(); }
+      }
+      return;
+    }
+    ex.validationError = null;
     const g = E.gradeExamAnswer(q, ex.answers[i]);
     ex.grades[i] = g;
     const extraAtt = Number(ex.maxAttempts) || 0;
@@ -4132,8 +4276,25 @@ Sum (-) = ${fmt(s.upSum)}</div>
     renderExamOverlay();
   }
 
-  function finishExam() {
+  function finishExam(opts = {}) {
     const ex = state.exam;
+    if (!opts.force) {
+      for (let i = 0; i < ex.questions.length; i++) {
+        if (ex.checked[i]) continue;
+        const invalid = findInvalidNumericEntries(ex.questions[i].answerType, ex.answers[i], "exam");
+        if (invalid) {
+          ex.current = i;
+          ex.validationError = { qIdx: i, keys: invalid.keys, message: invalid.message };
+          renderExamOverlay({ animateStage: true });
+          if (invalid.firstSelector) {
+            const badEl = document.getElementById("exam-overlay").querySelector(invalid.firstSelector);
+            if (badEl) { badEl.focus(); badEl.select(); }
+          }
+          return;
+        }
+      }
+    }
+    ex.validationError = null;
     stopExamTimer();
     clearActiveExamState();
     hideReloadGuardModal();
@@ -4757,9 +4918,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
     return renderMatrix(q.expected, { label: q.answerLabel || "Answer" });
   }
 
-  function renderExamAnswerInputs(q, raw, checked, grade) {
+  function renderExamAnswerInputs(q, raw, checked, grade, invalidKeys = null) {
     const ro = checked ? "readonly" : "";
     const showCellState = Boolean(grade && grade.cellStates);
+    const cellCls = (key, okState) => {
+      if (invalidKeys && invalidKeys.has(key)) return "mat-cell-input invalid-fmt";
+      if (showCellState) return okState ? "mat-cell-input correct" : "mat-cell-input wrong";
+      return "mat-cell-input";
+    };
     if (q.answerType === "choice") {
       const picked = (raw && raw[0] && raw[0][0]) || "";
       const btns = (q.choices || []).map(c => {
@@ -4785,14 +4951,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
         const m = sp.data.length, n = sp.data[0].length;
         if (sp.isScalar && m === 1 && n === 1) {
           const val = (raw && raw[k] && raw[k][0] && raw[k][0][0]) || "";
-          const cls = showCellState ? (grade.cellStates[k][0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+          const cls = cellCls(`${k}:0:0`, showCellState && grade.cellStates[k][0][0]);
           return `<div class="mat-wrap"><span class="mat-label">${formatMathHtml(sp.label)} =</span><input type="text" class="${cls}" style="width:68px;" data-exam-mcell="${k}:0:0" value="${escapeHtml(val)}" aria-label="${sp.label}" ${ro}></div>`;
         }
         const cells = [];
         for (let i = 0; i < m; i++) {
           for (let j = 0; j < n; j++) {
             const val = (raw && raw[k] && raw[k][i] && raw[k][i][j]) || "";
-            const cls = showCellState ? (grade.cellStates[k][i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            const cls = cellCls(`${k}:${i}:${j}`, showCellState && grade.cellStates[k][i][j]);
             cells.push(`<input type="text" class="${cls}" style="width:48px;" data-exam-mcell="${k}:${i}:${j}" value="${escapeHtml(val)}" aria-label="${sp.label} row ${i + 1} col ${j + 1}" ${ro}>`);
           }
         }
@@ -4815,7 +4981,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     }
     if (q.answerType === "scalar") {
       const val = (raw && raw[0] && raw[0][0]) || "";
-      const cls = showCellState ? (grade.cellStates[0][0] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+      const cls = cellCls("0:0", showCellState && grade.cellStates[0][0]);
       return `
         <div class="mat-wrap">
           <span class="mat-label">${formatMathHtml(q.answerLabel || "Answer")} =</span>
@@ -4828,7 +4994,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       return `
         <div class="eq-flow">
           ${[0, 1].map(idx => {
-            const cls = showCellState ? (grade.cellStates[0][idx] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+            const cls = cellCls(`0:${idx}`, showCellState && grade.cellStates[0][idx]);
             return `
               <div class="mat-wrap">
                 <span class="mat-label">${formatMathHtml(q.answerLabels[idx])} =</span>
@@ -4844,7 +5010,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       const arr = (raw && raw[0]) || Array(n).fill("");
       const cells = [];
       for (let i = 0; i < n; i++) {
-        const cls = showCellState ? (grade.cellStates[0][i] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const cls = cellCls(`0:${i}`, showCellState && grade.cellStates[0][i]);
         cells.push(`<input type="text" class="${cls}" data-exam-cell="0:${i}" value="${escapeHtml(arr[i] || "")}" aria-label="Entry ${i + 1}" ${ro}>`);
       }
       return `
@@ -4860,7 +5026,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     for (let i = 0; i < m; i++) {
       for (let j = 0; j < n; j++) {
         const val = (raw && raw[i] && raw[i][j]) || "";
-        const cls = showCellState ? (grade.cellStates[i][j] ? "mat-cell-input correct" : "mat-cell-input wrong") : "mat-cell-input";
+        const cls = cellCls(`${i}:${j}`, showCellState && grade.cellStates[i][j]);
         cells.push(`<input type="text" class="${cls}" data-exam-cell="${i}:${j}" value="${escapeHtml(val)}" aria-label="Row ${i + 1} col ${j + 1}" ${ro}>`);
       }
     }
@@ -4911,8 +5077,15 @@ Sum (-) = ${fmt(s.upSum)}</div>
       <div class="info-banner"><strong>Hint:</strong> ${formatMathHtml(q.hint)}</div>
     ` : "";
 
+    const activeValidation = (ex.validationError && ex.validationError.qIdx === idx) ? ex.validationError : null;
     let feedbackHtml = "";
-    if (isRetryMode && !checked && grade && !grade.correct) {
+    if (activeValidation) {
+      feedbackHtml = `
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--hairline);">
+          <span class="status-pill warn"><span class="dot"></span>${escapeHtml(activeValidation.message)}</span>
+        </div>
+      `;
+    } else if (isRetryMode && !checked && grade && !grade.correct) {
       // Wrong attempt with extra chances remaining: hide exact answer & derivation, show attempts left
       const retryMsg = q.answerType === "b_equation"
         ? "Check your elimination [A | b] → [U | c] or plug Col 1 of A into your equation and try again"
@@ -5015,7 +5188,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
 
           <div class="exam-answer-box">
             <span class="stat-label">${q.answerType === "b_equation" ? "Write the solvability condition on (b₁, b₂, b₃)" : (q.answerType === "choice" ? (q.topic === "eigen" ? "Select the exact answer" : (q.genId === "col_space_q" ? "Select the exact answer about C(A)" : (q.genId === "axb_cases" ? "Select the exact number of solutions for Ax = b" : (q.genId === "indep_basis_q" ? "Select the exact verdict on independence, span, or basis" : (q.genId === "sub_check" ? (ex.allowDocHints ? "Select your verdict (test zero, scaling, and addition)" : "Select your answer") : "Select the exact answer"))))) : (q.genId === "complete_basis" ? (ex.allowDocHints ? "Enter ANY vector v₃ with det([v₁, v₂, v₃]) ≠ 0" : "Enter a vector v₃") : (q.genId === "basis_3spaces" ? "Enter any valid basis for each space (exact integers or fractions)" : (q.orthoTargets ? "Enter ANY non-zero vector w perpendicular to both u and v" : (q.topic === "eigen" ? "Your answer (exact integer, decimal, or fraction such as 1/2 or 0.5)" : "Your answer (exact integer or fraction such as -3/2)")))))}</span>
-            ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade)}
+            ${renderExamAnswerInputs(q, ex.answers[idx], checked, grade, activeValidation ? activeValidation.keys : null)}
           </div>
 
           ${hintHtml}
@@ -5728,12 +5901,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
         el.dataset.wasZero = "1";
         el.placeholder = "0";
         el.value = "";
+      } else if (el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value.length > 0) {
+        el.dataset.autoSel = "1";
       }
     });
 
     ws.addEventListener("focusout", e => {
       const el = e.target;
-      if (!isWorkspaceNumericCell(el)) return;
+      if (!isWorkspaceNumericCell(el) || !el.isConnected || el.dataset.skipBlur === "1") return;
       const wasZero = el.dataset.wasZero === "1";
       delete el.dataset.wasZero;
       if (el.value.trim() === "") {
@@ -5751,6 +5926,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
     // Live cell editing without destroying focus (commit on blur/Enter or live recompute for non-focused)
     ws.addEventListener("change", e => {
       const el = e.target;
+      if (!el || !el.isConnected || (el.dataset && el.dataset.skipBlur === "1")) return;
       // If user focused a "0" cell, typed nothing, and moved away -> restore "0" cleanly with zero re-render
       if (el.dataset && el.dataset.wasZero === "1" && el.value.trim() === "") {
         el.value = "0";
@@ -5827,11 +6003,14 @@ Sum (-) = ${fmt(s.upSum)}</div>
       } else if (el.dataset.drill) {
         const [i, j] = el.dataset.drill.split(":").map(Number);
         state.drillInputs[i][j] = el.value;
-        el.classList.remove("correct", "wrong");
+        state.drillValidationError = null;
+        el.classList.remove("correct", "wrong", "invalid-fmt");
         syncDesmosBeqDOM(el, true);
       } else if (el.dataset.drillM) {
         const [k, i, j] = el.dataset.drillM.split(":").map(Number);
         if (state.drillInputs[k] && state.drillInputs[k][i]) state.drillInputs[k][i][j] = el.value;
+        state.drillValidationError = null;
+        el.classList.remove("correct", "wrong", "invalid-fmt");
       }
     });
 
@@ -5919,6 +6098,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
         e.preventDefault();
         next.focus();
         next.select();
+        next.dataset.autoSel = "1";
       }
     });
 
@@ -6320,7 +6500,22 @@ Sum (-) = ${fmt(s.upSum)}</div>
       } else if (t.dataset.action === "open-exam-setup") {
         openExamOverlay("setup");
       } else if (t.dataset.action === "drill-check") {
-        state.drillChecked = true; render();
+        const d = state.drill;
+        const dType = d.expectedChoice ? "choice" : (d.answerType === "b_equation" ? "b_equation" : (d.expectedMatrices ? "multi_matrix" : "matrix"));
+        const invalid = findInvalidNumericEntries(dType, state.drillInputs, "drill");
+        if (invalid) {
+          state.drillChecked = false;
+          state.drillValidationError = invalid;
+          render();
+          if (invalid.firstSelector) {
+            const badEl = ws.querySelector(invalid.firstSelector);
+            if (badEl) { badEl.focus(); badEl.select(); }
+          }
+        } else {
+          state.drillValidationError = null;
+          state.drillChecked = true;
+          render();
+        }
       } else if (t.dataset.action === "drill-reveal") {
         state.drillReveal = !state.drillReveal; render();
       } else if (t.dataset.action === "drill-new") {
@@ -6468,14 +6663,16 @@ Sum (-) = ${fmt(s.upSum)}</div>
         const [r, c] = el.dataset.examCell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[r]) cur[r][c] = el.value;
-        el.classList.remove("correct", "wrong");
+        el.classList.remove("correct", "wrong", "invalid-fmt");
+        state.exam.validationError = null;
         syncDesmosBeqDOM(el, true);
         saveActiveExamState();
       } else if (el.dataset.examMcell) {
         const [k, r, c] = el.dataset.examMcell.split(":").map(Number);
         const cur = state.exam.answers[state.exam.current];
         if (cur && cur[k] && cur[k][r]) cur[k][r][c] = el.value;
-        el.classList.remove("correct", "wrong");
+        el.classList.remove("correct", "wrong", "invalid-fmt");
+        state.exam.validationError = null;
         saveActiveExamState();
       } else if (el.dataset.examNum === "count" || el.dataset.examNum === "timer" || el.dataset.examNum === "attempts") {
         // Strip decimals and non-digits live so floats like 5.1 can never be entered
@@ -6884,6 +7081,625 @@ Sum (-) = ${fmt(s.upSum)}</div>
       if (state.mode === "vectors") requestAnimationFrame(drawAllVectorCanvases);
       if (state.mode === "eigen") requestAnimationFrame(drawEigenCanvas);
     });
+
+    // =========================================================================
+    // LAYER 1: STRICT NUMERIC KEYSTROKE + SANITIZER GUARD FOR ALL .mat-cell-input
+    // Blocks letters & symbols (e.g. 'b', 'Q') in Workbench, Drills, and Exam
+    // numeric cells without ever interfering with Cmd/Ctrl shortcuts or b_equation.
+    // =========================================================================
+    document.addEventListener("keydown", e => {
+      const el = e.target;
+      if (!isStrictNumericCell(el)) return;
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!e.key || e.key.length !== 1) return;
+      const ch = e.key.replace(/[−–—]/g, "-");
+      if (!/^[0-9\-+./]$/.test(ch)) {
+        e.preventDefault();
+        return;
+      }
+      const start = typeof el.selectionStart === "number" ? el.selectionStart : el.value.length;
+      const end = typeof el.selectionEnd === "number" ? el.selectionEnd : el.value.length;
+      const nextVal = el.value.slice(0, start) + ch + el.value.slice(end);
+      if (ch === "/" && (nextVal.match(/\//g) || []).length > 1) {
+        e.preventDefault();
+        return;
+      }
+      if (ch === ".") {
+        if (nextVal.split("/").some(seg => (seg.match(/\./g) || []).length > 1)) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if ((ch === "-" || ch === "+") && start > 0 && nextVal[start - 1] !== "/") {
+        e.preventDefault();
+        return;
+      }
+    });
+
+    // Capture-phase sanitizer catches IME commits, mobile keyboards, or single-cell paste containing letters (e.g. "1Q")
+    document.addEventListener("input", e => {
+      const el = e.target;
+      if (!isStrictNumericCell(el)) return;
+      const clean = sanitizeNumericCellValue(el.value);
+      if (clean !== el.value) {
+        const pos = typeof el.selectionStart === "number" ? el.selectionStart : clean.length;
+        const diff = el.value.length - clean.length;
+        el.value = clean;
+        try {
+          const nextPos = Math.max(0, Math.min(clean.length, pos - diff));
+          el.setSelectionRange(nextPos, nextPos);
+        } catch (_) {}
+      }
+    }, true);
+
+    // =========================================================================
+    // SUBTLE ZERO-BUTTON Cmd/Ctrl+C & Cmd/Ctrl+V MATRIX CLIPBOARD
+    // Strictly active on main workbench matrix tabs only (NEVER in Exam mode,
+    // Practice drills, or Admin sent tests).
+    // =========================================================================
+    const isMacPlatform = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+    if (!isMacPlatform) {
+      document.querySelectorAll("[data-clip-mod='c']").forEach(el => { el.textContent = "Ctrl+C"; });
+      document.querySelectorAll("[data-clip-mod='v']").forEach(el => { el.textContent = "Ctrl+V"; });
+    }
+
+    let hoveredMatEl = null;
+    let lastMatrixIntent = "focus"; // "focus" | "hover" — prevents parked mouse from hijacking active typing
+    let clipToastEl = null;
+    let clipToastTimer = null;
+    let lastHandledCopyAt = 0;
+    let lastHandledPasteAt = 0;
+
+    ws.addEventListener("pointerover", e => {
+      const wrap = e.target && e.target.closest ? e.target.closest(".mat-wrap[data-copy-grid], .mat-wrap[data-copy-mat]") : null;
+      if (wrap) {
+        hoveredMatEl = wrap;
+        lastMatrixIntent = "hover";
+      }
+    });
+    ws.addEventListener("pointermove", e => {
+      const wrap = e.target && e.target.closest ? e.target.closest(".mat-wrap[data-copy-grid], .mat-wrap[data-copy-mat]") : null;
+      if (wrap) {
+        hoveredMatEl = wrap;
+        lastMatrixIntent = "hover";
+      }
+    });
+    ws.addEventListener("pointerout", e => {
+      if (!hoveredMatEl) return;
+      const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest(".mat-wrap[data-copy-grid], .mat-wrap[data-copy-mat]") : null;
+      if (to !== hoveredMatEl) hoveredMatEl = to || null;
+    });
+
+    // Track deliberate focus / typing vs Tab/Arrow auto-selection
+    ws.addEventListener("focusin", e => {
+      const el = e.target;
+      if (el && el.dataset && (el.dataset.grid || el.dataset.vec)) {
+        lastMatrixIntent = "focus";
+      }
+    });
+    ws.addEventListener("input", e => {
+      const el = e.target;
+      if (el && el.dataset && (el.dataset.grid || el.dataset.vec)) {
+        delete el.dataset.autoSel;
+        lastMatrixIntent = "focus";
+      }
+    });
+    ws.addEventListener("pointerdown", e => {
+      const el = e.target;
+      if (el && el.dataset && (el.dataset.grid || el.dataset.vec)) {
+        delete el.dataset.autoSel;
+        lastMatrixIntent = "focus";
+      }
+    });
+    ws.addEventListener("dblclick", e => {
+      const el = e.target;
+      if (el && el.dataset && (el.dataset.grid || el.dataset.vec)) {
+        delete el.dataset.autoSel;
+      }
+    });
+    ws.addEventListener("keydown", e => {
+      const el = e.target;
+      if (!(el && el.dataset && (el.dataset.grid || el.dataset.vec))) return;
+      if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+        delete el.dataset.autoSel;
+      } else if ((e.metaKey || e.ctrlKey) && ((e.key || "").toLowerCase() === "a" || e.code === "KeyA")) {
+        delete el.dataset.autoSel;
+      }
+    });
+
+    function showMatrixClipToast(message, isWarn = false) {
+      if (!clipToastEl) {
+        clipToastEl = document.createElement("div");
+        clipToastEl.className = "mat-clip-toast";
+        clipToastEl.setAttribute("role", "status");
+        clipToastEl.setAttribute("aria-live", "polite");
+        clipToastEl.innerHTML = `<span class="mat-clip-toast-dot"></span><span class="mat-clip-toast-msg"></span>`;
+        document.body.appendChild(clipToastEl);
+      }
+      clipToastEl.classList.toggle("is-warn", Boolean(isWarn));
+      const msgEl = clipToastEl.querySelector(".mat-clip-toast-msg");
+      if (msgEl) msgEl.textContent = message;
+      clipToastEl.classList.add("is-visible");
+      clearTimeout(clipToastTimer);
+      clipToastTimer = setTimeout(() => {
+        if (clipToastEl) clipToastEl.classList.remove("is-visible");
+      }, isWarn ? 2200 : 1400);
+    }
+
+    function flashMatrixWrap(el, isWarn = false) {
+      if (!el || !el.isConnected) return;
+      const cls = isWarn ? "mat-clip-warn" : "mat-clip-flash";
+      el.classList.remove("mat-clip-flash", "mat-clip-warn");
+      void el.offsetWidth;
+      el.classList.add(cls);
+      setTimeout(() => { if (el.isConnected) el.classList.remove(cls); }, 260);
+    }
+
+    function flashGridById(gridId, isWarn = false) {
+      const el = ws.querySelector(`.mat-wrap[data-copy-grid="${gridId}"]`);
+      if (el) flashMatrixWrap(el, isWarn);
+    }
+
+    function isMainWorkbenchMatrixActive() {
+      if (state.exam && state.exam.open) return false;
+      if (!MATRIX_CLIP_MODES.has(state.mode)) return false;
+      const pwaOpen = document.querySelector(".pwa-modal-backdrop");
+      if (pwaOpen) return false;
+      return true;
+    }
+
+    function hasActiveTextSelection() {
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) {
+        const hasSel = typeof ae.selectionStart === "number" && ae.selectionStart !== ae.selectionEnd;
+        if (!hasSel) return false;
+        // Tab / Arrow navigation auto-selects the full cell; treat that as whole-matrix intent, not a deliberate highlight
+        if (ae.dataset && ae.dataset.autoSel === "1" && ae.selectionStart === 0 && ae.selectionEnd === ae.value.length) {
+          return false;
+        }
+        return true;
+      }
+      const sel = window.getSelection ? window.getSelection() : null;
+      return Boolean(sel && sel.toString().length > 0);
+    }
+
+    function isNonMatrixInputFocused() {
+      const ae = document.activeElement;
+      if (!ae) return false;
+      if (ae.isContentEditable) return true;
+      if (ae.tagName === "TEXTAREA") return true;
+      if (ae.tagName === "INPUT") {
+        return !(ae.dataset && (ae.dataset.grid || ae.dataset.vec));
+      }
+      return false;
+    }
+
+    function getEditableGridById(gridId) {
+      if (gridId === "A") return state.A;
+      if (gridId === "rrefA") return state.rrefA;
+      if (gridId === "subA") return state.subA;
+      if (gridId === "eigA") return state.eigA;
+      if (gridId === "opA") return state.opA;
+      if (gridId === "opB") return state.opB;
+      return null;
+    }
+
+    function getPrimaryGridIdForMode() {
+      if (state.mode === "inverse" || state.mode === "elimination" || state.mode === "determinant") return "A";
+      if (state.mode === "rref") return "rrefA";
+      if (state.mode === "subspaces") return "subA";
+      if (state.mode === "eigen") return "eigA";
+      if (state.mode === "operations") return "opA";
+      return null;
+    }
+
+    // Sync any currently-typed uncommitted cell value from DOM before copying
+    function snapshotLiveEditableGrid(gridId) {
+      const base = getEditableGridById(gridId);
+      if (!base || !base.length || !base[0].length) return null;
+      const out = base.map(row => row.map(v => {
+        const s = String(v ?? "0").trim().replace(/[−–—]/g, "-");
+        return s === "" ? "0" : s;
+      }));
+      const liveInputs = ws.querySelectorAll(`input[data-grid="${gridId}"]`);
+      liveInputs.forEach(inp => {
+        const r = Number(inp.dataset.r);
+        const c = Number(inp.dataset.c);
+        if (!Number.isInteger(r) || !Number.isInteger(c) || !out[r] || c >= out[r].length) return;
+        const raw = inp.value.trim().replace(/[−–—]/g, "-").replace(/\s*\/\s*/g, "/");
+        if (raw === "") {
+          out[r][c] = "0";
+        } else {
+          out[r][c] = raw;
+        }
+      });
+      return out;
+    }
+
+    function gridToClipboardTsv(grid) {
+      return grid.map(row => row.map(v => {
+        const s = String(v ?? "0").trim().replace(/[−–—]/g, "-").replace(/\s*\/\s*/g, "/");
+        return s === "" ? "0" : s;
+      }).join("\t")).join("\n");
+    }
+
+    function resolveCopyPayload() {
+      const ae = document.activeElement;
+      const focusedWrap = ae && ae.closest ? ae.closest(".mat-wrap[data-copy-grid]") : null;
+      const hasHovered = Boolean(hoveredMatEl && hoveredMatEl.isConnected && ws.contains(hoveredMatEl));
+      const hasFocused = Boolean(focusedWrap && ws.contains(focusedWrap));
+
+      const makeFromEditable = (wrap) => {
+        const gid = wrap.dataset.copyGrid;
+        const g = snapshotLiveEditableGrid(gid);
+        if (!g) return null;
+        return {
+          text: gridToClipboardTsv(g),
+          dims: `${g.length}×${g[0].length}`,
+          label: wrap.dataset.copyLabel || "A",
+          el: wrap,
+        };
+      };
+      const makeFromStatic = (wrap) => ({
+        text: wrap.dataset.copyMat,
+        dims: wrap.dataset.copyDims || "",
+        label: wrap.dataset.copyLabel || "Matrix",
+        el: wrap,
+      });
+
+      // Respect most recent user intent: typing/focusing a cell beats a parked mouse cursor;
+      // explicitly moving the mouse onto a matrix (e.g. A⁻¹) beats an older cell focus.
+      if (lastMatrixIntent === "focus" && hasFocused) {
+        const res = makeFromEditable(focusedWrap);
+        if (res) return res;
+      }
+      if (hasHovered) {
+        if (hoveredMatEl.dataset.copyGrid) {
+          const res = makeFromEditable(hoveredMatEl);
+          if (res) return res;
+        }
+        if (hoveredMatEl.dataset.copyMat) {
+          return makeFromStatic(hoveredMatEl);
+        }
+      }
+      if (hasFocused) {
+        const res = makeFromEditable(focusedWrap);
+        if (res) return res;
+      }
+      // Fallback: current tab's primary input matrix
+      const primaryId = getPrimaryGridIdForMode();
+      const g = primaryId ? snapshotLiveEditableGrid(primaryId) : null;
+      if (g && g.length && g[0].length) {
+        return {
+          text: gridToClipboardTsv(g),
+          dims: `${g.length}×${g[0].length}`,
+          label: "A",
+          el: ws.querySelector(`.mat-wrap[data-copy-grid="${primaryId}"]`),
+        };
+      }
+      return null;
+    }
+
+    function writeClipboardTextFallback(text) {
+      try {
+        if (window.runtime && typeof window.runtime.ClipboardSetText === "function") {
+          window.runtime.ClipboardSetText(text);
+        }
+      } catch (_) {}
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+    }
+
+    function normalizeNumericToken(tok) {
+      let cleaned = String(tok || "")
+        .trim()
+        .replace(/[−–—]/g, "-")
+        .replace(/\s*\/\s*/g, "/");
+      // Handle scientific notation (e.g. 1e-2, -2.5E3)
+      if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)[eE][+-]?\d+$/.test(cleaned)) {
+        const num = Number(cleaned);
+        if (!Number.isFinite(num) || Math.abs(num) > 1e9) return null;
+        cleaned = Math.abs(num) < 1e-12 ? "0" : Number(num.toFixed(6)).toString();
+      }
+      if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\/[+-]?\d+)?$/.test(cleaned)) return null;
+      if (cleaned.includes("/")) {
+        const parts = cleaned.split("/");
+        if (Number(parts[1]) === 0) return null;
+      }
+      let f;
+      try {
+        f = Frac.parse(cleaned);
+      } catch (_) {
+        return null;
+      }
+      // Strip redundant leading '+', normalize '.5' -> '0.5', '-.5' -> '-0.5', '-0' -> '0'
+      if (cleaned.startsWith("+")) cleaned = cleaned.slice(1);
+      if (cleaned.startsWith(".")) cleaned = "0" + cleaned;
+      else if (cleaned.startsWith("-.")) cleaned = "-0." + cleaned.slice(2);
+      if (f.isZero()) return "0";
+      if (cleaned.includes("/")) return f.toStr(false);
+      return cleaned;
+    }
+
+    function parseClipboardMatrix(rawText) {
+      if (!rawText || typeof rawText !== "string") return null;
+      let text = rawText.trim();
+      if (!text || text.length > 20000) return null;
+
+      // Support LaTeX bmatrix/pmatrix/vmatrix/matrix environments (including \frac / \tfrac / \dfrac)
+      const latexMatch = text.match(/\\begin\{[a-zA-Z*]*matrix\}([\s\S]*?)\\end\{[a-zA-Z*]*matrix\}/);
+      if (latexMatch) {
+        text = latexMatch[1]
+          .replace(/\\[td]?frac\s*\{\s*([^{}]+?)\s*\}\s*\{\s*([^{}]+?)\s*\}/g, "$1/$2")
+          .replace(/\\\\/g, "\n")
+          .replace(/&/g, "\t")
+          .trim();
+      } else {
+        // Strip common NumPy / SymPy / MATLAB wrapper prefixes like np.array(...), array(...), Matrix(...)
+        const wrapMatch = text.match(/^(?:(?:np|numpy|sp|sympy)\.)?(?:array|matrix|Matrix)\s*\(\s*([\s\S]+?)\s*\)\s*;?$/);
+        if (wrapMatch) text = wrapMatch[1].trim();
+      }
+
+      let rawRows;
+      if (/^\[\s*\[/.test(text) && /\]\s*,?\s*\]$/.test(text)) {
+        // Python / NumPy / JSON nested list: [[1, 2], [3, 4]] or multi-line with optional trailing comma
+        rawRows = text
+          .replace(/^\[\s*\[/, "")
+          .replace(/\]\s*,?\s*\]$/, "")
+          .split(/\]\s*,\s*\[/)
+          .map(r => r.replace(/,\s*$/, "").trim())
+          .filter(Boolean);
+      } else if (text.includes(";")) {
+        // Single-line or multi-line MATLAB style: [1 2 3; 4 5 6] or [1 2 3;\n 4 5 6]
+        rawRows = text
+          .replace(/^\[+|\]+;?$/g, "")
+          .split(/\s*;\s*(?:\r?\n)?|\r?\n/)
+          .map(r => r.replace(/^[\[\(\|]+|[\]\)\|;]+$/g, "").trim())
+          .filter(Boolean);
+      } else {
+        rawRows = text
+          .split(/\r?\n/)
+          .map(r => r.replace(/^[\[\(\|]+|[\]\)\|,;]+$/g, "").trim())
+          .filter(Boolean);
+      }
+
+      if (!rawRows.length || rawRows.length > 25) return null;
+      const grid = [];
+      let expectedCols = -1;
+      for (const line of rawRows) {
+        const tokens = line
+          .replace(/^[\[\(]+|[\]\),;]+$/g, "")
+          .replace(/\s*\/\s*/g, "/")
+          .trim()
+          .split(/[\t,\s]+/)
+          .map(s => s.trim())
+          .filter(Boolean);
+        if (!tokens.length || tokens.length > 25) return null;
+        if (expectedCols === -1) expectedCols = tokens.length;
+        else if (tokens.length !== expectedCols) return null;
+        const row = [];
+        for (const tok of tokens) {
+          const norm = normalizeNumericToken(tok);
+          if (norm === null) return null;
+          row.push(norm);
+        }
+        grid.push(row);
+      }
+
+      // Single scalar value -> let native single-cell paste handle it
+      if (grid.length === 1 && expectedCols === 1) return null;
+      return grid;
+    }
+
+    function applyPastedMatrix(mat) {
+      const m = mat.length;
+      const n = mat[0].length;
+      state.openDimMenu = null;
+
+      // Prevent a focused empty/dirty cell from firing a stale blur/change during DOM replacement
+      const activeEl = document.activeElement;
+      if (activeEl && activeEl.dataset && (activeEl.dataset.grid || activeEl.dataset.vec)) {
+        activeEl.dataset.skipBlur = "1";
+      }
+
+      if (state.mode === "inverse" || state.mode === "elimination" || state.mode === "determinant") {
+        if (m !== n) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById("A", true);
+          showMatrixClipToast(`Square matrix required here (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        if (m < 2 || m > 5) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById("A", true);
+          showMatrixClipToast(`Supports 2×2 to 5×5 (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        const prev = `${state.n}×${state.n}`;
+        state.n = m;
+        state.A = mat.map(r => [...r]);
+        state.b = resizeVec(state.b, state.n);
+        state.gjStep = 0;
+        state.elimStep = 0;
+        state.cofCell = [0, 0];
+        state.detExpIdx = 0;
+        if (state.invTab === "f2" && state.n !== 2) state.invTab = "gj";
+        if (state.detTab === "sarrus" && state.n !== 3) state.detTab = "cofactor";
+        render();
+        flashGridById("A", false);
+        showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} (${prev} → ${m}×${n})` : `Pasted ${m}×${n} matrix`);
+        return true;
+      }
+
+      if (state.mode === "rref") {
+        if (m < 1 || m > 5 || n < 1 || n > 6) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById("rrefA", true);
+          showMatrixClipToast(`RREF supports up to 5×6 (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        const prev = `${state.rrefM}×${state.rrefN}`;
+        state.rrefM = m;
+        state.rrefN = n;
+        state.rrefA = mat.map(r => [...r]);
+        state.rrefB = resizeVec(state.rrefB, m);
+        state.rrefStep = 0;
+        render();
+        flashGridById("rrefA", false);
+        showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} (${prev} → ${m}×${n})` : `Pasted ${m}×${n} matrix`);
+        return true;
+      }
+
+      if (state.mode === "subspaces") {
+        if (m < 1 || m > 5 || n < 2 || n > 6) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById("subA", true);
+          showMatrixClipToast(`Column & nullspace supports 1..5 × 2..6 (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        const prev = `${state.subM}×${state.subN}`;
+        state.subM = m;
+        state.subN = n;
+        state.subA = mat.map(r => [...r]);
+        render();
+        flashGridById("subA", false);
+        showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} (${prev} → ${m}×${n})` : `Pasted ${m}×${n} matrix`);
+        return true;
+      }
+
+      if (state.mode === "eigen") {
+        if (m !== n || m < 2 || m > 3) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById("eigA", true);
+          showMatrixClipToast(`Eigenvalues supports 2×2 or 3×3 (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        const prev = `${state.eigN}×${state.eigN}`;
+        state.eigN = m;
+        state.eigA = mat.map(r => [...r]);
+        render();
+        flashGridById("eigA", false);
+        showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} (${prev} → ${m}×${n})` : `Pasted ${m}×${n} matrix`);
+        return true;
+      }
+
+      if (state.mode === "operations") {
+        const ae = document.activeElement;
+        const focusedGridId = ae && ae.dataset && ae.dataset.grid ? ae.dataset.grid : null;
+        const hoveredGridId = hoveredMatEl && hoveredMatEl.isConnected && hoveredMatEl.dataset ? hoveredMatEl.dataset.copyGrid : null;
+        const targetId = (lastMatrixIntent === "focus" && focusedGridId === "opB")
+          ? "opB"
+          : (lastMatrixIntent === "focus" && focusedGridId === "opA")
+            ? "opA"
+            : (hoveredGridId === "opB" || (!hoveredGridId && focusedGridId === "opB"))
+              ? "opB"
+              : "opA";
+        if (m < 1 || m > 5 || n < 1 || n > 5) {
+          if (activeEl && activeEl.dataset) delete activeEl.dataset.skipBlur;
+          flashGridById(targetId, true);
+          showMatrixClipToast(`Matrix algebra supports up to 5×5 (clipboard is ${m}×${n})`, true);
+          return true;
+        }
+        if (targetId === "opB") {
+          const prev = `${state.opK}×${state.opP}`;
+          state.opK = m;
+          state.opP = n;
+          state.opB = mat.map(r => [...r]);
+          state.opA = resizeRawGrid(state.opA, state.opM, state.opK, false);
+          state.opHover = [0, 0];
+          render();
+          flashGridById("opB", false);
+          showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} into B (${prev} → ${m}×${n})` : `Pasted ${m}×${n} into B`);
+        } else {
+          const prev = `${state.opM}×${state.opK}`;
+          state.opM = m;
+          state.opK = n;
+          state.opA = mat.map(r => [...r]);
+          state.opB = resizeRawGrid(state.opB, state.opK, state.opP, false);
+          state.opHover = [0, 0];
+          render();
+          flashGridById("opA", false);
+          showMatrixClipToast(prev !== `${m}×${n}` ? `Pasted ${m}×${n} into A (${prev} → ${m}×${n})` : `Pasted ${m}×${n} into A`);
+        }
+        return true;
+      }
+
+      return false;
+    }
+
+    // Native OS copy event
+    document.addEventListener("copy", e => {
+      if (!isMainWorkbenchMatrixActive()) return;
+      if (hasActiveTextSelection() || isNonMatrixInputFocused()) return;
+      if (Date.now() - lastHandledCopyAt < 120) return;
+      const payload = resolveCopyPayload();
+      if (!payload) return;
+      lastHandledCopyAt = Date.now();
+      if (e.clipboardData) {
+        e.clipboardData.setData("text/plain", payload.text);
+        e.preventDefault();
+      }
+      writeClipboardTextFallback(payload.text);
+      if (payload.el) flashMatrixWrap(payload.el, false);
+      const suffix = payload.label && payload.label !== "A" && payload.label !== "Matrix" ? ` (${payload.label})` : "";
+      showMatrixClipToast(`Copied ${payload.dims} matrix${suffix}`);
+    });
+
+    // Native OS paste event (works across windows & apps with zero permission prompts)
+    document.addEventListener("paste", e => {
+      if (!isMainWorkbenchMatrixActive()) return;
+      if (isNonMatrixInputFocused()) return;
+      const raw = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+      const mat = parseClipboardMatrix(raw);
+      if (!mat) return; // Single number or plain text -> keep normal paste
+      e.preventDefault();
+      lastHandledPasteAt = Date.now();
+      applyPastedMatrix(mat);
+    });
+
+    // Fallback keydown for WebViews (e.g. macOS WKWebView) that may not fire copy/paste when nothing is selected
+    document.addEventListener("keydown", e => {
+      if (e.isComposing) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const k = (e.key || "").toLowerCase();
+      const isCopyKey = k === "c" || e.code === "KeyC";
+      const isPasteKey = k === "v" || e.code === "KeyV";
+      if (!isCopyKey && !isPasteKey) return;
+      if (!isMainWorkbenchMatrixActive()) return;
+      if (isNonMatrixInputFocused()) return;
+
+      if (isCopyKey) {
+        if (hasActiveTextSelection()) return;
+        // Let native copy event run first; if it doesn't fire within 25ms (e.g. WKWebView empty selection), copy via fallback
+        const startedAt = Date.now();
+        setTimeout(() => {
+          if (lastHandledCopyAt >= startedAt) return;
+          if (!isMainWorkbenchMatrixActive() || hasActiveTextSelection()) return;
+          const payload = resolveCopyPayload();
+          if (!payload) return;
+          lastHandledCopyAt = Date.now();
+          writeClipboardTextFallback(payload.text);
+          if (payload.el) flashMatrixWrap(payload.el, false);
+          const suffix = payload.label && payload.label !== "A" && payload.label !== "Matrix" ? ` (${payload.label})` : "";
+          showMatrixClipToast(`Copied ${payload.dims} matrix${suffix}`);
+        }, 25);
+      } else if (isPasteKey) {
+        // Only use Wails native runtime clipboard fallback if native paste event doesn't fire within 35ms
+        if (!(window.runtime && typeof window.runtime.ClipboardGetText === "function")) return;
+        const startedAt = Date.now();
+        setTimeout(() => {
+          if (lastHandledPasteAt >= startedAt) return;
+          if (!isMainWorkbenchMatrixActive() || isNonMatrixInputFocused()) return;
+          Promise.resolve(window.runtime.ClipboardGetText()).then(raw => {
+            const mat = parseClipboardMatrix(raw);
+            if (!mat) return;
+            lastHandledPasteAt = Date.now();
+            applyPastedMatrix(mat);
+          }).catch(() => {});
+        }, 35);
+      }
+    });
   }
 
   function syncFromHash() {
@@ -6966,7 +7782,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.8";
+  const APP_VERSION = "2.6.9";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",
