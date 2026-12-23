@@ -6966,7 +6966,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.6";
+  const APP_VERSION = "2.6.7";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",
@@ -7208,7 +7208,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
       try {
         const res = await bridge.ApplyUpdate();
         if (res && res.success) {
-          pwaState.statusMsg = `Updated to v${res.newVersion || pwaState.remoteVersion || ""}! Reloading…`;
+          pwaState.statusMsg = `Updated to v${res.newVersion || pwaState.remoteVersion || ""}! Restarting MatrixLab…`;
           renderAppInstallUI();
           return;
         }

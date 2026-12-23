@@ -1,5 +1,5 @@
 {
-  "version": "2.6.6",
+  "version": "2.6.7",
   "released": "2026-12-24",
-  "notes": "Closed-book Exam hints mode (strips det(A), free-column names, rule badges, and formula tips when Off), smart fuzzy-searchable topic dropdown in Practice Drills, and fixed det_id 4x4 cofactor exponent & Extreme 4D unit vector norms."
+  "notes": "Fixed desktop OTA asset precedence so downloaded updates immediately override embedded files, added fast parallel downloads (~1s), and added automatic close-and-relaunch on Update now."
 }
