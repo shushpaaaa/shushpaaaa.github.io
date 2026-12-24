@@ -5542,8 +5542,18 @@ Sum (-) = ${fmt(s.upSum)}</div>
     const artHost = document.getElementById("docs-article-host");
     const countEl = document.getElementById("docs-count-meta");
     const clearBtn = document.getElementById("docs-clear-btn");
-    if (listEl) listEl.innerHTML = renderDocsListItems(matches, activeDoc ? activeDoc.id : null);
-    if (artHost) artHost.innerHTML = renderDocArticleHtml(activeDoc);
+    if (listEl) {
+      const prevScroll = listEl.scrollTop;
+      listEl.innerHTML = renderDocsListItems(matches, activeDoc ? activeDoc.id : null);
+      listEl.scrollTop = prevScroll;
+    }
+    if (artHost) {
+      const nextId = activeDoc ? activeDoc.id : "";
+      const changed = artHost.dataset.activeDocId !== nextId;
+      artHost.innerHTML = renderDocArticleHtml(activeDoc);
+      artHost.dataset.activeDocId = nextId;
+      if (changed) artHost.scrollTop = 0;
+    }
     if (countEl) countEl.textContent = `${matches.length} of ${D.DOCS.length} guides`;
     if (clearBtn) clearBtn.hidden = !state.docQuery;
   }
@@ -5708,6 +5718,9 @@ Sum (-) = ${fmt(s.upSum)}</div>
     });
 
     document.body.classList.toggle("has-paused-exam", Boolean(state.exam.paused));
+    const isDocsMode = state.mode === "docs";
+    document.body.classList.toggle("mode-docs", isDocsMode);
+    if (isDocsMode && window.scrollY > 0) window.scrollTo(0, 0);
     const pausedPrefix = renderPausedExamBanner();
     const ws = document.getElementById("workspace");
     if (state.mode === "inverse") ws.innerHTML = pausedPrefix + renderInverseMode();
@@ -7782,7 +7795,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.9";
+  const APP_VERSION = "2.6.10";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",

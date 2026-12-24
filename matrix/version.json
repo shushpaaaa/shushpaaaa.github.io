@@ -1,5 +1,5 @@
 {
-  "version": "2.6.9",
+  "version": "2.6.10",
   "released": "2026-12-24",
-  "notes": "Zero-button ⌘C/⌘V (Ctrl+C/V) workbench matrix copy & auto-resize paste (disabled in Exam/Drills), Matrix algebra dimensions up to 5×5, strict numeric cell input guard, and non-penalizing Exam/Drill pre-check validation gate."
+  "notes": "Independent left & right pane scrolling in Documentation mode (scroll guide list and article text autonomously without interrupting each other)."
 }

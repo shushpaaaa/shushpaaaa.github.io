@@ -3020,12 +3020,54 @@ body.exam-open {
 }
 
 #docs-article-host {
-  position: sticky;
-  top: 76px;
+  min-width: 0;
 }
 
-body.has-paused-exam #docs-article-host {
-  top: 140px;
+/* Desktop Documentation mode: lock outer viewport so left list & right article scroll independently */
+@media (min-width: 981px) {
+  body.mode-docs {
+    overflow: hidden;
+  }
+  body.mode-docs .app-shell,
+  body.mode-docs .main-area {
+    height: 100vh;
+    overflow: hidden;
+  }
+  body.mode-docs .content-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: 20px;
+  }
+  body.mode-docs .content-wrap > :not(.docs-layout) {
+    flex-shrink: 0;
+  }
+  body.mode-docs .resume-exam-banner {
+    position: static;
+  }
+  body.mode-docs .docs-layout {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    overflow: hidden;
+  }
+  body.mode-docs .docs-list,
+  body.mode-docs #docs-article-host {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline-strong) transparent;
+  }
+  body.mode-docs .docs-list {
+    padding-right: 6px;
+    padding-bottom: 24px;
+  }
+  body.mode-docs #docs-article-host {
+    padding-right: 6px;
+    padding-bottom: 24px;
+  }
 }
 
 .doc-item {
