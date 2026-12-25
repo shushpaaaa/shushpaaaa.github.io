@@ -2025,6 +2025,7 @@
       <nav class="nav-links" aria-label="Primary sections">
         <a href="#work" data-nav="work">Work</a>
         <a href="/matrix/">MatrixLab</a>
+        <a href="/calculus/">CalculusLab</a>
         <a href="/geoshift/">GeoShift</a>
         <a href="/notes/">Notes</a>
         <a href="#console" data-nav="console">Console</a>
@@ -2035,7 +2036,7 @@
         <button id="navProjectsBtn" class="projects-trigger" type="button" aria-haspopup="dialog" aria-controls="projectsDrawer">
           <span class="trigger-dot" aria-hidden="true"></span>
           <span>Projects</span>
-          <span id="navCountBadge" class="trigger-count">(5)</span>
+          <span id="navCountBadge" class="trigger-count">(6)</span>
           <kbd class="kbd">⌘K</kbd>
         </button>
 
@@ -2321,7 +2322,13 @@
           <div id="inlineRepoList" class="repo-list">
             <a href="/matrix/" class="repo-row">
               <span class="repo-name">MatrixLab</span>
-              <span class="repo-desc">Exact BigInt rational (p/q) linear algebra workbench with 7 instruments, full-screen Exam Mode, precision ruler sliders, and personal browser memory.</span>
+              <span class="repo-desc">Exact BigInt rational (p/q) linear algebra workbench with 10 instruments, 26 KaTeX guides, full-screen Exam Mode, and personal browser memory.</span>
+              <span class="repo-lang">Web App</span>
+              <span class="repo-arrow">→</span>
+            </a>
+            <a href="/calculus/" class="repo-row">
+              <span class="repo-name">CalculusLab</span>
+              <span class="repo-desc">Exact symbolic Precalculus &amp; Calculus workbench with live inline KaTeX graphing, 8 free-form solvers, 26 KaTeX guides, and closed-book Exam Mode.</span>
               <span class="repo-lang">Web App</span>
               <span class="repo-arrow">→</span>
             </a>
@@ -3346,7 +3353,15 @@
           name: "MatrixLab",
           url: "https://olzhas.app/matrix/",
           releaseUrl: null,
-          description: "Exact BigInt rational linear algebra workbench: 5-method inverse finder, PA=LU & LDL^T, subspaces, Exam Mode, and personal saved matrices.",
+          description: "Exact BigInt rational linear algebra workbench: 5-method inverse finder, PA=LU & LDL^T, RREF, Eigenvalues, 26 KaTeX guides, and Exam Mode.",
+          language: "JavaScript",
+          filterKey: "rust"
+        },
+        {
+          name: "CalculusLab",
+          url: "https://olzhas.app/calculus/",
+          releaseUrl: null,
+          description: "Exact symbolic Precalculus & Calculus workbench: Desmos-style live KaTeX grapher, 8 free-form solvers, 26 KaTeX guides, Practice drills, and closed-book Exam Mode.",
           language: "JavaScript",
           filterKey: "rust"
         },
@@ -3445,7 +3460,7 @@
             </div>
             <p class="drawer-item-desc">${escapeHtml(proj.description)}</p>
             <div class="drawer-item-actions">
-              <a href="${proj.url}" target="_blank" rel="noopener" class="drawer-link">Repository ↗</a>
+              <a href="${proj.url}" target="_blank" rel="noopener" class="drawer-link">${proj.url.startsWith("https://olzhas.app/") ? "Launch app ↗" : "Repository ↗"}</a>
               ${proj.releaseUrl ? `<a href="${proj.releaseUrl}" target="_blank" rel="noopener" class="drawer-link secondary">Release binaries ↗</a>` : ""}
             </div>
           </div>
@@ -3599,7 +3614,7 @@
       const termInput = document.getElementById("termInput");
       const cmdHistory = [];
       let historyCursor = -1;
-      const validCommands = ["help", "matrix", "geoshift", "notes", "projects", "stack", "whoami", "contact", "wechat", "open matrix", "open geoshift", "open notes", "open github", "open projects", "clear"];
+      const validCommands = ["help", "matrix", "calculus", "geoshift", "notes", "projects", "stack", "whoami", "contact", "wechat", "open matrix", "open calculus", "open geoshift", "open notes", "open github", "open projects", "clear"];
 
       function runCommand(raw) {
         const clean = raw.trim();
@@ -3617,6 +3632,7 @@
         if (cmd === "help") {
           out = [
             `<span style="color:var(--accent-text);">matrix</span>         — launch MatrixLab exact-rational workbench (olzhas.app/matrix)`,
+            `<span style="color:var(--accent-text);">calculus</span>       — launch CalculusLab exact-symbolic workbench (olzhas.app/calculus)`,
             `<span style="color:var(--accent-text);">geoshift</span>       — GeoShift v1.0.0 product page &amp; verified binaries`,
             `<span style="color:var(--accent-text);">notes</span>          — engineering write-ups &amp; protocol notes`,
             `<span style="color:var(--accent-text);">projects</span>       — list synced repositories (${allProjects.length} indexed)`,
@@ -3627,11 +3643,17 @@
             `<span style="color:var(--accent-text);">clear</span>          — clear terminal buffer`
           ].join("<br/>");
         } else if (cmd === "matrix" || cmd === "matrixlab") {
-          out = `MatrixLab — Exact BigInt rational (p/q) linear algebra workbench with 7 instruments, Exam Mode &amp; personal browser memory.<br/>` +
+          out = `MatrixLab — Exact BigInt rational (p/q) linear algebra workbench with 10 instruments, 26 KaTeX guides, Exam Mode &amp; personal browser memory.<br/>` +
                 `Launch: <a href="/matrix/" style="color:var(--accent-text);text-decoration:underline;">olzhas.app/matrix/ →</a>`;
         } else if (cmd === "open matrix" || cmd === "open matrixlab") {
           out = "Navigating to /matrix/...";
           window.location.href = "/matrix/";
+        } else if (cmd === "calculus" || cmd === "calculuslab") {
+          out = `CalculusLab — Exact symbolic Precalculus &amp; Calculus workbench with Desmos-style live KaTeX graphing, 8 free-form solvers, 26 KaTeX guides &amp; closed-book Exam Mode.<br/>` +
+                `Launch: <a href="/calculus/" style="color:var(--accent-text);text-decoration:underline;">olzhas.app/calculus/ →</a>`;
+        } else if (cmd === "open calculus" || cmd === "open calculuslab") {
+          out = "Navigating to /calculus/...";
+          window.location.href = "/calculus/";
         } else if (cmd === "geoshift") {
           out = `GeoShift v1.0.0 — Native Rust + Tauri v2 iOS GPS simulation controller over Apple DVT/usbmuxd.<br/>` +
                 `Product page: <a href="/geoshift/" style="color:var(--accent-text);text-decoration:underline;">olzhas.app/geoshift/ →</a><br/>` +
