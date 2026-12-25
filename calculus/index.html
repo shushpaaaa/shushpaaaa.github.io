@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CalculusLab — Exact Precalculus &amp; Calculus Workbench | olzhas.app</title>
+  <meta name="description" content="Exact symbolic Precalculus &amp; Calculus workbench by Olzhas Huseynzade: Desmos-style live KaTeX grapher, free-form symbolic solvers across 8 instruments, 26 KaTeX guides, Practice drills, and closed-book Exam Mode (§1.1–§6.5)." />
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CalculusLab">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#fafafa" id="theme-color-meta">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://olzhas.app/calculus/">
+  <meta property="og:title" content="CalculusLab — Exact Precalculus &amp; Calculus Workbench">
+  <meta property="og:description" content="Live inline KaTeX graphing, exact symbolic Precalculus &amp; Calculus solvers across 8 instruments, 26 guides, Practice drills, and closed-book Exam Mode.">
+  <meta property="og:image" content="https://olzhas.app/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://olzhas.app/og-image.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script>
+    (function () {
+      try {
+        var t = location.search.indexOf("theme=dark") !== -1 ? "dark"
+          : location.search.indexOf("theme=light") !== -1 ? "light"
+          : localStorage.getItem("calculuslab-theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+          var mc = document.getElementById("theme-color-meta");
+          if (mc) mc.setAttribute("content", t === "dark" ? "#141415" : "#fafafa");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=1.7.2">
+</head>
+<body>
+  <div class="mobile-backdrop" id="mobile-backdrop" hidden></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <button type="button" class="brand" id="brand-home" aria-label="Return to CalculusLab home">
+        <div class="brand-mark">∫f</div>
+        <div class="brand-text">
+          <div class="brand-name">CalculusLab</div>
+          <div class="brand-sub">Exact · §1.1–6.5</div>
+        </div>
+      </button>
+
+      <div class="nav-section-label">Instruments</div>
+      <nav class="nav-list" id="nav-list">
+        <button type="button" class="nav-item active" data-mode="functions">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18c3-1 5-12 9-12s6 11 9 12"/><path d="M3 12h18M12 3v18"/></svg>
+          <span>Functions &amp; grapher</span>
+          <span class="nav-section-meta">§2.6</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="algebra">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M8 6l8 12M16 6L8 18"/></svg>
+          <span>Algebra &amp; equations</span>
+          <span class="nav-section-meta">§1.6</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="geometry">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M5 19L19 5"/></svg>
+          <span>Lines &amp; circles</span>
+          <span class="nav-section-meta">§2.2</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="polynomials">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c2-11 4-11 8 0s6 11 8-12"/></svg>
+          <span>Polynomial studio</span>
+          <span class="nav-section-meta">§3.3</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="rationals">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M3 12h18" stroke-dasharray="2.5 2.5"/><path d="M4 10c4 0 6-1 7-6M13 20c1-5 3-6 7-6"/></svg>
+          <span>Rational analyzer</span>
+          <span class="nav-section-meta">§3.5</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="explog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c6 0 10-3 14-13"/><path d="M4 19h16"/></svg>
+          <span>Exp &amp; logarithms</span>
+          <span class="nav-section-meta">§4.5</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="trig">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 12l5.6-5.6"/><path d="M4 12h16M12 4v16"/></svg>
+          <span>Trig &amp; unit circle</span>
+          <span class="nav-section-meta">§5.4</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="analytic">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c2.2-6 4.5-6 6.75 0S14.25 18 16.5 12 19.5 6 21 12"/><path d="M3 12h18"/></svg>
+          <span>Analytic trig</span>
+          <span class="nav-section-meta">§6.5</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="drills">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Practice drills</span>
+          <span class="nav-section-meta">Exam</span>
+        </button>
+        <button type="button" class="nav-item" data-mode="docs">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>Documentation</span>
+          <span class="nav-section-meta">Guide</span>
+        </button>
+      </nav>
+
+      <div class="nav-section-label">Saved presets</div>
+      <div class="saved-section">
+        <button type="button" class="btn saved-add-btn" id="save-preset-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Save current view</span>
+        </button>
+        <div class="saved-list" id="saved-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button type="button" class="btn sidebar-exam-btn" id="sidebar-exam-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Take an Exam</span>
+        </button>
+        <div class="kbd-hint">
+          <span>Submit answer</span>
+          <span><span class="keycap">Enter</span></span>
+        </div>
+        <div class="kbd-hint">
+          <span>Step derivation</span>
+          <span><span class="keycap">[</span> <span class="keycap">]</span></span>
+        </div>
+        <a href="/" class="sidebar-back-link">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          <span>olzhas.app</span>
+        </a>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="btn btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle navigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <h1 class="page-title" id="page-title">Functions &amp; grapher</h1>
+          <span class="page-subtitle" id="page-subtitle">Transformations, symmetry, difference quotient and composite domains</span>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="segmented" role="group" aria-label="Number display format">
+            <button type="button" class="seg-btn active" id="fmt-exact" data-fmt="exact">Exact</button>
+            <button type="button" class="seg-btn" id="fmt-dec" data-fmt="dec">Decimal</button>
+          </div>
+          <button type="button" class="btn btn-icon theme-toggle-btn" id="theme-toggle" title="Toggle light or dark theme" aria-label="Toggle theme">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content-wrap" id="workspace"></main>
+    </div>
+  </div>
+
+  <div class="exam-overlay" id="exam-overlay" hidden role="dialog" aria-modal="true" aria-label="Exam mode"></div>
+
+  <script defer src="engine.js?v=1.7.2"></script>
+  <script defer src="docs.js?v=1.7.2"></script>
+  <script defer src="app.js?v=1.7.2"></script>
+</body>
+</html>

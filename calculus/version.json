@@ -1,0 +1,5 @@
+{
+  "version": "1.7.2",
+  "released": "2026-12-26",
+  "notes": "CalculusLab v1.7.2: Desmos-style live KaTeX grapher, free-form inline KaTeX solvers across all 8 instruments, live KaTeX inputs in Practice drills & closed-book Exam Mode, and 26 KaTeX documentation guides (§1.1–§6.5)."
+}
