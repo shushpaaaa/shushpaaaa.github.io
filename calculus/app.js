@@ -2806,10 +2806,17 @@
       if (g.correct) correctCount++;
       return g;
     });
+    const now = new Date();
+    const dateStr = now.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const timeStr = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     const record = {
-      date: new Date().toISOString(),
+      date: now.toISOString(),
+      takenDate: dateStr,
+      takenTime: timeStr,
       difficulty: ex.difficulty,
       hintsOn: ex.hintsOn,
+      maxAttempts: ex.maxAttempts || 0,
+      attemptsUsed: Array.isArray(ex.attemptsUsed) ? [...ex.attemptsUsed] : [],
       score: correctCount,
       total: ex.questions.length,
       pct: Math.round((correctCount / Math.max(1, ex.questions.length)) * 100),
@@ -2823,6 +2830,8 @@
     try { localStorage.setItem(LS_EXAM_HIST, JSON.stringify(ex.history)); } catch (_) {}
     localStorage.removeItem(LS_EXAM_ACTIVE);
     ex.phase = "summary";
+    ex.confirmExit = false;
+    ex.restoredNotice = false;
     ex.viewingHistIdx = null;
     renderExamOverlay();
   }
@@ -2852,6 +2861,12 @@
         </div>
         <div class="topbar-actions exam-topbar-right">
           ${ex.phase === "active" && ex.hintsOn ? `<button type="button" class="btn" data-action="exam-pause-docs">Pause &amp; open docs</button>` : ""}
+          ${ex.phase === "summary" ? `
+            <div class="segmented" role="group" aria-label="Number display format">
+              <button type="button" class="seg-btn${state.fmt === "exact" ? " active" : ""}" data-fmt="exact">Exact</button>
+              <button type="button" class="seg-btn${state.fmt === "dec" ? " active" : ""}" data-fmt="dec">Decimal</button>
+            </div>
+          ` : ""}
           <button type="button" class="btn btn-icon theme-toggle-btn" data-action="toggle-theme" aria-label="Toggle theme">
             <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -3160,72 +3175,183 @@
     `;
   }
 
+  function renderReviewUserAnswerHtml(q, ans) {
+    if (!ans) return `<span class="review-empty-chip">No answer entered</span>`;
+    if (q.inputType === "choice") {
+      return ans.choice
+        ? `<div class="review-math-val">${esc(ans.choice)}</div>`
+        : `<span class="review-empty-chip">No answer entered</span>`;
+    }
+    const fields = q.fields || [];
+    const filled = fields.filter((f) => String(ans[f.key] ?? "").trim() !== "");
+    if (!filled.length) return `<span class="review-empty-chip">No answer entered</span>`;
+    if (fields.length === 1) {
+      const val = String(ans[fields[0].key] ?? "").trim();
+      const tex = E.partialExprToTex(val, null);
+      return `<div class="review-math-val">${tex ? renderTex(tex, false, true) : esc(val)}</div>`;
+    }
+    return `<div class="review-multi-list">${fields.map((f) => {
+      const val = String(ans[f.key] ?? "").trim();
+      const tex = val ? E.partialExprToTex(val, null) : "";
+      return `<div class="review-multi-row"><span class="review-multi-label">${esc(f.label)}</span>${val ? `<span class="review-math-val">${tex ? renderTex(tex, false, true) : esc(val)}</span>` : `<span class="review-empty-chip">No answer entered</span>`}</div>`;
+    }).join("")}</div>`;
+  }
+
   function renderExamSummaryHtml() {
     const ex = state.exam;
-    const rec = ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0];
+    const isHistReview = ex.viewingHistIdx !== null;
+    const rec = isHistReview ? ex.history[ex.viewingHistIdx] : ex.history[0];
     if (!rec) return "";
-    // Per-topic accuracy
+
+    const total = rec.total || rec.questions.length;
+    const right = rec.score ?? rec.grades.filter((g) => g && g.correct).length;
+    const pct = Math.round((right / Math.max(1, total)) * 100);
+
+    // Per-topic breakdown with chapter sections
     const byTopic = new Map();
+    const missedSubtypes = new Set();
     rec.questions.forEach((q, i) => {
-      const cur = byTopic.get(q.topicTitle) || { ok: 0, tot: 0 };
+      const ok = Boolean(rec.grades[i]?.correct);
+      if (!ok && q.subId) missedSubtypes.add(q.subId);
+      const tMeta = E.EXAM_TOPICS.find((t) => t.id === q.topicId || t.title === q.topicTitle);
+      const key = tMeta?.id || q.topicTitle;
+      const cur = byTopic.get(key) || {
+        name: tMeta?.title || q.topicTitle,
+        section: tMeta?.section || q.section || "",
+        ok: 0,
+        tot: 0
+      };
       cur.tot++;
-      if (rec.grades[i]?.correct) cur.ok++;
-      byTopic.set(q.topicTitle, cur);
+      if (ok) cur.ok++;
+      byTopic.set(key, cur);
     });
 
+    const topicRows = Array.from(byTopic.values()).map((r) => ({
+      ...r,
+      pct: Math.round((r.ok / Math.max(1, r.tot)) * 100)
+    }));
+    const strongest = [...topicRows].sort((a, b) => b.pct - a.pct || b.ok - a.ok)[0];
+    const weakest = [...topicRows].sort((a, b) => a.pct - b.pct || a.ok - b.ok)[0];
+    const hasStrong = strongest && strongest.ok > 0;
+    const hasWeak = weakest && weakest.ok < weakest.tot;
+    const avgSec = Math.round((rec.elapsedSec || 0) / Math.max(1, total));
+    const diffStr = String(rec.difficulty || "normal");
+    const diffCap = diffStr[0].toUpperCase() + diffStr.slice(1);
+    const takenSuffix = rec.takenDate
+      ? ` · Taken ${rec.takenDate}${rec.takenTime ? ` at ${rec.takenTime}` : ""}`
+      : (rec.date ? ` · Taken ${rec.date.slice(0, 10)}` : "");
+    const leadText = `${diffCap} difficulty · ${total} question${total === 1 ? "" : "s"} · ${formatClock(rec.elapsedSec)}${takenSuffix}`;
+    const headingText = isHistReview ? "Exam review" : "Exam complete";
+    const extraAtt = Number(rec.maxAttempts) || 0;
+
     return `
-      <div class="exam-stage">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div class="exam-stage wide">
+        <div style="display:flex;flex-direction:column;gap:14px;">
           <div>
-            <h1 class="exam-heading">Exam Results &amp; Review</h1>
-            <p class="exam-lead">${esc(rec.difficulty)} tier · ${rec.hintsOn ? "Open-book" : "Closed-book"} · ${formatClock(rec.elapsedSec)} elapsed</p>
+            <h1 class="exam-heading">${headingText}</h1>
+            <p class="exam-lead">${esc(leadText)}</p>
           </div>
-          <div class="control-bar">
-            <button type="button" class="btn" data-action="exam-new-setup">New exam</button>
-            <button type="button" class="btn btn-primary" data-action="exam-close">Back to workbench</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${missedSubtypes.size ? `<button type="button" class="btn btn-primary" data-action="exam-practice-missed">Practice missed topics</button>` : ""}
+            <button type="button" class="btn ${missedSubtypes.size ? "" : "btn-primary"}" data-action="exam-new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
+            <button type="button" class="btn" data-action="exam-close">Return to CalculusLab</button>
           </div>
         </div>
 
         <div class="stat-row">
-          <div class="stat-card"><span class="stat-label">Score</span><div class="stat-value accent">${rec.score} / ${rec.total}</div></div>
-          <div class="stat-card"><span class="stat-label">Accuracy</span><div class="stat-value ${rec.pct >= 75 ? "pos" : "neg"}">${rec.pct}%</div></div>
-          <div class="stat-card"><span class="stat-label">Elapsed time</span><div class="stat-value">${formatClock(rec.elapsedSec)}</div></div>
+          <div class="stat-card">
+            <span class="stat-label">Score</span>
+            <span class="stat-value ${pct >= 80 ? "pos" : (pct < 50 ? "neg" : "accent")}">${right} / ${total}</span>
+            <span class="stat-note">${pct}% exact accuracy</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Time</span>
+            <span class="stat-value">${formatClock(rec.elapsedSec)}</span>
+            <span class="stat-note">~${avgSec}s per question</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Strongest topic</span>
+            <span class="stat-value" style="font-size:16px;line-height:1.3;">${hasStrong ? esc(strongest.name) : "None yet"}</span>
+            <span class="stat-note">${hasStrong ? `${strongest.ok}/${strongest.tot} (${strongest.pct}%)` : "No correct answers yet"}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Needs review</span>
+            <span class="stat-value" style="font-size:16px;line-height:1.3;">${hasWeak ? esc(weakest.name) : "All clear"}</span>
+            <span class="stat-note">${hasWeak ? `${weakest.ok}/${weakest.tot} (${weakest.pct}%)` : "100% across all topics"}</span>
+          </div>
         </div>
 
         <div class="card">
           <h2 class="card-title" style="margin-bottom:12px;">Topic breakdown</h2>
           <div class="data-table-wrap">
             <table class="data-table">
-              <thead><tr><th>Topic</th><th class="mono">Correct</th><th class="mono">Accuracy</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Topic</th>
+                  <th>Section</th>
+                  <th style="text-align:right;">Correct</th>
+                  <th style="text-align:right;">Accuracy</th>
+                </tr>
+              </thead>
               <tbody>
-                ${Array.from(byTopic.entries()).map(([name, v]) => `
-                  <tr><td>${esc(name)}</td><td class="mono">${v.ok} / ${v.tot}</td><td class="mono">${Math.round((v.ok / v.tot) * 100)}%</td></tr>
+                ${topicRows.map((r) => `
+                  <tr>
+                    <td>${esc(r.name)}</td>
+                    <td class="mono" style="color:var(--text-muted);">${esc(r.section)}</td>
+                    <td class="mono" style="text-align:right;">${r.ok} / ${r.tot}</td>
+                    <td class="mono" style="text-align:right;">${r.pct}%</td>
+                  </tr>
                 `).join("")}
               </tbody>
             </table>
           </div>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <h2 class="card-title">Question-by-question review</h2>
           ${rec.questions.map((q, i) => {
             const g = rec.grades[i];
+            const ok = Boolean(g && g.correct);
             const ans = rec.answers[i] || {};
-            const userStr = q.inputType === "choice" ? (ans.choice || "—") : (q.fields || []).map((f) => `${f.label}: ${ans[f.key] || "—"}`).join(" · ");
+            const usedAtt = Array.isArray(rec.attemptsUsed) ? Number(rec.attemptsUsed[i] || 0) : 0;
+            const guideObj = q.docKey ? D.getDocById(q.docKey) : null;
             return `
-              <div class="review-card">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span class="status-pill ${g?.correct ? "pos" : "neg"}">Q${i + 1} · ${g?.correct ? "Correct" : "Wrong"}</span>
-                    <span class="step-counter">${esc(q.topicTitle)} · ${esc(q.section)}</span>
+              <div class="review-item ${ok ? "is-correct" : "is-wrong"}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="status-pill ${ok ? "pos" : "neg"}"><span class="dot"></span>Q${i + 1} · ${ok ? "Correct" : "Incorrect"}</span>
+                    <span class="status-pill neutral">${esc(q.section)} · ${esc(q.topicTitle)}</span>
+                    ${extraAtt > 0 && usedAtt > 0 ? `<span class="status-pill neutral">${usedAtt}/${extraAtt + 1} ${usedAtt === 1 ? "try" : "tries"}</span>` : ""}
                   </div>
-                  <div class="control-bar">
-                    ${q.workspaceLink ? `<button type="button" class="method-pill" data-review-ws="${i}">Open in workspace</button>` : ""}
-                    ${q.docKey ? `<button type="button" class="method-pill" data-review-doc="${esc(q.docKey)}">Read full guide</button>` : ""}
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn" data-review-train="${i}">Train this question</button>
+                    ${q.workspaceLink ? `<button type="button" class="btn" data-review-ws="${i}">Open in workspace</button>` : ""}
                   </div>
                 </div>
-                <div>${renderRichText(q.prompt)}</div>
-                <div class="mono-block">Your answer: ${esc(userStr)} &nbsp;|&nbsp; Exact: ${renderTex(q.answerTex)}</div>
-                <div class="card-caption">${renderRichText(q.solution)}</div>
+                <div class="review-prompt">${renderRichText(q.prompt)}</div>
+                <div class="review-compare">
+                  <div class="review-pane review-pane-user">
+                    <div class="review-pane-head">
+                      <span class="review-pane-title">Your answer</span>
+                      <span class="review-pane-tag ${ok ? "is-pos" : "is-neg"}">${ok ? "Verified" : "Needs fix"}</span>
+                    </div>
+                    <div>${renderReviewUserAnswerHtml(q, ans)}</div>
+                  </div>
+                  <div class="review-pane review-pane-exact">
+                    <div class="review-pane-head">
+                      <span class="review-pane-title">Exact solution</span>
+                      <span class="review-pane-tag">Reference</span>
+                    </div>
+                    <div class="review-math-val">${renderTex(q.answerTex)}</div>
+                  </div>
+                </div>
+                <div class="info-banner"><strong>Derivation:</strong> ${renderRichText(q.solution)}</div>
+                ${q.docKey ? `
+                  <div class="method-strip">
+                    <span class="method-strip-label">Read full guide:</span>
+                    <button type="button" class="method-pill" data-review-doc="${esc(q.docKey)}">${esc(guideObj?.title || "Documentation")}</button>
+                  </div>
+                ` : ""}
               </div>`;
           }).join("")}
         </div>
@@ -3909,7 +4035,7 @@
     }
 
     // Format & Theme toggles
-    if (target.dataset.fmt) { state.fmt = target.dataset.fmt; renderWorkspace(); return; }
+    if (target.dataset.fmt) { state.fmt = target.dataset.fmt; renderWorkspace(); if (state.exam.open) renderExamOverlay(); return; }
     if (target.id === "theme-toggle" || target.dataset.action === "toggle-theme") {
       const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       applyTheme(cur === "dark" ? "light" : "dark");
@@ -4236,7 +4362,45 @@
     if (target.dataset.action === "exam-resume-from-docs") {
       state.exam.pausedForDocs = false; state.exam.open = true; renderExamOverlay(true); startExamTimer(); return;
     }
-    if (target.dataset.action === "exam-new-setup") { state.exam.phase = "setup"; renderExamOverlay(); return; }
+    if (target.dataset.action === "exam-new-setup") { state.exam.viewingHistIdx = null; state.exam.phase = "setup"; renderExamOverlay(); return; }
+    if (target.dataset.action === "exam-practice-missed") {
+      const ex = state.exam;
+      const rec = ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0];
+      if (!rec) return;
+      const missed = Array.from(new Set(rec.questions.filter((q, i) => !rec.grades[i]?.correct && q.subId).map((q) => q.subId)));
+      if (!missed.length) return;
+      ex.selectedSubtypes = new Set(missed);
+      ex.difficulty = rec.difficulty || ex.difficulty;
+      ex.count = Math.min(12, Math.max(4, missed.length * 2));
+      ex.questions = E.generateExam({ topicSubtypes: missed, count: ex.count, difficulty: ex.difficulty });
+      ex.answers = ex.questions.map(() => ({}));
+      ex.flagged = ex.questions.map(() => false);
+      ex.attemptsUsed = ex.questions.map(() => 0);
+      ex.lastWrongTry = ex.questions.map(() => false);
+      ex.grades = ex.questions.map(() => null);
+      ex.invalidMap = {}; ex.precheckMsg = ""; ex.showHint = {};
+      ex.currentIdx = 0; ex.elapsedSec = 0; ex.remainingSec = ex.timerMin * 60;
+      ex.phase = "active"; ex.openTopicDd = null; ex.pausedForDocs = false; ex.confirmExit = false; ex.restoredNotice = false; ex.viewingHistIdx = null;
+      saveExamActive();
+      renderExamOverlay();
+      startExamTimer();
+      return;
+    }
+    if (target.dataset.reviewTrain !== undefined) {
+      const rec = state.exam.viewingHistIdx !== null ? state.exam.history[state.exam.viewingHistIdx] : state.exam.history[0];
+      const q = rec?.questions[Number(target.dataset.reviewTrain)];
+      if (q) {
+        state.exam.open = false;
+        state.exam.pausedForDocs = false;
+        renderExamOverlay();
+        state.mode = "drills";
+        if (q.subId) state.drillKind = q.subId;
+        if (rec.difficulty) state.drillDiff = rec.difficulty;
+        state.drillQ = null;
+        renderWorkspace({ animate: true });
+      }
+      return;
+    }
     if (target.dataset.examViewHist !== undefined) {
       state.exam.viewingHistIdx = Number(target.dataset.examViewHist);
       state.exam.phase = "summary";

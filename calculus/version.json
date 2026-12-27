@@ -1,5 +1,5 @@
 {
-  "version": "1.7.11",
+  "version": "1.7.12",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.11: fixed c6_aux_double stray $ in closed-book promptClean, eliminated x - -c / 1x / +- formatting bugs across Ch.1-3 generators and Open in workspace, added {} and all reals/R support, restored subtype badge & guide title in active exams, and added live exam autosave."
+  "notes": "CalculusLab v1.7.12: rebuilt Exam complete / review screen to match MatrixLab pixel-for-pixel (4 KPI cards, Topic breakdown with Section, side-by-side Your answer vs Exact solution cards with left status accent, Train this question & Practice missed topics)."
 }
