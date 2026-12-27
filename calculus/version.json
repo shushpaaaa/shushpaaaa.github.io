@@ -1,5 +1,5 @@
 {
-  "version": "1.7.8",
+  "version": "1.7.9",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.8: upgraded complex a+bi parser to accept all valid equivalent forms (3i/2, (7+3i)/2, i/2, 14/4+6/4i, decimals), reject dangling syntax like 2/+3i, and block unsimplified i^n or i-in-denominator answers."
+  "notes": "CalculusLab v1.7.9: added MatrixLab-style active exam metadata pills (section/topic, difficulty, subtype, attempts counter), progress bar track, Ways to solve links, and Skip for now button."
 }

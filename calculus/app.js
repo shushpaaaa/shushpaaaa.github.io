@@ -3037,11 +3037,20 @@
     const totalTries = 1 + (ex.maxAttempts || 0);
     const leftAtt = Math.max(0, totalTries - usedAtt);
     const answeredCount = ex.questions.filter((_, i) => Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "")).length;
+    const completedCount = ex.gradingMode === "instant"
+      ? ex.grades.filter(Boolean).length
+      : answeredCount;
+    const pct = total ? Math.round((completedCount / total) * 100) : 0;
+    const diffStr = String(q.difficulty || ex.difficulty || "normal");
+    const diffLabel = diffStr[0].toUpperCase() + diffStr.slice(1);
+    const subtypeMeta = E.DRILL_TOPICS.find((t) => t.id === q.kind);
+    const subtypeLabel = q.label || subtypeMeta?.label || "";
+    const isRetryMode = ex.maxAttempts > 0;
 
     let primaryCta = "";
     if (ex.gradingMode === "instant") {
       if (!checked) {
-        const checkLabel = (ex.maxAttempts > 0 && usedAtt > 0)
+        const checkLabel = (isRetryMode && usedAtt > 0)
           ? `Try again (${leftAtt} left)`
           : "Check answer";
         primaryCta = `<button type="button" class="btn btn-primary" data-action="exam-check-one">${checkLabel}</button>`;
@@ -3058,37 +3067,54 @@
 
     return `
       <div class="exam-stage">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div class="q-pill-bar">
-            ${ex.questions.map((item, i) => {
-              const hasAns = Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "");
-              const g = ex.grades[i];
-              const cls = [
-                i === idx ? "current" : "",
-                hasAns ? "answered" : "",
-                ex.flagged[i] ? "flagged" : "",
-                g ? (g.correct ? "correct" : "wrong") : ""
-              ].filter(Boolean).join(" ");
-              return `<button type="button" class="q-pill ${cls}" data-exam-jump="${i}">${i + 1}</button>`;
-            }).join("")}
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div class="q-pill-bar">
+              ${ex.questions.map((item, i) => {
+                const hasAns = Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "");
+                const g = ex.grades[i];
+                const cls = [
+                  i === idx ? "current" : "",
+                  hasAns ? "answered" : "",
+                  ex.flagged[i] ? "flagged" : "",
+                  g ? (g.correct ? "correct" : "wrong") : ""
+                ].filter(Boolean).join(" ");
+                return `<button type="button" class="q-pill ${cls}" data-exam-jump="${i}">${i + 1}</button>`;
+              }).join("")}
+            </div>
+            ${ex.gradingMode === "end" ? `<button type="button" class="btn" data-action="exam-finish">Submit exam (${answeredCount}/${total})</button>` : ""}
           </div>
-          ${ex.gradingMode === "end" ? `<button type="button" class="btn" data-action="exam-finish">Submit exam (${answeredCount}/${total})</button>` : ""}
         </div>
 
         <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="status-pill neutral">Question ${idx + 1} of ${total}</span>
-              ${ex.hintsOn ? `<span class="status-pill neutral">${esc(q.topicTitle)} · ${esc(q.section)}</span>` : ""}
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${ex.hintsOn
+                ? `<span class="status-pill neutral">${esc(q.section || "")}${q.topicTitle ? ` · ${esc(q.topicTitle)}` : ""}</span>`
+                : `<span class="status-pill neutral">Question ${idx + 1} of ${total}</span>`
+              }
+              <span class="status-pill ${diffStr === "extreme" ? "neg" : "neutral"}">${esc(diffLabel)}</span>
+              ${ex.hintsOn && subtypeLabel ? `<span class="status-pill neutral">${esc(subtypeLabel)}</span>` : ""}
+              ${isRetryMode ? `<span class="status-pill ${checked ? (grade && grade.correct ? "pos" : "neg") : (leftAtt <= 1 && usedAtt > 0 ? "neg" : "neutral")}">${checked
+                ? (grade && grade.correct ? `Solved (${usedAtt}/${totalTries})` : "0 attempts left")
+                : (usedAtt === 0 ? `+${ex.maxAttempts} extra ${ex.maxAttempts === 1 ? "attempt" : "attempts"}` : `${leftAtt} ${leftAtt === 1 ? "attempt" : "attempts"} left`)
+              }</span>` : ""}
             </div>
-            <div class="control-bar">
-              <button type="button" class="btn" data-action="exam-flag">${ex.flagged[idx] ? "Unflag" : "Flag for review"}</button>
+            <div class="control-bar" style="flex-shrink:0;">
               ${ex.hintsOn ? `<button type="button" class="btn" data-action="exam-toggle-hint">${ex.showHint[idx] ? "Hide hint" : "Hint"}</button>` : ""}
-              ${ex.hintsOn && q.docKey ? `<button type="button" class="method-pill" data-exam-doc="${esc(q.docKey)}">Read guide</button>` : ""}
+              <button type="button" class="btn" data-action="exam-flag">${ex.flagged[idx] ? "Flagged" : "Flag"}</button>
             </div>
           </div>
 
-          <div class="q-prompt-box">${renderRichText(ex.hintsOn ? q.prompt : q.promptClean)}</div>
+          <div class="q-prompt-box"><span style="font-weight:500;color:var(--text-secondary);margin-right:6px;">${idx + 1}.</span>${renderRichText(ex.hintsOn ? q.prompt : q.promptClean)}</div>
+
+          ${ex.hintsOn && q.docKey ? `
+            <div class="method-strip" style="margin-top:10px;">
+              <span class="method-strip-label">Ways to solve this:</span>
+              <button type="button" class="method-pill" data-exam-doc="${esc(q.docKey)}">${esc(subtypeLabel || "Read guide")}</button>
+            </div>
+          ` : ""}
 
           ${ex.hintsOn && ex.showHint[idx] ? `<div class="info-banner" style="margin-top:12px;"><strong>Hint:</strong> ${renderRichText(q.hint)}</div>` : ""}
 
@@ -3109,12 +3135,10 @@
             </div>
           ` : ""}
 
-          <div class="action-bar" style="justify-content:space-between;margin-top:20px;">
+          <div class="action-bar" style="justify-content:space-between;margin-top:20px;padding-top:16px;border-top:1px solid var(--hairline);">
+            <button type="button" class="btn" data-exam-jump="${Math.max(0, idx - 1)}" ${idx === 0 ? "disabled" : ""}>Previous</button>
             <div class="control-bar">
-              <button type="button" class="btn" data-exam-jump="${Math.max(0, idx - 1)}" ${idx === 0 ? "disabled" : ""}>Previous</button>
-              <button type="button" class="btn" data-exam-jump="${Math.min(total - 1, idx + 1)}" ${idx === total - 1 ? "disabled" : ""}>Next</button>
-            </div>
-            <div class="control-bar">
+              ${ex.gradingMode === "instant" && !checked && idx < total - 1 ? `<button type="button" class="btn" data-exam-jump="${idx + 1}">Skip for now</button>` : ""}
               ${primaryCta}
             </div>
           </div>
