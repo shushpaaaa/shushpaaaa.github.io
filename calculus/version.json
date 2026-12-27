@@ -1,5 +1,5 @@
 {
-  "version": "1.7.6",
+  "version": "1.7.7",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.6: centered the exam timer in the topbar middle using a 3-column grid."
+  "notes": "CalculusLab v1.7.7: matched MatrixLab active exam primary button flow (Check answer -> Next question -> View exam results; Submit exam button in Grade at end mode), fixed stale hints hint and retry wording."
 }

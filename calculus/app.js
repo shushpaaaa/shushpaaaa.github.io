@@ -2974,7 +2974,7 @@
                 <button type="button" class="seg-btn${ex.hintsOn ? " active" : ""}" data-exam-set="hintsOn:true">On</button>
                 <button type="button" class="seg-btn${!ex.hintsOn ? " active" : ""}" data-exam-set="hintsOn:false">Off</button>
               </div>
-              <span class="config-hint">${ex.hintsOn ? "Show Hint button, method guides, question badges, and in-question hints (like domain rules, ASTC, and shortcuts)" : "Closed-book mode — hides Hint, documentation links, topic badges, in-question giveaways, and exit controls until you finish"}</span>
+              <span class="config-hint">${ex.hintsOn ? "Show Hint button, method guides, question badges, and in-question hints (like domain rules, ASTC, and shortcuts)" : "Closed-book mode — hides Hint, documentation links, topic badges, and in-question giveaways until you finish"}</span>
             </div>
 
             <div class="config-group">
@@ -3028,31 +3028,57 @@
   function renderExamActiveHtml() {
     const ex = state.exam;
     const idx = ex.currentIdx;
+    const total = ex.questions.length;
     const q = ex.questions[idx];
     const raw = ex.answers[idx] || {};
     const grade = ex.grades[idx] || null;
     const checked = Boolean(grade);
+    const usedAtt = ex.attemptsUsed[idx] || 0;
+    const totalTries = 1 + (ex.maxAttempts || 0);
+    const leftAtt = Math.max(0, totalTries - usedAtt);
+    const answeredCount = ex.questions.filter((_, i) => Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "")).length;
+
+    let primaryCta = "";
+    if (ex.gradingMode === "instant") {
+      if (!checked) {
+        const checkLabel = (ex.maxAttempts > 0 && usedAtt > 0)
+          ? `Try again (${leftAtt} left)`
+          : "Check answer";
+        primaryCta = `<button type="button" class="btn btn-primary" data-action="exam-check-one">${checkLabel}</button>`;
+      } else if (idx < total - 1) {
+        primaryCta = `<button type="button" class="btn btn-primary" data-exam-jump="${idx + 1}">Next question</button>`;
+      } else {
+        primaryCta = `<button type="button" class="btn btn-primary" data-action="exam-finish">View exam results</button>`;
+      }
+    } else {
+      primaryCta = idx < total - 1
+        ? `<button type="button" class="btn btn-primary" data-exam-jump="${idx + 1}">Next question</button>`
+        : `<button type="button" class="btn btn-primary" data-action="exam-finish">Finish &amp; grade exam</button>`;
+    }
 
     return `
       <div class="exam-stage">
-        <div class="q-pill-bar">
-          ${ex.questions.map((item, i) => {
-            const hasAns = Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "");
-            const g = ex.grades[i];
-            const cls = [
-              i === idx ? "current" : "",
-              hasAns ? "answered" : "",
-              ex.flagged[i] ? "flagged" : "",
-              g ? (g.correct ? "correct" : "wrong") : ""
-            ].filter(Boolean).join(" ");
-            return `<button type="button" class="q-pill ${cls}" data-exam-jump="${i}">${i + 1}</button>`;
-          }).join("")}
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div class="q-pill-bar">
+            ${ex.questions.map((item, i) => {
+              const hasAns = Object.values(ex.answers[i] || {}).some((v) => String(v || "").trim() !== "");
+              const g = ex.grades[i];
+              const cls = [
+                i === idx ? "current" : "",
+                hasAns ? "answered" : "",
+                ex.flagged[i] ? "flagged" : "",
+                g ? (g.correct ? "correct" : "wrong") : ""
+              ].filter(Boolean).join(" ");
+              return `<button type="button" class="q-pill ${cls}" data-exam-jump="${i}">${i + 1}</button>`;
+            }).join("")}
+          </div>
+          ${ex.gradingMode === "end" ? `<button type="button" class="btn" data-action="exam-finish">Submit exam (${answeredCount}/${total})</button>` : ""}
         </div>
 
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
             <div style="display:flex;align-items:center;gap:8px;">
-              <span class="status-pill neutral">Question ${idx + 1} of ${ex.questions.length}</span>
+              <span class="status-pill neutral">Question ${idx + 1} of ${total}</span>
               ${ex.hintsOn ? `<span class="status-pill neutral">${esc(q.topicTitle)} · ${esc(q.section)}</span>` : ""}
             </div>
             <div class="control-bar">
@@ -3072,7 +3098,7 @@
 
           ${!checked && ex.lastWrongTry && ex.lastWrongTry[idx] ? `
             <div class="info-banner warn" style="margin-top:14px;">
-              <strong>Not quite.</strong> ${ex.maxAttempts + 1 - (ex.attemptsUsed[idx] || 0)} extra attempt${(ex.maxAttempts + 1 - (ex.attemptsUsed[idx] || 0)) === 1 ? "" : "s"} remaining — adjust your answer and check again.
+              <strong>Not quite.</strong> ${leftAtt} attempt${leftAtt === 1 ? "" : "s"} remaining — adjust your answer and check again.
             </div>
           ` : ""}
 
@@ -3086,11 +3112,10 @@
           <div class="action-bar" style="justify-content:space-between;margin-top:20px;">
             <div class="control-bar">
               <button type="button" class="btn" data-exam-jump="${Math.max(0, idx - 1)}" ${idx === 0 ? "disabled" : ""}>Previous</button>
-              <button type="button" class="btn" data-exam-jump="${Math.min(ex.questions.length - 1, idx + 1)}" ${idx === ex.questions.length - 1 ? "disabled" : ""}>Next</button>
+              <button type="button" class="btn" data-exam-jump="${Math.min(total - 1, idx + 1)}" ${idx === total - 1 ? "disabled" : ""}>Next</button>
             </div>
             <div class="control-bar">
-              ${ex.gradingMode === "instant" && !checked ? `<button type="button" class="btn" data-action="exam-check-one">Check question</button>` : ""}
-              <button type="button" class="btn btn-primary" data-action="exam-finish">Finish &amp; grade exam</button>
+              ${primaryCta}
             </div>
           </div>
         </div>
@@ -4103,6 +4128,7 @@
     }
     if (target.dataset.examJump !== undefined) {
       state.exam.currentIdx = Number(target.dataset.examJump);
+      state.exam.confirmExit = false;
       state.exam.invalidMap = {}; state.exam.precheckMsg = "";
       saveExamActive();
       renderExamOverlay(); return;
@@ -4139,12 +4165,14 @@
       renderExamOverlay(); return;
     }
     if (target.dataset.action === "exam-finish") {
-      // Non-penalizing pre-check on current question before finalizing
+      // Non-penalizing pre-check on current question before finalizing (skip if already graded)
       const i = state.exam.currentIdx;
-      const pc = E.precheckAnswer(state.exam.questions[i], state.exam.answers[i] || {});
-      if (!pc.ok) {
-        state.exam.invalidMap = pc.invalid; state.exam.precheckMsg = pc.msg;
-        renderExamOverlay(); return;
+      if (!state.exam.grades[i]) {
+        const pc = E.precheckAnswer(state.exam.questions[i], state.exam.answers[i] || {});
+        if (!pc.ok) {
+          state.exam.invalidMap = pc.invalid; state.exam.precheckMsg = pc.msg;
+          renderExamOverlay(); return;
+        }
       }
       finishAndGradeExam(); return;
     }
