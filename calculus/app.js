@@ -4144,6 +4144,85 @@
 
   document.getElementById("mobile-backdrop")?.addEventListener("click", closeMobileDrawer);
 
+  // Reload guard matching MatrixLab (custom modal for Cmd+R / Ctrl+R / F5 + native beforeunload prompt)
+  let allowIntentionalReload = false;
+
+  function shouldGuardExamReload() {
+    const ex = state.exam;
+    return Boolean(ex && (ex.open || (ex.pausedForDocs && ex.questions.length > 0)));
+  }
+
+  function hideReloadGuardModal() {
+    const existing = document.getElementById("reload-guard-backdrop");
+    if (existing) existing.remove();
+  }
+
+  function showReloadGuardModal() {
+    if (document.getElementById("reload-guard-backdrop")) return;
+    const ex = state.exam;
+    const isInProgress = (ex.phase === "active" || ex.pausedForDocs) && ex.questions.length > 0;
+    const desc = isInProgress
+      ? `You have an exam in progress on Question ${ex.currentIdx + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted, and your typed answers are auto-saved if you choose to reload.`
+      : `You are currently in the CalculusLab Exam menu. Reloading will close this screen and return to the workbench.`;
+
+    const wrap = document.createElement("div");
+    wrap.id = "reload-guard-backdrop";
+    wrap.className = "reload-guard-backdrop";
+    wrap.setAttribute("role", "alertdialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-labelledby", "reload-guard-title");
+    wrap.innerHTML = `
+      <div class="reload-guard-dialog">
+        <h2 class="reload-guard-title" id="reload-guard-title">Are you sure you want to reload?</h2>
+        <p class="reload-guard-desc">${esc(desc)}</p>
+        <div class="reload-guard-actions">
+          <button type="button" class="btn" id="reload-guard-confirm">Reload page</button>
+          <button type="button" class="btn btn-primary" id="reload-guard-stay">Stay in exam</button>
+        </div>
+      </div>
+    `;
+    wrap.addEventListener("click", (ev) => {
+      if (ev.target === wrap || ev.target.closest("#reload-guard-stay")) {
+        hideReloadGuardModal();
+      } else if (ev.target.closest("#reload-guard-confirm")) {
+        saveExamActive();
+        allowIntentionalReload = true;
+        hideReloadGuardModal();
+        window.location.reload();
+      }
+    });
+    document.body.appendChild(wrap);
+    document.getElementById("reload-guard-stay")?.focus();
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.getElementById("reload-guard-backdrop")) {
+      e.preventDefault();
+      e.stopPropagation();
+      hideReloadGuardModal();
+      return;
+    }
+    const isReloadKey = ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "r" || e.key === "R")) || e.key === "F5";
+    if (isReloadKey && shouldGuardExamReload()) {
+      e.preventDefault();
+      e.stopPropagation();
+      showReloadGuardModal();
+    }
+  }, true);
+
+  window.addEventListener("beforeunload", (e) => {
+    if (state.exam.phase === "active") saveExamActive();
+    if (shouldGuardExamReload() && !allowIntentionalReload) {
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (state.exam.phase === "active") saveExamActive();
+  });
+
   // Restore unfinished exam if user reloaded mid-exam
   try {
     const savedActive = JSON.parse(localStorage.getItem(LS_EXAM_ACTIVE) || "null");

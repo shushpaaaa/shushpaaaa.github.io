@@ -1,5 +1,5 @@
 {
-  "version": "1.7.3",
+  "version": "1.7.4",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.3: always show Exit exam button in closed-book mode and clear saved active exam on exit so reloading never traps you."
+  "notes": "CalculusLab v1.7.4: added MatrixLab-style Exam reload guard modal (Cmd+R / Ctrl+R / F5) and native browser beforeunload confirmation."
 }
