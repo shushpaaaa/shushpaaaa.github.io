@@ -1,5 +1,5 @@
 {
-  "version": "1.7.7",
+  "version": "1.7.8",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.7: matched MatrixLab active exam primary button flow (Check answer -> Next question -> View exam results; Submit exam button in Grade at end mode), fixed stale hints hint and retry wording."
+  "notes": "CalculusLab v1.7.8: upgraded complex a+bi parser to accept all valid equivalent forms (3i/2, (7+3i)/2, i/2, 14/4+6/4i, decimals), reject dangling syntax like 2/+3i, and block unsimplified i^n or i-in-denominator answers."
 }

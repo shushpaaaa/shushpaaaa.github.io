@@ -2016,46 +2016,89 @@
   }
 
   function parseComplexInput(raw) {
-    let s = normalizeInputStr(raw).toLowerCase().replace(/\s+/g, "").replace(/\+-/g, "-").replace(/--/g, "+");
+    let s = normalizeInputStr(raw).toLowerCase()
+      .replace(/−/g, "-")
+      .replace(/\s+/g, "")
+      .replace(/\+-/g, "-")
+      .replace(/--/g, "+");
     if (!s) return null;
-    if (!s.includes("i")) {
-      const r = parseMathValue(s);
-      return r !== null ? { re: r, im: 0 } : null;
-    }
-    if (s === "i" || s === "+i") return { re: 0, im: 1 };
-    if (s === "-i") return { re: 0, im: -1 };
-    // Split into top-level +/- terms outside parentheses
-    const terms = [];
-    let cur = "", depth = 0;
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      if (depth === 0 && (ch === "+" || ch === "-") && i > 0 && s[i - 1] !== "/" && s[i - 1] !== "*" && s[i - 1] !== "^") {
-        terms.push(cur);
-        cur = ch;
-      } else {
-        cur += ch;
+    // Only allow digits, decimal, i, operators, parens, and sqrt()
+    if (!/^[0-9i.+\-*/^()sqrt]+$/.test(s)) return null;
+    // Reject dangling operators like "2/+" or "3*" or "1/"
+    if (/[+\-*/^]$/.test(s) || /[*/^][+*/^]/.test(s) || /\/[+\-]/.test(s) && !/\/[+\-][0-9i(]/.test(s)) return null;
+    // Require standard a+bi form (no unsimplified powers like i^23 or i in denominator like 8/(3-5i))
+    if (s.includes("^")) return null;
+    // Use existing parseMathAST + float complex evaluation
+    const parsed = parseMathAST(s);
+    if (!parsed || parsed.error || parsed.empty || !parsed.ast) return null;
+    const hasI = (node) => {
+      if (!node) return false;
+      if (node.type === "var") return node.name === "i";
+      if (node.type === "paren" || node.type === "neg" || node.type === "call") return hasI(node.arg);
+      if (node.type === "bin") return hasI(node.left) || hasI(node.right);
+      return false;
+    };
+    const hasIInDenom = (node) => {
+      if (!node) return false;
+      if (node.type === "paren" || node.type === "neg" || node.type === "call") return hasIInDenom(node.arg);
+      if (node.type === "bin") return (node.op === "/" && hasI(node.right)) || hasIInDenom(node.left) || hasIInDenom(node.right);
+      return false;
+    };
+    if (hasIInDenom(parsed.ast)) return null;
+    const cAdd = (a, b) => ({ re: a.re + b.re, im: a.im + b.im });
+    const cSub = (a, b) => ({ re: a.re - b.re, im: a.im - b.im });
+    const cMul = (a, b) => ({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re });
+    const cDiv = (a, b) => {
+      const den = b.re * b.re + b.im * b.im;
+      if (Math.abs(den) < 1e-12) return null;
+      return { re: (a.re * b.re + a.im * b.im) / den, im: (a.im * b.re - a.re * b.im) / den };
+    };
+    const evalC = (node) => {
+      if (!node) return null;
+      switch (node.type) {
+        case "num": {
+          const v = Number(node.raw);
+          return Number.isFinite(v) ? { re: v, im: 0 } : null;
+        }
+        case "var":
+          return node.name === "i" ? { re: 0, im: 1 } : null;
+        case "paren": return evalC(node.arg);
+        case "neg": {
+          const z = evalC(node.arg);
+          return z ? { re: -z.re, im: -z.im } : null;
+        }
+        case "call": {
+          if (node.name === "sqrt") {
+            const z = evalC(node.arg);
+            if (!z || Math.abs(z.im) > 1e-12 || z.re < 0) return null;
+            return { re: Math.sqrt(z.re), im: 0 };
+          }
+          return null;
+        }
+        case "bin": {
+          const L = evalC(node.left), R = evalC(node.right);
+          if (!L || !R) return null;
+          if (node.op === "+") return cAdd(L, R);
+          if (node.op === "-") return cSub(L, R);
+          if (node.op === "*") return cMul(L, R);
+          if (node.op === "/") return cDiv(L, R);
+          if (node.op === "^") {
+            if (Math.abs(R.im) > 1e-12 || !Number.isInteger(R.re) || Math.abs(R.re) > 50) return null;
+            const n = Math.trunc(R.re);
+            let acc = { re: 1, im: 0 };
+            let base = n < 0 ? cDiv({ re: 1, im: 0 }, L) : L;
+            if (!base) return null;
+            for (let k = 0; k < Math.abs(n); k++) acc = cMul(acc, base);
+            return acc;
+          }
+          return null;
+        }
+        default: return null;
       }
-    }
-    if (cur) terms.push(cur);
-    let re = 0, im = 0;
-    for (const t of terms) {
-      if (t.endsWith("i")) {
-        let coef = t.slice(0, -1);
-        if (coef === "" || coef === "+") coef = "1";
-        else if (coef === "-") coef = "-1";
-        else if (coef.endsWith("*")) coef = coef.slice(0, -1);
-        const v = parseMathValue(coef);
-        if (v === null) return null;
-        im += v;
-      } else {
-        const v = parseMathValue(t);
-        if (v === null) return null;
-        re += v;
-      }
-    }
-    return { re, im };
+    };
+    const res = evalC(parsed.ast);
+    if (!res || !Number.isFinite(res.re) || !Number.isFinite(res.im)) return null;
+    return res;
   }
 
   function parseSetNumbers(raw) {
