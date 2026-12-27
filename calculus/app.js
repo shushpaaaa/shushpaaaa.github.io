@@ -82,6 +82,7 @@
       open: false,
       pausedForDocs: false,
       confirmExit: false,
+      restoredNotice: false,
       phase: "setup", // 'setup' | 'active' | 'summary'
       selectedSubtypes: new Set(E.DRILL_TOPICS.map((t) => t.id)),
       openTopicDd: null,
@@ -2756,10 +2757,13 @@
       const ex = state.exam;
       if (ex.phase !== "active") { localStorage.removeItem(LS_EXAM_ACTIVE); return; }
       localStorage.setItem(LS_EXAM_ACTIVE, JSON.stringify({
+        savedAt: Date.now(),
+        pausedForDocs: Boolean(ex.pausedForDocs),
         difficulty: ex.difficulty, gradingMode: ex.gradingMode, hintsOn: ex.hintsOn,
         timerMin: ex.timerMin, maxAttempts: ex.maxAttempts,
         questions: ex.questions, answers: ex.answers, flagged: ex.flagged,
         attemptsUsed: ex.attemptsUsed, lastWrongTry: ex.lastWrongTry,
+        showHint: ex.showHint,
         grades: ex.grades, currentIdx: ex.currentIdx,
         elapsedSec: ex.elapsedSec, remainingSec: ex.remainingSec
       }));
@@ -3065,8 +3069,16 @@
         : `<button type="button" class="btn btn-primary" data-action="exam-finish">Finish &amp; grade exam</button>`;
     }
 
+    const restoredBannerHtml = ex.restoredNotice ? `
+      <div class="exam-restored-banner">
+        <span>Exam restored after reload — all your typed answers and timer were preserved.</span>
+        <button type="button" class="btn" style="height:26px;padding:0 10px;font-size:12px;" data-action="exam-dismiss-restored">Dismiss</button>
+      </div>
+    ` : "";
+
     return `
       <div class="exam-stage">
+        ${restoredBannerHtml}
         <div style="display:flex;flex-direction:column;gap:12px;">
           <div class="exam-progress-track"><div class="exam-progress-fill" style="width:${pct}%;"></div></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -4055,11 +4067,17 @@
       renderExamOverlay();
       return;
     }
+    if (target.dataset.action === "exam-dismiss-restored") {
+      state.exam.restoredNotice = false;
+      renderExamOverlay();
+      return;
+    }
     if (target.dataset.action === "exam-force-exit") {
       stopExamTimer();
       state.exam.open = false;
       state.exam.pausedForDocs = false;
       state.exam.confirmExit = false;
+      state.exam.restoredNotice = false;
       state.exam.phase = "setup";
       try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
       renderExamOverlay();
@@ -4240,7 +4258,7 @@
     const ex = state.exam;
     const isInProgress = (ex.phase === "active" || ex.pausedForDocs) && ex.questions.length > 0;
     const desc = isInProgress
-      ? `You have an exam in progress on Question ${ex.currentIdx + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted. Reloading will discard this exam and return to the workbench.`
+      ? `You have an exam in progress on Question ${ex.currentIdx + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted, and your typed answers are auto-saved if you choose to reload.`
       : `You are currently in the CalculusLab Exam menu. Reloading will close this screen and return to the workbench.`;
 
     const wrap = document.createElement("div");
@@ -4263,7 +4281,7 @@
       if (ev.target === wrap || ev.target.closest("#reload-guard-stay")) {
         hideReloadGuardModal();
       } else if (ev.target.closest("#reload-guard-confirm")) {
-        try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
+        if (state.exam.phase === "active") saveExamActive();
         allowIntentionalReload = true;
         hideReloadGuardModal();
         window.location.reload();
@@ -4289,6 +4307,7 @@
   }, true);
 
   window.addEventListener("beforeunload", (e) => {
+    if (state.exam.phase === "active") saveExamActive();
     if (shouldGuardExamReload() && !allowIntentionalReload) {
       e.preventDefault();
       e.returnValue = "";
@@ -4296,8 +4315,43 @@
     }
   });
 
-  // Always start fresh on page reload (never drag the user back into a discarded exam)
-  try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
+  window.addEventListener("pagehide", () => {
+    if (state.exam.phase === "active") saveExamActive();
+  });
+
+  // Restore unfinished exam right back into active overlay (matching MatrixLab)
+  function restoreActiveExamState() {
+    try {
+      const raw = localStorage.getItem(LS_EXAM_ACTIVE);
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || !Array.isArray(snap.questions) || !snap.questions.length) {
+        localStorage.removeItem(LS_EXAM_ACTIVE);
+        return false;
+      }
+      if (snap.savedAt && Date.now() - snap.savedAt > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(LS_EXAM_ACTIVE);
+        return false;
+      }
+      const ex = state.exam;
+      Object.assign(ex, snap, {
+        phase: "active",
+        confirmExit: false,
+        restoredNotice: true,
+        pausedForDocs: Boolean(snap.pausedForDocs),
+        open: !snap.pausedForDocs
+      });
+      if (!ex.pausedForDocs) {
+        renderExamOverlay();
+        startExamTimer();
+      }
+      return true;
+    } catch (_) {
+      try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (__) {}
+      return false;
+    }
+  }
+  restoreActiveExamState();
 
   // Repaint canvases on window resize (debounced lightly)
   let resizeT = null;

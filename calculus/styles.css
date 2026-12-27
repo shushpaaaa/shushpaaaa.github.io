@@ -3766,3 +3766,16 @@ body.exam-open {
   background: var(--accent);
   transition: width 240ms var(--ease);
 }
+
+.exam-restored-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: 13px;
+}

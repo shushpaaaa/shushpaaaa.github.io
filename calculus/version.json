@@ -1,5 +1,5 @@
 {
-  "version": "1.7.9",
+  "version": "1.7.10",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.9: added MatrixLab-style active exam metadata pills (section/topic, difficulty, subtype, attempts counter), progress bar track, Ways to solve links, and Skip for now button."
+  "notes": "CalculusLab v1.7.10: full MatrixLab reload-restore parity — auto-saves answers & timer, re-opens active exam on reload with dismissible restored banner, and Exit exam -> Confirm exit clears the exam cleanly."
 }
