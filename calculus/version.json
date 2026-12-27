@@ -1,5 +1,5 @@
 {
-  "version": "1.7.4",
+  "version": "1.7.5",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.4: added MatrixLab-style Exam reload guard modal (Cmd+R / Ctrl+R / F5) and native browser beforeunload confirmation."
+  "notes": "CalculusLab v1.7.5: MatrixLab-style inline Keep going / Confirm exit prompt on active exams, and intentional reload discards the active exam cleanly."
 }

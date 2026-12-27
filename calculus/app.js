@@ -81,6 +81,7 @@
     exam: {
       open: false,
       pausedForDocs: false,
+      confirmExit: false,
       phase: "setup", // 'setup' | 'active' | 'summary'
       selectedSubtypes: new Set(E.DRILL_TOPICS.map((t) => t.id)),
       openTopicDd: null,
@@ -2827,6 +2828,12 @@
     const locked = ex.phase === "active" && !ex.hintsOn;
     const timed = ex.timerMin > 0;
     const timerCls = timed && ex.remainingSec <= 15 ? " danger" : timed && ex.remainingSec <= 60 ? " warn" : "";
+    const exitControl = ex.phase === "active" && ex.confirmExit
+      ? `<div style="display:flex;align-items:center;gap:8px;">
+           <button type="button" class="btn" data-action="exam-cancel-exit">Keep going</button>
+           <button type="button" class="btn btn-primary" data-action="exam-force-exit">Confirm exit</button>
+         </div>`
+      : `<button type="button" class="btn" data-action="exam-close">Exit exam</button>`;
     return `
       <header class="exam-topbar">
         <div style="display:flex;align-items:center;gap:12px;">
@@ -2843,7 +2850,7 @@
             <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
-          <button type="button" class="btn" data-action="exam-close">Exit exam</button>
+          ${exitControl}
         </div>
       </header>
     `;
@@ -3980,13 +3987,30 @@
       return;
     }
     if (target.dataset.action === "exam-close") {
+      if (state.exam.phase === "active") {
+        state.exam.confirmExit = true;
+        renderExamOverlay();
+        return;
+      }
       stopExamTimer();
       state.exam.open = false;
       state.exam.pausedForDocs = false;
-      if (state.exam.phase === "active") {
-        state.exam.phase = "setup";
-        try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
-      }
+      state.exam.confirmExit = false;
+      renderExamOverlay();
+      return;
+    }
+    if (target.dataset.action === "exam-cancel-exit") {
+      state.exam.confirmExit = false;
+      renderExamOverlay();
+      return;
+    }
+    if (target.dataset.action === "exam-force-exit") {
+      stopExamTimer();
+      state.exam.open = false;
+      state.exam.pausedForDocs = false;
+      state.exam.confirmExit = false;
+      state.exam.phase = "setup";
+      try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
       renderExamOverlay();
       return;
     }
@@ -4162,7 +4186,7 @@
     const ex = state.exam;
     const isInProgress = (ex.phase === "active" || ex.pausedForDocs) && ex.questions.length > 0;
     const desc = isInProgress
-      ? `You have an exam in progress on Question ${ex.currentIdx + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted, and your typed answers are auto-saved if you choose to reload.`
+      ? `You have an exam in progress on Question ${ex.currentIdx + 1} of ${ex.questions.length}. Staying keeps your session uninterrupted. Reloading will discard this exam and return to the workbench.`
       : `You are currently in the CalculusLab Exam menu. Reloading will close this screen and return to the workbench.`;
 
     const wrap = document.createElement("div");
@@ -4185,7 +4209,7 @@
       if (ev.target === wrap || ev.target.closest("#reload-guard-stay")) {
         hideReloadGuardModal();
       } else if (ev.target.closest("#reload-guard-confirm")) {
-        saveExamActive();
+        try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
         allowIntentionalReload = true;
         hideReloadGuardModal();
         window.location.reload();
@@ -4211,7 +4235,6 @@
   }, true);
 
   window.addEventListener("beforeunload", (e) => {
-    if (state.exam.phase === "active") saveExamActive();
     if (shouldGuardExamReload() && !allowIntentionalReload) {
       e.preventDefault();
       e.returnValue = "";
@@ -4219,17 +4242,8 @@
     }
   });
 
-  window.addEventListener("pagehide", () => {
-    if (state.exam.phase === "active") saveExamActive();
-  });
-
-  // Restore unfinished exam if user reloaded mid-exam
-  try {
-    const savedActive = JSON.parse(localStorage.getItem(LS_EXAM_ACTIVE) || "null");
-    if (savedActive && Array.isArray(savedActive.questions) && savedActive.questions.length) {
-      Object.assign(state.exam, savedActive, { phase: "active", open: false, pausedForDocs: true });
-    }
-  } catch (_) {}
+  // Always start fresh on page reload (never drag the user back into a discarded exam)
+  try { localStorage.removeItem(LS_EXAM_ACTIVE); } catch (_) {}
 
   // Repaint canvases on window resize (debounced lightly)
   let resizeT = null;
