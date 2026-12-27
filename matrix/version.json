@@ -1,5 +1,5 @@
 {
-  "version": "2.6.10",
-  "released": "2026-12-24",
-  "notes": "Independent left & right pane scrolling in Documentation mode (scroll guide list and article text autonomously without interrupting each other)."
+  "version": "2.6.11",
+  "released": "2026-12-27",
+  "notes": "Fixed Exit exam button disappearing in closed-book exams (Exam hints: Off) and after page reload — Exit exam with confirmation is now always available."
 }

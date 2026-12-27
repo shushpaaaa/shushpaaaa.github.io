@@ -4413,26 +4413,17 @@ Sum (-) = ${fmt(s.upSum)}</div>
       `;
     }
 
-    const isLocked = ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession;
-
-    const exitControl = isLocked
-      ? ""
-      : (ex.confirmExit
-          ? `<div style="display:flex;align-items:center;gap:8px;">
-               <button class="btn" data-exam-action="cancel-exit">Keep going</button>
-               <button class="btn btn-primary" data-exam-action="force-exit">Confirm exit</button>
-             </div>`
-          : `<button class="btn" data-exam-action="exit">Exit exam</button>`);
-
-    const brandHtml = isLocked
-      ? `<div class="exam-brand">
-           <div class="brand-mark">[A]</div>
-           <span class="page-title">MatrixLab · Exam</span>
+    const exitControl = ex.confirmExit
+      ? `<div style="display:flex;align-items:center;gap:8px;">
+           <button class="btn" data-exam-action="cancel-exit">Keep going</button>
+           <button class="btn btn-primary" data-exam-action="force-exit">Confirm exit</button>
          </div>`
-      : `<button type="button" class="exam-brand" data-exam-action="exit" aria-label="Return to MatrixLab home">
-           <div class="brand-mark">[A]</div>
-           <span class="page-title">MatrixLab · Exam</span>
-         </button>`;
+      : `<button class="btn" data-exam-action="exit">Exit exam</button>`;
+
+    const brandHtml = `<button type="button" class="exam-brand" data-exam-action="exit" aria-label="Return to MatrixLab home">
+         <div class="brand-mark">[A]</div>
+         <span class="page-title">MatrixLab · Exam</span>
+       </button>`;
 
     return `
       <header class="exam-topbar">
@@ -4788,7 +4779,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
                 <button type="button" class="seg-btn ${ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="on">On</button>
                 <button type="button" class="seg-btn ${!ex.allowDocHints ? "active" : ""}" data-exam-doc-hints="off">Off</button>
               </div>
-              <span class="config-hint">${ex.allowDocHints ? "Show Hint button, method guides, question badges, and in-question hints (like det(A), free variables, and shortcuts)" : "Closed-book mode — hides Hint, documentation links, topic badges, in-question giveaways, and exit controls until you finish"}</span>
+              <span class="config-hint">${ex.allowDocHints ? "Show Hint button, method guides, question badges, and in-question hints (like det(A), free variables, and shortcuts)" : "Closed-book mode — hides Hint, documentation links, topic badges, and in-question giveaways"}</span>
             </div>
 
             <div class="config-group">
@@ -7010,7 +7001,6 @@ Sum (-) = ${fmt(s.upSum)}</div>
       } else if (t.dataset.examAction === "toggle-theme") {
         toggleThemeSeamless();
       } else if (t.dataset.examAction === "exit") {
-        if (ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession) return;
         if (ex.phase === "active") {
           ex.confirmExit = true;
           renderExamOverlay();
@@ -7021,7 +7011,6 @@ Sum (-) = ${fmt(s.upSum)}</div>
         ex.confirmExit = false;
         renderExamOverlay();
       } else if (t.dataset.examAction === "force-exit") {
-        if (ex.phase === "active" && !ex.allowDocHints && !ex.isPracticeSession) return;
         closeExamOverlay();
       }
     });
@@ -7795,7 +7784,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.10";
+  const APP_VERSION = "2.6.11";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",
