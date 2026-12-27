@@ -1,5 +1,5 @@
 {
-  "version": "2.6.12",
+  "version": "2.6.13",
   "released": "2026-12-27",
-  "notes": "Eigenvalues Hard & Extreme modes are now 100% 2×2 with scaled high-difficulty fractional, non-Markov decimal, polynomial/inverse transform, and dual-parameter k problems (no 3×3s)."
+  "notes": "Calibrated Hard & Extreme 2×2 Eigenvalues for genuine no-calculator hand solving — tighter integer, fraction (LCD ≤ 6), and decimal bounds without arithmetic bloat."
 }

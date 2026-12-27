@@ -5159,97 +5159,129 @@
     return fromRaw([[4, 1], [2, 3]]);
   }
 
-  // Harder dense 2x2 eigen-matrix builder with nontrivial coprime eigenvectors
-  // (used exclusively for Hard & Extreme 2x2 Eigenvalues — Easy/Normal untouched)
-  function buildHardEigen2x2(l1, l2, tier = "hard") {
-    const isExt = tier === "extreme";
-    const sMax = isExt ? 6 : 4;
-    const dMax = isExt ? 7 : 5;
-    const minAbsEntry = isExt ? 3 : 2;
-    const maxP = isExt ? 140 : 48;
-    const maxQ = isExt ? 15 : 8;
-    for (let attempt = 0; attempt < 120; attempt++) {
-      const a = randNonZero(-sMax, sMax);
-      const b = randNonZero(-sMax, sMax);
-      const c = randNonZero(-sMax, sMax);
-      const sgn = pick([1, -1]);
-      if ((sgn + b * c) % a !== 0) continue;
-      const d = (sgn + b * c) / a;
-      if (d === 0 || Math.abs(d) > dMax) continue;
-      if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)) < minAbsEntry) continue;
-      // Avoid trivial (±1, ±1) columns in Hard/Extreme
-      const col1Trivial = Math.abs(a) === 1 && Math.abs(c) === 1;
-      const col2Trivial = Math.abs(b) === 1 && Math.abs(d) === 1;
-      if (isExt ? (col1Trivial || col2Trivial) : (col1Trivial && col2Trivial)) continue;
-      const S = fromRaw([[a, b], [c, d]]);
-      const Sinv = invertAllMethods(S).inverse;
-      if (!Sinv) continue;
-      const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l2]];
-      const A = mul(mul(S, Lam), Sinv);
-      // Force strictly dense (no zeros anywhere so triangular/diagonal shortcuts fail)
-      if (A[0][0].isZero() || A[0][1].isZero() || A[1][0].isZero() || A[1][1].isZero()) continue;
-      const stats = maxAbsNumDen(A);
-      if (stats.maxP <= maxP && stats.maxQ <= maxQ) return A;
-    }
-    // Guaranteed dense non-trivial fallback
-    const S = isExt ? fromRaw([[3, 2], [4, 3]]) : fromRaw([[2, 1], [3, 2]]);
-    const Sinv = invertAllMethods(S).inverse;
-    return mul(mul(S, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), Sinv);
+  function pickMixedFracPair() {
+    const halves = [new Frac(-3n, 2n), new Frac(-1n, 2n), new Frac(1n, 2n), new Frac(3n, 2n)];
+    const thirds = [new Frac(-2n, 3n), new Frac(-1n, 3n), new Frac(1n, 3n), new Frac(2n, 3n)];
+    const quarters = [new Frac(-3n, 4n), new Frac(-1n, 4n), new Frac(1n, 4n), new Frac(3n, 4n), new Frac(5n, 4n)];
+    const pair = Math.random() < 0.6 ? [pick(halves), pick(thirds)] : [pick(halves), pick(quarters)];
+    return Math.random() < 0.5 ? pair : [pair[1], pair[0]];
   }
 
-  function buildHardNonMarkovDecimal2x2(tier = "hard") {
-    const hardBank = [
-      // Exact rational λ, 2-decimal dense non-Markov traps (cols do NOT sum to 1)
-      [["0.85", "0.35"], ["0.25", "0.75"]], // tr=1.60, det=0.55 -> λ = 1.1, 0.5
-      [["0.95", "0.45"], ["0.15", "0.65"]], // tr=1.60, det=0.55 -> λ = 1.1, 0.5
-      [["0.75", "0.45"], ["0.35", "0.85"]], // tr=1.60, det=0.48 -> λ = 1.2, 0.4
-      [["1.15", "0.45"], ["0.35", "0.25"]], // tr=1.40, det=0.13 -> wait check below!
-      [["0.65", "0.30"], ["0.20", "1.15"]], // tr=1.80, det=0.6875 -> wait: generate exact!
-    ];
-    // Generate exact 2-decimal non-Markov 2x2 from S * diag(l1, l2) * S^-1 so every entry & λ is 100% exact!
+  // Harder dense 2x2 eigen-matrix builder with nontrivial coprime eigenvectors
+  // Strictly bounded so EVERY problem is genuinely hard yet 100% solvable by hand without a calculator!
+  function buildHardEigen2x2(l1, l2, tier = "hard") {
     const isExt = tier === "extreme";
-    const lamPool = isExt
+    const isFracLam = l1.d > 1n || l2.d > 1n;
+    const maxP = isExt ? (isFracLam ? 19 : 16) : (isFracLam ? 13 : 12);
+    const maxQ = isExt ? 6 : 4;
+    const maxProd = isExt ? 160 : 96;
+    const sPool = isExt
       ? [
-          [new Frac(135n, 100n), new Frac(-45n, 100n)],
-          [new Frac(115n, 100n), new Frac(-35n, 100n)],
-          [new Frac(85n, 100n), new Frac(-65n, 100n)],
-          [new Frac(125n, 100n), new Frac(-25n, 100n)],
-          [new Frac(95n, 100n), new Frac(-55n, 100n)],
-          [new Frac(145n, 100n), new Frac(-15n, 100n)],
+          [[2, 1], [3, 2]], [[3, 2], [1, 1]], [[2, 3], [1, 2]], [[3, 1], [2, 1]],
+          [[2, -1], [3, -2]], [[3, -2], [1, -1]], [[2, -3], [1, -2]], [[3, -1], [2, -1]],
+          [[1, 2], [2, 5]], [[1, 3], [1, 4]], [[2, 1], [1, 1]], [[1, 1], [1, 2]],
+          [[1, -1], [1, -2]], [[2, -1], [1, -1]], [[1, 2], [1, 3]], [[1, 1], [2, 3]],
         ]
       : [
-          [new Frac(12n, 10n), new Frac(4n, 10n)],
-          [new Frac(11n, 10n), new Frac(5n, 10n)],
-          [new Frac(9n, 10n), new Frac(-3n, 10n)],
-          [new Frac(8n, 10n), new Frac(-4n, 10n)],
-          [new Frac(13n, 10n), new Frac(3n, 10n)],
-          [new Frac(7n, 10n), new Frac(-5n, 10n)],
+          [[2, 1], [1, 1]], [[1, 1], [1, 2]], [[1, 2], [1, 3]], [[2, 1], [3, 2]],
+          [[3, 1], [2, 1]], [[2, -1], [1, -1]], [[1, -1], [1, -2]], [[1, -2], [1, -3]],
+          [[2, -1], [3, -2]], [[3, -1], [2, -1]], [[1, 1], [2, 3]], [[2, 3], [1, 2]],
         ];
-    const sPool = isExt
-      ? [[[3, 2], [4, 3]], [[2, 3], [3, 5]], [[4, 3], [5, 4]], [[3, -2], [4, -3]], [[5, 2], [2, 1]]]
-      : [[[2, 1], [3, 2]], [[3, 1], [2, 1]], [[2, -1], [3, -2]], [[1, 2], [2, 5]], [[3, 2], [1, 1]]];
-    for (let attempt = 0; attempt < 40; attempt++) {
+
+    const shuffled = [...sPool].sort(() => Math.random() - 0.5);
+    for (const rawS of shuffled) {
+      const S = fromRaw(rawS);
+      const Sinv = invertAllMethods(S).inverse;
+      if (!Sinv) continue;
+      const A = mul(mul(S, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), Sinv);
+      // Force strictly dense (no zero entries -> no triangular/diagonal shortcuts)
+      if (A[0][0].isZero() || A[0][1].isZero() || A[1][0].isZero() || A[1][1].isZero()) continue;
+      const stats = maxAbsNumDen(A);
+      if (stats.maxP > maxP || stats.maxQ > maxQ) continue;
+      // Ensure hand multiplication |a*d| and |b*c| stays completely human-solvable without a calculator!
+      const ad = A[0][0].mul(A[1][1]);
+      const bc = A[0][1].mul(A[1][0]);
+      const adNum = Math.abs(Number(ad.n)), bcNum = Math.abs(Number(bc.n));
+      if (adNum > maxProd || bcNum > maxProd) continue;
+      return A;
+    }
+    // Smart dense fallback: pick smaller-entry between det=1 [[1,1],[1,2]] and symmetric [[1,-1],[1,1]] (when denominator stays <= 6)
+    const S12 = fromRaw([[1, 1], [1, 2]]);
+    const A12 = mul(mul(S12, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), invertAllMethods(S12).inverse);
+    const Ssym = fromRaw([[1, -1], [1, 1]]);
+    const Asym = mul(mul(Ssym, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), invertAllMethods(Ssym).inverse);
+    const st12 = maxAbsNumDen(A12);
+    const stSym = maxAbsNumDen(Asym);
+    if (stSym.maxQ <= maxQ && stSym.maxP < st12.maxP) return Asym;
+    return A12;
+  }
+
+  // Human-solvable Hard & Extreme non-Markov decimal 2x2 matrices:
+  // Every entry stays small (|entry| <= 1.8) and scales cleanly by 4 or 10 into small integers!
+  function buildHardNonMarkovDecimal2x2(tier = "hard") {
+    const isExt = tier === "extreme";
+    const scale = isExt ? pick([4, 10]) : 10;
+    const scaleF = Frac.of(scale);
+    const lamPool = scale === 4
+      ? [
+          [new Frac(5n, 4n), new Frac(-1n, 4n)],
+          [new Frac(3n, 4n), new Frac(-5n, 4n)],
+          [new Frac(7n, 4n), new Frac(1n, 4n)],
+          [new Frac(5n, 4n), new Frac(-3n, 4n)],
+          [new Frac(7n, 4n), new Frac(-1n, 4n)],
+          [new Frac(3n, 4n), new Frac(-7n, 4n)],
+        ]
+      : isExt
+        ? [
+            [new Frac(13n, 10n), new Frac(-4n, 10n)],
+            [new Frac(11n, 10n), new Frac(-6n, 10n)],
+            [new Frac(12n, 10n), new Frac(-5n, 10n)],
+            [new Frac(9n, 10n), new Frac(-7n, 10n)],
+            [new Frac(14n, 10n), new Frac(-3n, 10n)],
+            [new Frac(7n, 10n), new Frac(-8n, 10n)],
+          ]
+        : [
+            [new Frac(12n, 10n), new Frac(4n, 10n)],
+            [new Frac(11n, 10n), new Frac(5n, 10n)],
+            [new Frac(9n, 10n), new Frac(-3n, 10n)],
+            [new Frac(8n, 10n), new Frac(-4n, 10n)],
+            [new Frac(13n, 10n), new Frac(3n, 10n)],
+            [new Frac(7n, 10n), new Frac(-2n, 10n)],
+          ];
+
+    const sPool = [
+      [[1, 1], [1, 2]], [[2, 1], [1, 1]], [[1, -1], [1, -2]], [[2, -1], [1, -1]],
+      [[1, 2], [1, 3]], [[1, 1], [2, 3]], [[3, 1], [2, 1]], [[2, 1], [3, 2]],
+    ];
+    const maxFloat = isExt ? 2.25 : 1.8;
+
+    for (let attempt = 0; attempt < 80; attempt++) {
       const [l1, l2] = pick(lamPool);
       const S = fromRaw(pick(sPool));
       const Sinv = invertAllMethods(S).inverse;
       const A = mul(mul(S, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), Sinv);
-      // Ensure columns do NOT sum to 1 (strictly non-Markov!) and all entries terminate at <= 2 decimals
       const c1 = A[0][0].add(A[1][0]);
       const c2 = A[0][1].add(A[1][1]);
-      if (c1.eq(Frac.ONE) && c2.eq(Frac.ONE)) continue;
-      if (A[0][1].isZero() || A[1][0].isZero()) continue;
-      const okDec = A.every(row => row.every(v => (100n % v.d) === 0n));
-      if (!okDec) continue;
+      if (c1.eq(Frac.ONE) && c2.eq(Frac.ONE)) continue; // strictly non-Markov!
+      if (A[0][0].isZero() || A[0][1].isZero() || A[1][0].isZero() || A[1][1].isZero()) continue;
+      // Keep every entry clean & small so scaling by 4 or 10 makes it effortless on paper
+      const okBounds = A.every(row => row.every(v => {
+        const fv = Math.abs(v.toFloat());
+        const scaledInt = v.mul(scaleF).d === 1n;
+        return scaledInt && fv <= maxFloat;
+      }));
+      if (!okBounds) continue;
+      // Ensure at least two entries are actual non-integer decimals so it looks like a true decimal matrix
+      const decCount = A.flat().filter(v => v.d > 1n).length;
+      if (decCount < 2) continue;
       const fmtDec = f => {
         if (f.d === 1n) return f.n.toString();
-        const val = f.toFloat();
-        return Number(val.toFixed(2)).toString();
+        return Number(f.toFloat().toFixed(2)).toString();
       };
       const disp = A.map(row => row.map(fmtDec));
       const eig = analyzeEigen2x2(A);
       return { A, disp, eig };
     }
-    void hardBank;
     return buildNonMarkovDecimal2x2();
   }
 
@@ -5291,13 +5323,14 @@
           ]
         : diff === "extreme"
           ? [
-              ["5/7", "3/8", "2/7", "5/8"],
-              ["4/7", "5/9", "3/7", "4/9"],
-              ["7/11", "2/5", "4/11", "3/5"],
-              ["5/9", "4/7", "4/9", "3/7"],
-              ["0.83", "0.29", "0.17", "0.71"],
-              ["0.77", "0.38", "0.23", "0.62"],
-              ["0.68", "0.19", "0.32", "0.81"],
+              ["3/4", "2/5", "1/4", "3/5"],
+              ["4/5", "1/3", "1/5", "2/3"],
+              ["5/6", "2/5", "1/6", "3/5"],
+              ["5/7", "2/5", "2/7", "3/5"],
+              ["2/3", "3/5", "1/3", "2/5"],
+              ["0.84", "0.28", "0.16", "0.72"],
+              ["0.76", "0.36", "0.24", "0.64"],
+              ["0.82", "0.27", "0.18", "0.73"],
             ]
           : [
               ["0.75", "0.15", "0.25", "0.85"],
@@ -5427,13 +5460,13 @@
         };
       }
       if (mode === "big_dense") {
-        const l1 = Frac.of(randInt(-15, -5));
-        const l2 = Frac.of(randInt(6, 17));
+        const l1 = Frac.of(randInt(-6, -2));
+        const l2 = Frac.of(randInt(2, 7));
         const A = buildHardEigen2x2(l1, l2, "extreme");
         const eig = analyzeEigen2x2(A);
         return {
           genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
-          title: "Extreme 2×2 Large-Entry Eigenvalues",
+          title: "Extreme 2×2 Dense Eigenvalues",
           ruleBadge: "Extreme · 2×2 Dense Integer",
           prompt: `Find both eigenvalues λ₁ and λ₂ of this dense 2×2 matrix A (in any order).`,
           given: [{ type: "matrix", label: "A", data: A }],
@@ -5446,15 +5479,8 @@
           solverPayload: { mode: "eigen", A },
         };
       }
-      // Mixed-denominator exact rational eigenvalues (e.g. -7/3 and 5/4)
-      const [d1, d2] = pick([[2n, 3n], [3n, 4n], [2n, 5n], [3n, 5n], [4n, 3n]]);
-      let n1 = BigInt(randNonZero(-7, 7));
-      if (n1 % d1 === 0n) n1 += 1n;
-      let n2 = BigInt(randNonZero(-7, 7));
-      if (n2 % d2 === 0n) n2 += 1n;
-      const l1 = new Frac(n1, d1);
-      let l2 = new Frac(n2, d2);
-      if (l2.eq(l1)) l2 = l1.neg();
+      // Mixed-denominator exact rational eigenvalues (LCD <= 6, e.g. -2/3 and 3/2 or -3/4 and 3/2)
+      const [l1, l2] = pickMixedFracPair();
       const A = buildHardEigen2x2(l1, l2, "extreme");
       const eig = analyzeEigen2x2(A);
       return {
@@ -5493,8 +5519,8 @@
       };
     }
     if (hardMode === "hard_int2") {
-      const l1 = Frac.of(randInt(-11, -3));
-      const l2 = Frac.of(randInt(4, 12));
+      const l1 = Frac.of(randInt(-5, -1));
+      const l2 = Frac.of(randInt(2, 6));
       const A = buildHardEigen2x2(l1, l2, "hard");
       const eig = analyzeEigen2x2(A);
       return {
@@ -5512,10 +5538,10 @@
         solverPayload: { mode: "eigen", A },
       };
     }
-    const den = BigInt(pick([2, 3, 4]));
-    let num1 = BigInt(randNonZero(-7, 7));
+    const den = BigInt(pick([2, 3]));
+    let num1 = BigInt(randNonZero(-5, 5));
     if (num1 % den === 0n) num1 += 1n;
-    let num2 = BigInt(randNonZero(-7, 7));
+    let num2 = BigInt(randNonZero(-5, 5));
     if (num2 % den === 0n) num2 -= 1n;
     const l1 = new Frac(num1, den);
     let l2 = new Frac(num2, den);
@@ -5627,16 +5653,9 @@
       };
     }
 
-    // HARD & EXTREME eig_vec: 100% brutal 2×2 matrices (NO 3×3!)
+    // HARD & EXTREME eig_vec: 100% hard/extreme 2×2 matrices (human-solvable without a calculator!)
     if (diff === "extreme") {
-      const [d1, d2] = pick([[3n, 4n], [2n, 3n], [3n, 5n], [4n, 5n]]);
-      let n1 = BigInt(randNonZero(-7, 7));
-      if (n1 % d1 === 0n) n1 += 1n;
-      let n2 = BigInt(randNonZero(-7, 7));
-      if (n2 % d2 === 0n) n2 -= 1n;
-      const l1 = new Frac(n1, d1);
-      let l2 = new Frac(n2, d2);
-      if (l2.eq(l1)) l2 = l1.neg();
+      const [l1, l2] = pickMixedFracPair();
       const A = buildHardEigen2x2(l1, l2, "extreme");
       const eig = analyzeEigen2x2(A);
       const chosen = eig.pairs.find(p => p.lam.eq(l1)) || eig.pairs[0];
@@ -5659,11 +5678,11 @@
 
     // Hard eig_vec: 100% hard 2×2 (fractional λ or dense large-integer nontrivial eigenvector)
     if (Math.random() < 0.55) {
-      const den = BigInt(pick([2, 3, 4]));
-      let num1 = BigInt(randNonZero(-7, 7));
+      const den = BigInt(pick([2, 3]));
+      let num1 = BigInt(randNonZero(-5, 5));
       if (num1 % den === 0n) num1 += 1n;
       const l1 = new Frac(num1, den);
-      const l2 = l1.add(new Frac(BigInt(pick([3, 5, -3, -5])), den));
+      const l2 = l1.add(new Frac(BigInt(pick([2, 3, -2, -3])), den));
       const A = buildHardEigen2x2(l1, l2, "hard");
       const eig = analyzeEigen2x2(A);
       const chosen = pick(eig.pairs);
@@ -5682,8 +5701,8 @@
         solverPayload: { mode: "eigen", A },
       };
     }
-    const l1 = Frac.of(randInt(-10, -2));
-    const l2 = Frac.of(randInt(3, 11));
+    const l1 = Frac.of(randInt(-6, -2));
+    const l2 = Frac.of(randInt(2, 7));
     const A = buildHardEigen2x2(l1, l2, "hard");
     const eig = analyzeEigen2x2(A);
     const chosen = pick(eig.pairs);
@@ -5735,19 +5754,12 @@
         A = dm.A; disp = dm.disp;
         badge = "Extreme · 2×2 Non-Markov Decimal Eigenpairs";
       } else if (mode === "big_dense") {
-        const l1 = Frac.of(randInt(-13, -4));
-        const l2 = Frac.of(randInt(5, 14));
+        const l1 = Frac.of(randInt(-7, -3));
+        const l2 = Frac.of(randInt(3, 8));
         A = buildHardEigen2x2(l1, l2, "extreme");
-        badge = "Extreme · 2×2 Dense Large-Entry Eigenpairs";
+        badge = "Extreme · 2×2 Dense Eigenpairs";
       } else {
-        const [d1, d2] = pick([[2n, 3n], [3n, 4n], [2n, 5n]]);
-        let n1 = BigInt(randNonZero(-6, 6));
-        if (n1 % d1 === 0n) n1 += 1n;
-        let n2 = BigInt(randNonZero(-6, 6));
-        if (n2 % d2 === 0n) n2 -= 1n;
-        const l1 = new Frac(n1, d1);
-        let l2 = new Frac(n2, d2);
-        if (l2.eq(l1)) l2 = l1.neg();
+        const [l1, l2] = pickMixedFracPair();
         A = buildHardEigen2x2(l1, l2, "extreme");
         badge = "Extreme · 2×2 Mixed-Fraction Eigenpairs";
       }
@@ -5759,16 +5771,16 @@
         A = dm.A; disp = dm.disp;
         badge = "Full Eigenpairs · Hard Non-Markov Decimal 2×2";
       } else if (mode === "hard_int2") {
-        const l1 = Frac.of(randInt(-9, -2));
-        const l2 = Frac.of(randInt(3, 10));
+        const l1 = Frac.of(randInt(-6, -2));
+        const l2 = Frac.of(randInt(2, 7));
         A = buildHardEigen2x2(l1, l2, "hard");
         badge = "Full Eigenpairs · Hard Dense 2×2";
       } else {
         const den = BigInt(pick([2, 3]));
-        let n1 = BigInt(randNonZero(-5, 5));
+        let n1 = BigInt(randNonZero(-4, 4));
         if (n1 % den === 0n) n1 += 1n;
         const l1 = new Frac(n1, den);
-        const l2 = l1.add(new Frac(BigInt(pick([2, 3, 4, 5])), den));
+        const l2 = l1.add(new Frac(BigInt(pick([2, 3, -2, -3])), den));
         A = buildHardEigen2x2(l1, l2, "hard");
         badge = "Full Eigenpairs · Hard Fractional 2×2";
       }
@@ -5959,16 +5971,16 @@
       const useFracInv = Math.random() < 0.5;
       if (useFracInv) {
         const den = BigInt(pick([2, 3]));
-        let n1 = BigInt(randNonZero(-5, 5));
+        let n1 = BigInt(randNonZero(-3, 3));
         if (n1 % den === 0n) n1 += 1n;
-        let n2 = BigInt(randNonZero(-5, 5));
+        let n2 = BigInt(randNonZero(-3, 3));
         if (n2 % den === 0n) n2 -= 1n;
         const l1 = new Frac(n1, den);
         let l2 = new Frac(n2, den);
         if (l2.eq(l1)) l2 = l1.add(new Frac(2n, den));
         const A = buildHardEigen2x2(l1, l2, "extreme");
-        let bCoef = randNonZero(-3, 3);
-        let cCoef = randNonZero(-4, 4);
+        let bCoef = randNonZero(-2, 2);
+        let cCoef = randNonZero(-3, 3);
         const poly = l => l.mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
         while (poly(l1).isZero() || poly(l2).isZero()) {
           cCoef += 1;
@@ -5997,12 +6009,12 @@
         };
       }
 
-      const l1 = new Frac(BigInt(pick([-5, -3, -1, 1, 3, 5])), 2n);
-      let l2 = new Frac(BigInt(pick([-7, -5, -3, 3, 5, 7])), 2n);
-      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+      const l1 = new Frac(BigInt(pick([-3, -1, 1, 3])), 2n);
+      let l2 = new Frac(BigInt(pick([-3, -1, 1, 3])), 2n);
+      if (l2.eq(l1)) l2 = l1.neg();
       const A2 = buildHardEigen2x2(l1, l2, "extreme");
-      const bCoef = randNonZero(-3, 3);
-      const cCoef = randNonZero(-5, 5);
+      const bCoef = randNonZero(-2, 2);
+      const cCoef = randNonZero(-3, 3);
       const poly3 = l => l.mul(l).mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
       const bTerm = bCoef === 1 ? "+ A" : (bCoef === -1 ? "− A" : (bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`));
       const cTerm = cCoef === 1 ? "+ I" : (cCoef === -1 ? "− I" : (cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`));
@@ -6026,8 +6038,8 @@
       };
     }
 
-    const l1 = Frac.of(randInt(-7, -1));
-    const l2 = Frac.of(randInt(2, 8));
+    const l1 = Frac.of(randInt(-5, -1));
+    const l2 = Frac.of(randInt(2, 6));
     const A = buildHardEigen2x2(l1, l2, "hard");
     const bCoef = randNonZero(-3, 3);
     const cCoef = randNonZero(-4, 4);
