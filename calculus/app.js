@@ -2836,15 +2836,17 @@
       : `<button type="button" class="btn" data-action="exam-close">Exit exam</button>`;
     return `
       <header class="exam-topbar">
-        <div style="display:flex;align-items:center;gap:12px;">
+        <div class="exam-topbar-left">
           ${locked
             ? `<div class="exam-brand locked"><div class="brand-mark">∫f</div><span class="brand-name">CalculusLab · Closed-book Exam</span></div>`
             : `<button type="button" class="exam-brand" data-action="exam-close"><div class="brand-mark">∫f</div><span class="brand-name">CalculusLab · Exam</span></button>`
           }
           ${ex.phase === "active" ? `<span class="step-counter">Question ${ex.currentIdx + 1} / ${ex.questions.length}</span>` : ""}
         </div>
-        <div class="topbar-actions">
+        <div class="exam-topbar-center">
           ${ex.phase === "active" ? `<span class="exam-timer${timerCls}" id="exam-timer-badge">${timed ? formatClock(ex.remainingSec) : formatClock(ex.elapsedSec)}</span>` : ""}
+        </div>
+        <div class="topbar-actions exam-topbar-right">
           ${ex.phase === "active" && ex.hintsOn ? `<button type="button" class="btn" data-action="exam-pause-docs">Pause &amp; open docs</button>` : ""}
           <button type="button" class="btn btn-icon theme-toggle-btn" data-action="toggle-theme" aria-label="Toggle theme">
             <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>

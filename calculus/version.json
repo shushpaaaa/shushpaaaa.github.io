@@ -1,5 +1,5 @@
 {
-  "version": "1.7.5",
+  "version": "1.7.6",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.5: MatrixLab-style inline Keep going / Confirm exit prompt on active exams, and intentional reload discards the active exam cleanly."
+  "notes": "CalculusLab v1.7.6: centered the exam timer in the topbar middle using a 3-column grid."
 }
