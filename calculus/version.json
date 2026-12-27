@@ -1,5 +1,5 @@
 {
-  "version": "1.7.12",
+  "version": "1.7.13",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.12: rebuilt Exam complete / review screen to match MatrixLab pixel-for-pixel (4 KPI cards, Topic breakdown with Section, side-by-side Your answer vs Exact solution cards with left status accent, Train this question & Practice missed topics)."
+  "notes": "CalculusLab v1.7.13: matched Topic breakdown borderless hairline table & sans KPI cards to MatrixLab pixel-for-pixel, and added Supabase-backed Share results (#r=<slug> + compressed #share= fallback)."
 }

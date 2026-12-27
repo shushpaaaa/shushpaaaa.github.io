@@ -83,6 +83,10 @@
       pausedForDocs: false,
       confirmExit: false,
       restoredNotice: false,
+      shareUrl: "",
+      shareCopied: false,
+      shareBusy: false,
+      sharedView: null,
       phase: "setup", // 'setup' | 'active' | 'summary'
       selectedSubtypes: new Set(E.DRILL_TOPICS.map((t) => t.id)),
       openTopicDd: null,
@@ -2832,8 +2836,303 @@
     ex.phase = "summary";
     ex.confirmExit = false;
     ex.restoredNotice = false;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    ex.shareBusy = false;
+    ex.sharedView = null;
     ex.viewingHistIdx = null;
     renderExamOverlay();
+  }
+
+  // -------------------------------------------------------------------------
+  // Completed Exam Results Sharing (Supabase #r=<slug> + Compressed #share=...)
+  // Encodes ONLY the single completed exam — never touches user exam history.
+  // -------------------------------------------------------------------------
+  function bytesToBase64Url(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function base64UrlToBytes(b64u) {
+    const padLen = (4 - (b64u.length % 4)) % 4;
+    const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(padLen);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function compressBytesDeflateRaw(bytes) {
+    const cs = new CompressionStream("deflate-raw");
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(cs.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  async function decompressBytesDeflateRaw(bytes) {
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(ds.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  function randomShareSlug() {
+    const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+    let out = "";
+    for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function getShareSupabaseConfig() {
+    const cfg = window.CALCULUS_SUPABASE_CONFIG;
+    if (cfg && cfg.supabaseUrl && cfg.supabaseAnonKey) {
+      return {
+        url: String(cfg.supabaseUrl).replace(/\/+$/, ""),
+        key: String(cfg.supabaseAnonKey),
+        table: String(cfg.shareTable || "matrix_shared_results")
+      };
+    }
+    return null;
+  }
+
+  function compactQuestionForShare(q) {
+    const out = {
+      subId: q.subId,
+      topicId: q.topicId,
+      topicTitle: q.topicTitle,
+      subLabel: q.subLabel,
+      section: q.section,
+      difficulty: q.difficulty,
+      prompt: q.prompt,
+      inputType: q.inputType,
+      answerTex: q.answerTex,
+      solution: q.solution || ""
+    };
+    if (q.fields) out.fields = q.fields;
+    if (q.choices) out.choices = q.choices;
+    if (q.answer !== undefined) out.answer = q.answer;
+    if (q.allowUndefined) out.allowUndefined = true;
+    if (q.docKey) out.docKey = q.docKey;
+    if (q.workspaceLink) out.workspaceLink = q.workspaceLink;
+    return out;
+  }
+
+  function hydrateSharedPayload(parsed) {
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.q) || !parsed.q.length || parsed.q.length > 50) {
+      throw new Error("Invalid shared exam payload");
+    }
+    const questions = parsed.q;
+    const answers = Array.isArray(parsed.a) && parsed.a.length === questions.length
+      ? parsed.a
+      : questions.map(() => ({}));
+    const grades = questions.map((q, i) => E.gradeAnswer(q, answers[i] || {}));
+    const score = grades.filter((g) => g && g.correct).length;
+    return {
+      takenDate: typeof parsed.dt === "string" ? parsed.dt : "",
+      takenTime: typeof parsed.tm === "string" ? parsed.tm : "",
+      difficulty: typeof parsed.df === "string" ? parsed.df : "normal",
+      elapsedSec: Math.max(0, Math.floor(Number(parsed.el) || 0)),
+      maxAttempts: Math.max(0, Math.floor(Number(parsed.ma) || 0)),
+      attemptsUsed: Array.isArray(parsed.u) && parsed.u.length === questions.length ? parsed.u : questions.map(() => 0),
+      score,
+      total: questions.length,
+      pct: Math.round((score / Math.max(1, questions.length)) * 100),
+      questions,
+      answers,
+      grades
+    };
+  }
+
+  async function buildSharedExamUrl(rec) {
+    const extraAtt = Number(rec.maxAttempts) || 0;
+    const payload = {
+      v: 1,
+      app: "calculus",
+      dt: rec.takenDate || new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      tm: rec.takenTime || new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
+      df: rec.difficulty || "normal",
+      el: Math.max(0, Math.floor(Number(rec.elapsedSec) || 0)),
+      q: rec.questions.map(compactQuestionForShare),
+      a: rec.answers
+    };
+    if (extraAtt > 0) {
+      payload.ma = extraAtt;
+      if (Array.isArray(rec.attemptsUsed)) payload.u = rec.attemptsUsed;
+    }
+
+    const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://olzhas.app";
+    const path = window.location.pathname || "/calculus/";
+
+    // Prefer ultra-short Supabase link (#r=k7m3x9p2) when connected (4s timeout)
+    const sb = getShareSupabaseConfig();
+    if (sb) {
+      let timer = null;
+      try {
+        const slug = randomShareSlug();
+        const headers = {
+          "Content-Type": "application/json",
+          "apikey": sb.key,
+          "Prefer": "return=minimal"
+        };
+        if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        if (ctrl) timer = setTimeout(() => ctrl.abort(), 4000);
+        const res = await fetch(`${sb.url}/rest/v1/${sb.table}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slug, payload }),
+          ...(ctrl ? { signal: ctrl.signal } : {})
+        });
+        if (res.ok) return `${origin}${path}#r=${slug}`;
+      } catch (_) {
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    // Automatic fallback to self-contained compressed URL (#share=z....) if offline
+    const rawBytes = new TextEncoder().encode(JSON.stringify(payload));
+    let token;
+    if (typeof CompressionStream === "function") {
+      try {
+        token = "z." + bytesToBase64Url(await compressBytesDeflateRaw(rawBytes));
+      } catch (_) {
+        token = "j." + bytesToBase64Url(rawBytes);
+      }
+    } else {
+      token = "j." + bytesToBase64Url(rawBytes);
+    }
+    return `${origin}${path}#share=${token}`;
+  }
+
+  async function decodeSharedExamToken(token) {
+    const clean = String(token || "").trim();
+    if (!clean || clean.length < 4) throw new Error("Empty share token");
+    let rawBytes;
+    if (clean.startsWith("z.")) {
+      if (typeof DecompressionStream !== "function") throw new Error("Browser does not support DecompressionStream");
+      rawBytes = await decompressBytesDeflateRaw(base64UrlToBytes(clean.slice(2)));
+    } else if (clean.startsWith("j.")) {
+      rawBytes = base64UrlToBytes(clean.slice(2));
+    } else {
+      rawBytes = base64UrlToBytes(clean);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+    return hydrateSharedPayload(parsed);
+  }
+
+  function clearShareHash() {
+    const h = window.location.hash || "";
+    if (h.startsWith("#share=") || h.startsWith("#r=")) {
+      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (_) {}
+    }
+  }
+
+  async function openSharedExamBySlug(slug) {
+    const ex = state.exam;
+    const clean = String(slug || "").trim().toLowerCase();
+    stopExamTimer();
+    ex.open = true;
+    ex.phase = "summary";
+    ex.pausedForDocs = false;
+    ex.confirmExit = false;
+    ex.restoredNotice = false;
+    ex.viewingHistIdx = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    ex.shareBusy = false;
+    ex.sharedView = { loading: true };
+    renderExamOverlay(true);
+
+    try {
+      if (!/^[a-z0-9]{6,12}$/.test(clean)) throw new Error("Invalid share code");
+      const sb = getShareSupabaseConfig();
+      if (!sb) throw new Error("Short share links require Supabase configuration.");
+      const headers = { "apikey": sb.key };
+      if (sb.key.startsWith("eyJ")) headers["Authorization"] = `Bearer ${sb.key}`;
+      const res = await fetch(`${sb.url}/rest/v1/${sb.table}?slug=eq.${encodeURIComponent(clean)}&select=payload`, { headers });
+      if (!res.ok) throw new Error("Could not fetch shared exam.");
+      const rows = await res.json();
+      if (!Array.isArray(rows) || !rows.length || !rows[0].payload) throw new Error("Shared exam link not found.");
+      const data = hydrateSharedPayload(rows[0].payload);
+      ex.sharedView = { data };
+      renderExamOverlay(true);
+      const ov = document.getElementById("exam-overlay");
+      if (ov) ov.scrollTop = 0;
+    } catch (_) {
+      ex.sharedView = { error: "This shared exam link was not found or is no longer available." };
+      renderExamOverlay();
+    }
+  }
+
+  async function openSharedExamFromToken(token) {
+    const ex = state.exam;
+    stopExamTimer();
+    ex.open = true;
+    ex.phase = "summary";
+    ex.pausedForDocs = false;
+    ex.confirmExit = false;
+    ex.restoredNotice = false;
+    ex.viewingHistIdx = null;
+    ex.shareUrl = "";
+    ex.shareCopied = false;
+    ex.shareBusy = false;
+    ex.sharedView = { loading: true };
+    renderExamOverlay(true);
+    try {
+      const data = await decodeSharedExamToken(token);
+      ex.sharedView = { data };
+      renderExamOverlay(true);
+      const ov = document.getElementById("exam-overlay");
+      if (ov) ov.scrollTop = 0;
+    } catch (_) {
+      ex.sharedView = { error: "This shared exam link is invalid or corrupted." };
+      renderExamOverlay();
+    }
+  }
+
+  function checkSharedExamHash() {
+    const h = window.location.hash || "";
+    if (h.startsWith("#r=")) {
+      openSharedExamBySlug(h.slice(3));
+      return true;
+    }
+    if (h.startsWith("#share=")) {
+      openSharedExamFromToken(h.slice(7));
+      return true;
+    }
+    return false;
+  }
+
+  async function copyShareText(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
   }
 
   function renderExamTopbarHtml() {
@@ -3199,8 +3498,35 @@
 
   function renderExamSummaryHtml() {
     const ex = state.exam;
-    const isHistReview = ex.viewingHistIdx !== null;
-    const rec = isHistReview ? ex.history[ex.viewingHistIdx] : ex.history[0];
+    const isSharedView = Boolean(ex.sharedView);
+    if (isSharedView && ex.sharedView.loading) {
+      return `
+        <div class="exam-stage">
+          <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <span class="status-pill neutral" style="align-self:flex-start;">Loading shared exam...</span>
+            <h1 class="exam-heading">Fetching exam results</h1>
+            <p class="exam-lead">Retrieving the shared CalculusLab exam snapshot.</p>
+          </section>
+        </div>
+      `;
+    }
+    if (isSharedView && ex.sharedView.error) {
+      return `
+        <div class="exam-stage">
+          <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <span class="status-pill neg" style="align-self:flex-start;"><span class="dot"></span>Link unavailable</span>
+            <h1 class="exam-heading">Could not load shared exam</h1>
+            <p class="exam-lead">${esc(ex.sharedView.error)}</p>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;">
+              <button type="button" class="btn btn-primary" data-action="exam-new-setup">Take your own exam</button>
+              <button type="button" class="btn" data-action="exam-close">Open CalculusLab</button>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+    const isHistReview = !isSharedView && ex.viewingHistIdx !== null;
+    const rec = isSharedView ? ex.sharedView.data : (isHistReview ? ex.history[ex.viewingHistIdx] : ex.history[0]);
     if (!rec) return "";
 
     const total = rec.total || rec.questions.length;
@@ -3241,22 +3567,49 @@
       ? ` · Taken ${rec.takenDate}${rec.takenTime ? ` at ${rec.takenTime}` : ""}`
       : (rec.date ? ` · Taken ${rec.date.slice(0, 10)}` : "");
     const leadText = `${diffCap} difficulty · ${total} question${total === 1 ? "" : "s"} · ${formatClock(rec.elapsedSec)}${takenSuffix}`;
-    const headingText = isHistReview ? "Exam review" : "Exam complete";
+    const headingText = isSharedView ? "Shared exam results" : (isHistReview ? "Exam review" : "Exam complete");
     const extraAtt = Number(rec.maxAttempts) || 0;
+
+    const shareIconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+
+    const actionsHtml = isSharedView
+      ? `
+          <button type="button" class="btn btn-primary" data-action="exam-new-setup">Take your own exam</button>
+          <button type="button" class="btn" data-action="exam-close">Open CalculusLab</button>
+        `
+      : `
+          <button type="button" class="btn" data-action="exam-share-results" ${ex.shareBusy ? "disabled" : ""}>${shareIconSvg}<span>${ex.shareBusy ? "Preparing link..." : "Share results"}</span></button>
+          ${missedSubtypes.size ? `<button type="button" class="btn btn-primary" data-action="exam-practice-missed">Practice missed topics</button>` : ""}
+          <button type="button" class="btn ${missedSubtypes.size ? "" : "btn-primary"}" data-action="exam-new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
+          <button type="button" class="btn" data-action="exam-close">Return to CalculusLab</button>
+        `;
+
+    const shareBarHtml = !isSharedView && ex.shareUrl ? `
+      <div class="exam-share-bar">
+        <div class="exam-share-row">
+          <span class="stat-label">Shareable results link</span>
+          <input type="text" class="exam-share-input" id="exam-share-url-input" value="${esc(ex.shareUrl)}" readonly aria-label="Shareable exam results link">
+          <button type="button" class="btn btn-primary" data-action="exam-copy-share">${ex.shareCopied ? "Copied" : "Copy link"}</button>
+          <button type="button" class="btn" data-action="exam-hide-share">Hide</button>
+        </div>
+        <span class="config-hint">Anyone with this link sees only this exam's score, topic breakdown, your answers, and exact solutions — never your exam log.</span>
+      </div>
+    ` : "";
 
     return `
       <div class="exam-stage wide">
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div>
+            ${isSharedView ? `<span class="status-pill neutral" style="margin-bottom:8px;">Shared snapshot · Single exam only</span>` : ""}
             <h1 class="exam-heading">${headingText}</h1>
             <p class="exam-lead">${esc(leadText)}</p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${missedSubtypes.size ? `<button type="button" class="btn btn-primary" data-action="exam-practice-missed">Practice missed topics</button>` : ""}
-            <button type="button" class="btn ${missedSubtypes.size ? "" : "btn-primary"}" data-action="exam-new-setup">${isHistReview ? "Back to Exam setup" : "Configure new exam"}</button>
-            <button type="button" class="btn" data-action="exam-close">Return to CalculusLab</button>
+            ${actionsHtml}
           </div>
         </div>
+
+        ${shareBarHtml}
 
         <div class="stat-row">
           <div class="stat-card">
@@ -3271,41 +3624,41 @@
           </div>
           <div class="stat-card">
             <span class="stat-label">Strongest topic</span>
-            <span class="stat-value" style="font-size:16px;line-height:1.3;">${hasStrong ? esc(strongest.name) : "None yet"}</span>
+            <span class="stat-value text-val">${hasStrong ? esc(strongest.name) : "None yet"}</span>
             <span class="stat-note">${hasStrong ? `${strongest.ok}/${strongest.tot} (${strongest.pct}%)` : "No correct answers yet"}</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Needs review</span>
-            <span class="stat-value" style="font-size:16px;line-height:1.3;">${hasWeak ? esc(weakest.name) : "All clear"}</span>
-            <span class="stat-note">${hasWeak ? `${weakest.ok}/${weakest.tot} (${weakest.pct}%)` : "100% across all topics"}</span>
+            <span class="stat-value text-val">${hasWeak ? esc(weakest.name) : "None"}</span>
+            <span class="stat-note">${hasWeak ? `${weakest.ok}/${weakest.tot} (${weakest.pct}%)` : "Perfect across all topics"}</span>
           </div>
         </div>
 
-        <div class="card">
-          <h2 class="card-title" style="margin-bottom:12px;">Topic breakdown</h2>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Topic</th>
-                  <th>Section</th>
-                  <th style="text-align:right;">Correct</th>
-                  <th style="text-align:right;">Accuracy</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${topicRows.map((r) => `
-                  <tr>
-                    <td>${esc(r.name)}</td>
-                    <td class="mono" style="color:var(--text-muted);">${esc(r.section)}</td>
-                    <td class="mono" style="text-align:right;">${r.ok} / ${r.tot}</td>
-                    <td class="mono" style="text-align:right;">${r.pct}%</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
+        <section class="card">
+          <div class="card-header" style="margin-bottom:8px;">
+            <h2 class="card-title">Topic breakdown</h2>
           </div>
-        </div>
+          <table class="breakdown-table">
+            <thead>
+              <tr>
+                <th>Topic</th>
+                <th>Section</th>
+                <th style="text-align:right;">Correct</th>
+                <th style="text-align:right;">Accuracy</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${topicRows.map((r) => `
+                <tr>
+                  <td>${esc(r.name)}</td>
+                  <td class="mono" style="color:var(--text-muted);">${esc(r.section)}</td>
+                  <td class="num">${r.ok} / ${r.tot}</td>
+                  <td class="num">${r.pct}%</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </section>
 
         <div style="display:flex;flex-direction:column;gap:14px;">
           <h2 class="card-title">Question-by-question review</h2>
@@ -3332,7 +3685,7 @@
                 <div class="review-compare">
                   <div class="review-pane review-pane-user">
                     <div class="review-pane-head">
-                      <span class="review-pane-title">Your answer</span>
+                      <span class="review-pane-title">${isSharedView ? "Submitted answer" : "Your answer"}</span>
                       <span class="review-pane-tag ${ok ? "is-pos" : "is-neg"}">${ok ? "Verified" : "Needs fix"}</span>
                     </div>
                     <div>${renderReviewUserAnswerHtml(q, ans)}</div>
@@ -4193,9 +4546,13 @@
         return;
       }
       stopExamTimer();
+      clearShareHash();
       state.exam.open = false;
       state.exam.pausedForDocs = false;
       state.exam.confirmExit = false;
+      state.exam.sharedView = null;
+      state.exam.shareUrl = "";
+      state.exam.shareCopied = false;
       renderExamOverlay();
       return;
     }
@@ -4362,7 +4719,49 @@
     if (target.dataset.action === "exam-resume-from-docs") {
       state.exam.pausedForDocs = false; state.exam.open = true; renderExamOverlay(true); startExamTimer(); return;
     }
-    if (target.dataset.action === "exam-new-setup") { state.exam.viewingHistIdx = null; state.exam.phase = "setup"; renderExamOverlay(); return; }
+    if (target.dataset.action === "exam-new-setup") {
+      clearShareHash();
+      state.exam.sharedView = null;
+      state.exam.shareUrl = "";
+      state.exam.shareCopied = false;
+      state.exam.viewingHistIdx = null;
+      state.exam.phase = "setup";
+      renderExamOverlay();
+      return;
+    }
+    if (target.dataset.action === "exam-share-results") {
+      const ex = state.exam;
+      const rec = ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0];
+      if (!rec || ex.shareBusy) return;
+      ex.shareBusy = true;
+      ex.shareCopied = false;
+      renderExamOverlay();
+      buildSharedExamUrl(rec).then(async (url) => {
+        ex.shareBusy = false;
+        ex.shareUrl = url;
+        ex.shareCopied = await copyShareText(url);
+        renderExamOverlay();
+      }).catch(() => {
+        ex.shareBusy = false;
+        renderExamOverlay();
+      });
+      return;
+    }
+    if (target.dataset.action === "exam-copy-share") {
+      const ex = state.exam;
+      if (!ex.shareUrl) return;
+      copyShareText(ex.shareUrl).then((ok) => {
+        ex.shareCopied = ok;
+        renderExamOverlay();
+      });
+      return;
+    }
+    if (target.dataset.action === "exam-hide-share") {
+      state.exam.shareUrl = "";
+      state.exam.shareCopied = false;
+      renderExamOverlay();
+      return;
+    }
     if (target.dataset.action === "exam-practice-missed") {
       const ex = state.exam;
       const rec = ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0];
@@ -4386,12 +4785,30 @@
       startExamTimer();
       return;
     }
+    if (target.dataset.examViewHist !== undefined) {
+      state.exam.viewingHistIdx = Number(target.dataset.examViewHist);
+      state.exam.sharedView = null;
+      state.exam.shareUrl = "";
+      state.exam.shareCopied = false;
+      state.exam.phase = "summary";
+      renderExamOverlay(); return;
+    }
+    if (target.dataset.reviewWs !== undefined) {
+      const ex = state.exam;
+      const rec = ex.sharedView?.data ? ex.sharedView.data : (ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0]);
+      clearShareHash();
+      ex.sharedView = null;
+      openWorkspaceLink(rec?.questions[Number(target.dataset.reviewWs)]?.workspaceLink); return;
+    }
     if (target.dataset.reviewTrain !== undefined) {
-      const rec = state.exam.viewingHistIdx !== null ? state.exam.history[state.exam.viewingHistIdx] : state.exam.history[0];
+      const ex = state.exam;
+      const rec = ex.sharedView?.data ? ex.sharedView.data : (ex.viewingHistIdx !== null ? ex.history[ex.viewingHistIdx] : ex.history[0]);
       const q = rec?.questions[Number(target.dataset.reviewTrain)];
       if (q) {
-        state.exam.open = false;
-        state.exam.pausedForDocs = false;
+        clearShareHash();
+        ex.open = false;
+        ex.pausedForDocs = false;
+        ex.sharedView = null;
         renderExamOverlay();
         state.mode = "drills";
         if (q.subId) state.drillKind = q.subId;
@@ -4401,16 +4818,7 @@
       }
       return;
     }
-    if (target.dataset.examViewHist !== undefined) {
-      state.exam.viewingHistIdx = Number(target.dataset.examViewHist);
-      state.exam.phase = "summary";
-      renderExamOverlay(); return;
-    }
-    if (target.dataset.reviewWs !== undefined) {
-      const rec = state.exam.viewingHistIdx !== null ? state.exam.history[state.exam.viewingHistIdx] : state.exam.history[0];
-      openWorkspaceLink(rec?.questions[Number(target.dataset.reviewWs)]?.workspaceLink); return;
-    }
-    if (target.dataset.reviewDoc) { openDocGuide(target.dataset.reviewDoc, false); state.exam.open = false; renderExamOverlay(); return; }
+    if (target.dataset.reviewDoc) { clearShareHash(); state.exam.sharedView = null; openDocGuide(target.dataset.reviewDoc, false); state.exam.open = false; renderExamOverlay(); return; }
   });
 
   document.getElementById("mobile-backdrop")?.addEventListener("click", closeMobileDrawer);
@@ -4420,6 +4828,7 @@
 
   function shouldGuardExamReload() {
     const ex = state.exam;
+    if (ex && ex.sharedView) return false;
     return Boolean(ex && (ex.open || (ex.pausedForDocs && ex.questions.length > 0)));
   }
 
@@ -4526,7 +4935,10 @@
       return false;
     }
   }
-  restoreActiveExamState();
+  window.addEventListener("hashchange", () => { checkSharedExamHash(); });
+  if (!checkSharedExamHash()) {
+    restoreActiveExamState();
+  }
 
   // Repaint canvases on window resize (debounced lightly)
   let resizeT = null;
