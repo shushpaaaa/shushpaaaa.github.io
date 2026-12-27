@@ -7784,7 +7784,7 @@ Sum (-) = ${fmt(s.upSum)}</div>
   // =========================================================================
   // NATIVE DESKTOP APP (GO + WAILS) & WEBSITE DOWNLOADS + 1-CLICK OTA UPDATER
   // =========================================================================
-  const APP_VERSION = "2.6.11";
+  const APP_VERSION = "2.6.12";
   const DESKTOP_DOWNLOADS = {
     mac: {
       url: "./downloads/MatrixLab-macOS.dmg",

@@ -1,5 +1,5 @@
 {
-  "version": "2.6.11",
+  "version": "2.6.12",
   "released": "2026-12-27",
-  "notes": "Fixed Exit exam button disappearing in closed-book exams (Exam hints: Off) and after page reload — Exit exam with confirmation is now always available."
+  "notes": "Eigenvalues Hard & Extreme modes are now 100% 2×2 with scaled high-difficulty fractional, non-Markov decimal, polynomial/inverse transform, and dual-parameter k problems (no 3×3s)."
 }

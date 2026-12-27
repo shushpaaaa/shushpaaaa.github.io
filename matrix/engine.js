@@ -2628,7 +2628,7 @@
     {
       id: "eigen", name: "Eigenvalues & eigenvectors", section: "§6.1",
       subtypes: [
-        { id: "eig_vals", label: "Eigenvalues λ (int, dec, frac, 3×3)" },
+        { id: "eig_vals", label: "Eigenvalues λ (int, dec, frac)" },
         { id: "eig_vec", label: "Find eigenvector x for given λ" },
         { id: "eig_full", label: "Full eigenpairs (λ₁, x₁, λ₂, x₂)" },
         { id: "eig_markov", label: "Markov & decimal matrices (Slides 4–6)" },
@@ -5159,6 +5159,100 @@
     return fromRaw([[4, 1], [2, 3]]);
   }
 
+  // Harder dense 2x2 eigen-matrix builder with nontrivial coprime eigenvectors
+  // (used exclusively for Hard & Extreme 2x2 Eigenvalues — Easy/Normal untouched)
+  function buildHardEigen2x2(l1, l2, tier = "hard") {
+    const isExt = tier === "extreme";
+    const sMax = isExt ? 6 : 4;
+    const dMax = isExt ? 7 : 5;
+    const minAbsEntry = isExt ? 3 : 2;
+    const maxP = isExt ? 140 : 48;
+    const maxQ = isExt ? 15 : 8;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const a = randNonZero(-sMax, sMax);
+      const b = randNonZero(-sMax, sMax);
+      const c = randNonZero(-sMax, sMax);
+      const sgn = pick([1, -1]);
+      if ((sgn + b * c) % a !== 0) continue;
+      const d = (sgn + b * c) / a;
+      if (d === 0 || Math.abs(d) > dMax) continue;
+      if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)) < minAbsEntry) continue;
+      // Avoid trivial (±1, ±1) columns in Hard/Extreme
+      const col1Trivial = Math.abs(a) === 1 && Math.abs(c) === 1;
+      const col2Trivial = Math.abs(b) === 1 && Math.abs(d) === 1;
+      if (isExt ? (col1Trivial || col2Trivial) : (col1Trivial && col2Trivial)) continue;
+      const S = fromRaw([[a, b], [c, d]]);
+      const Sinv = invertAllMethods(S).inverse;
+      if (!Sinv) continue;
+      const Lam = [[l1, Frac.ZERO], [Frac.ZERO, l2]];
+      const A = mul(mul(S, Lam), Sinv);
+      // Force strictly dense (no zeros anywhere so triangular/diagonal shortcuts fail)
+      if (A[0][0].isZero() || A[0][1].isZero() || A[1][0].isZero() || A[1][1].isZero()) continue;
+      const stats = maxAbsNumDen(A);
+      if (stats.maxP <= maxP && stats.maxQ <= maxQ) return A;
+    }
+    // Guaranteed dense non-trivial fallback
+    const S = isExt ? fromRaw([[3, 2], [4, 3]]) : fromRaw([[2, 1], [3, 2]]);
+    const Sinv = invertAllMethods(S).inverse;
+    return mul(mul(S, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), Sinv);
+  }
+
+  function buildHardNonMarkovDecimal2x2(tier = "hard") {
+    const hardBank = [
+      // Exact rational λ, 2-decimal dense non-Markov traps (cols do NOT sum to 1)
+      [["0.85", "0.35"], ["0.25", "0.75"]], // tr=1.60, det=0.55 -> λ = 1.1, 0.5
+      [["0.95", "0.45"], ["0.15", "0.65"]], // tr=1.60, det=0.55 -> λ = 1.1, 0.5
+      [["0.75", "0.45"], ["0.35", "0.85"]], // tr=1.60, det=0.48 -> λ = 1.2, 0.4
+      [["1.15", "0.45"], ["0.35", "0.25"]], // tr=1.40, det=0.13 -> wait check below!
+      [["0.65", "0.30"], ["0.20", "1.15"]], // tr=1.80, det=0.6875 -> wait: generate exact!
+    ];
+    // Generate exact 2-decimal non-Markov 2x2 from S * diag(l1, l2) * S^-1 so every entry & λ is 100% exact!
+    const isExt = tier === "extreme";
+    const lamPool = isExt
+      ? [
+          [new Frac(135n, 100n), new Frac(-45n, 100n)],
+          [new Frac(115n, 100n), new Frac(-35n, 100n)],
+          [new Frac(85n, 100n), new Frac(-65n, 100n)],
+          [new Frac(125n, 100n), new Frac(-25n, 100n)],
+          [new Frac(95n, 100n), new Frac(-55n, 100n)],
+          [new Frac(145n, 100n), new Frac(-15n, 100n)],
+        ]
+      : [
+          [new Frac(12n, 10n), new Frac(4n, 10n)],
+          [new Frac(11n, 10n), new Frac(5n, 10n)],
+          [new Frac(9n, 10n), new Frac(-3n, 10n)],
+          [new Frac(8n, 10n), new Frac(-4n, 10n)],
+          [new Frac(13n, 10n), new Frac(3n, 10n)],
+          [new Frac(7n, 10n), new Frac(-5n, 10n)],
+        ];
+    const sPool = isExt
+      ? [[[3, 2], [4, 3]], [[2, 3], [3, 5]], [[4, 3], [5, 4]], [[3, -2], [4, -3]], [[5, 2], [2, 1]]]
+      : [[[2, 1], [3, 2]], [[3, 1], [2, 1]], [[2, -1], [3, -2]], [[1, 2], [2, 5]], [[3, 2], [1, 1]]];
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const [l1, l2] = pick(lamPool);
+      const S = fromRaw(pick(sPool));
+      const Sinv = invertAllMethods(S).inverse;
+      const A = mul(mul(S, [[l1, Frac.ZERO], [Frac.ZERO, l2]]), Sinv);
+      // Ensure columns do NOT sum to 1 (strictly non-Markov!) and all entries terminate at <= 2 decimals
+      const c1 = A[0][0].add(A[1][0]);
+      const c2 = A[0][1].add(A[1][1]);
+      if (c1.eq(Frac.ONE) && c2.eq(Frac.ONE)) continue;
+      if (A[0][1].isZero() || A[1][0].isZero()) continue;
+      const okDec = A.every(row => row.every(v => (100n % v.d) === 0n));
+      if (!okDec) continue;
+      const fmtDec = f => {
+        if (f.d === 1n) return f.n.toString();
+        const val = f.toFloat();
+        return Number(val.toFixed(2)).toString();
+      };
+      const disp = A.map(row => row.map(fmtDec));
+      const eig = analyzeEigen2x2(A);
+      return { A, disp, eig };
+    }
+    void hardBank;
+    return buildNonMarkovDecimal2x2();
+  }
+
   function buildCleanEigen3x3(l1, l2, l3) {
     for (let attempt = 0; attempt < 40; attempt++) {
       const S = eye(3);
@@ -5195,13 +5289,24 @@
             ["0.5", "0.3", "0.5", "0.7"],
             ["0.8", "0.1", "0.2", "0.9"],
           ]
-        : [
-            ["0.75", "0.15", "0.25", "0.85"],
-            ["0.65", "0.25", "0.35", "0.75"],
-            ["0.85", "0.35", "0.15", "0.65"],
-            ["2/3", "1/4", "1/3", "3/4"],
-            ["3/5", "1/5", "2/5", "4/5"],
-          ];
+        : diff === "extreme"
+          ? [
+              ["5/7", "3/8", "2/7", "5/8"],
+              ["4/7", "5/9", "3/7", "4/9"],
+              ["7/11", "2/5", "4/11", "3/5"],
+              ["5/9", "4/7", "4/9", "3/7"],
+              ["0.83", "0.29", "0.17", "0.71"],
+              ["0.77", "0.38", "0.23", "0.62"],
+              ["0.68", "0.19", "0.32", "0.81"],
+            ]
+          : [
+              ["0.75", "0.15", "0.25", "0.85"],
+              ["0.65", "0.25", "0.35", "0.75"],
+              ["0.85", "0.35", "0.15", "0.65"],
+              ["2/3", "1/4", "1/3", "3/4"],
+              ["3/5", "1/5", "2/5", "4/5"],
+              ["5/6", "1/4", "1/6", "3/4"],
+            ];
     const [a, b, c, d] = pick(pools);
     const A = [[Frac.parse(a), Frac.parse(b)], [Frac.parse(c), Frac.parse(d)]];
     const disp = [[a, b], [c, d]];
@@ -5301,97 +5406,134 @@
       };
     }
 
-    const mode = pick(["frac2", "tri3", "block3"]);
-    if (mode === "frac2") {
-      const den = BigInt(pick([2, 3, 4]));
-      const l1 = new Frac(BigInt(randNonZero(-5, 5)), den);
-      let l2 = new Frac(BigInt(randNonZero(-5, 5)), den);
-      if (l2.eq(l1)) l2 = l1.add(new Frac(2n, den));
-      const A = buildCleanEigen2x2(l1, l2, false);
+    // HARD & EXTREME eig_vals: 100% brutal 2×2 matrices (NO 3×3!)
+    if (diff === "extreme") {
+      const mode = pick(["mixed_frac", "mixed_frac", "big_dense", "dec_extreme"]);
+      if (mode === "dec_extreme") {
+        const { A, disp, eig } = buildHardNonMarkovDecimal2x2("extreme");
+        return {
+          genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Extreme 2×2 Decimal Eigenvalues",
+          ruleBadge: "Extreme · 2×2 Non-Markov Decimal",
+          prompt: `Find both exact eigenvalues λ₁ and λ₂ of this 2×2 decimal matrix A (enter exact decimals like -0.45 or fractions like -9/20, in any order).`,
+          given: [{ type: "matrix", label: "A", data: disp }],
+          answerType: "pair",
+          unorderedPair: true,
+          answerLabels: ["λ₁", "λ₂"],
+          expected: eig.eigenvalues,
+          hint: `Columns do NOT sum to 1 — compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, clear decimals in ${eig.charPoly}, and solve.`,
+          explanation: `${eig.charPoly} ⇒ exact eigenvalues are ${eig.eigenvaluesStr}.`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+      if (mode === "big_dense") {
+        const l1 = Frac.of(randInt(-15, -5));
+        const l2 = Frac.of(randInt(6, 17));
+        const A = buildHardEigen2x2(l1, l2, "extreme");
+        const eig = analyzeEigen2x2(A);
+        return {
+          genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: "Extreme 2×2 Large-Entry Eigenvalues",
+          ruleBadge: "Extreme · 2×2 Dense Integer",
+          prompt: `Find both eigenvalues λ₁ and λ₂ of this dense 2×2 matrix A (in any order).`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "pair",
+          unorderedPair: true,
+          answerLabels: ["λ₁", "λ₂"],
+          expected: eig.eigenvalues,
+          hint: `Use λ² − (trace)λ + det(A) = 0 with trace = ${eig.trace.toStr()} and det = ${eig.det.toStr()}. Complete the square or use the discriminant!`,
+          explanation: `${eig.charPoly} ⇒ eigenvalues are ${eig.eigenvaluesStr} (sum = ${eig.trace.toStr()}, product = ${eig.det.toStr()}).`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+      // Mixed-denominator exact rational eigenvalues (e.g. -7/3 and 5/4)
+      const [d1, d2] = pick([[2n, 3n], [3n, 4n], [2n, 5n], [3n, 5n], [4n, 3n]]);
+      let n1 = BigInt(randNonZero(-7, 7));
+      if (n1 % d1 === 0n) n1 += 1n;
+      let n2 = BigInt(randNonZero(-7, 7));
+      if (n2 % d2 === 0n) n2 += 1n;
+      const l1 = new Frac(n1, d1);
+      let l2 = new Frac(n2, d2);
+      if (l2.eq(l1)) l2 = l1.neg();
+      const A = buildHardEigen2x2(l1, l2, "extreme");
       const eig = analyzeEigen2x2(A);
       return {
         genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "Fractional 2×2 Eigenvalues",
-        ruleBadge: "Eigenvalues · Fractional 2×2",
-        prompt: `Find both exact rational eigenvalues λ₁ and λ₂ of A (enter fractions such as -3/2 or decimals, in any order).`,
+        title: "Extreme 2×2 Fractional Eigenvalues",
+        ruleBadge: "Extreme · 2×2 Mixed-Denominator λ",
+        prompt: `Find both exact rational eigenvalues λ₁ and λ₂ of this 2×2 matrix A (enter exact fractions like -7/3 or decimals, in any order).`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "pair",
         unorderedPair: true,
         answerLabels: ["λ₁", "λ₂"],
         expected: eig.eigenvalues,
-        hint: `Compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, clear denominators in ${eig.charPoly}, and factor or use the quadratic formula.`,
+        hint: `Compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, clear denominators in ${eig.charPoly}, and solve via quadratic formula or AC-factoring.`,
+        explanation: `${eig.charPoly} ⇒ exact rational eigenvalues are ${eig.eigenvaluesStr}.`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+
+    // Hard eig_vals: 100% hard 2×2 (fractional, large mixed-sign dense integer, or 2-decimal non-Markov)
+    const hardMode = pick(["frac2", "hard_int2", "dec_hard"]);
+    if (hardMode === "dec_hard") {
+      const { A, disp, eig } = buildHardNonMarkovDecimal2x2("hard");
+      return {
+        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Hard 2×2 Decimal Eigenvalues",
+        ruleBadge: "Eigenvalues · 2×2 Non-Markov Decimal",
+        prompt: `Find both eigenvalues λ₁ and λ₂ of this 2×2 decimal matrix A (enter decimals or exact fractions, in any order).`,
+        given: [{ type: "matrix", label: "A", data: disp }],
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["λ₁", "λ₂"],
+        expected: eig.eigenvalues,
+        hint: `Check column sums first — they do NOT equal 1! Use trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()} in ${eig.charPoly}.`,
         explanation: `${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr}.`,
         solverPayload: { mode: "eigen", A },
       };
     }
-    if (mode === "block3") {
-      const l1 = Frac.of(randInt(-3, 4));
-      let l2 = Frac.of(randInt(-3, 5));
-      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
-      const l3 = Frac.of(randInt(-4, 5));
-      const B2 = buildCleanEigen2x2(l1, l2, false);
-      const A = [
-        [B2[0][0], B2[0][1], Frac.of(randInt(-2, 2))],
-        [B2[1][0], B2[1][1], Frac.of(randInt(-2, 2))],
-        [Frac.ZERO, Frac.ZERO, l3],
-      ];
-      const eig = analyzeEigen3x3(A);
+    if (hardMode === "hard_int2") {
+      const l1 = Frac.of(randInt(-11, -3));
+      const l2 = Frac.of(randInt(4, 12));
+      const A = buildHardEigen2x2(l1, l2, "hard");
+      const eig = analyzeEigen2x2(A);
       return {
         genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "3×3 Block-Triangular Eigenvalues",
-        ruleBadge: "Eigenvalues · 3×3 Block-Triangular",
-        prompt: `Find all 3 eigenvalues of this 3×3 block-triangular matrix A (enter in any order as a 3-entry list).`,
-        promptClean: `Find all 3 eigenvalues of this 3×3 matrix A (enter in any order).`,
+        title: "Hard 2×2 Dense Eigenvalues",
+        ruleBadge: "Eigenvalues · Hard 2×2 Integer",
+        prompt: `Find both eigenvalues λ₁ and λ₂ of this 2×2 matrix A (in any order).`,
         given: [{ type: "matrix", label: "A", data: A }],
-        answerType: "vector",
-        unorderedSet: true,
-        answerLabel: "λ",
+        answerType: "pair",
+        unorderedPair: true,
+        answerLabels: ["λ₁", "λ₂"],
         expected: eig.eigenvalues,
-        hint: `Expand det(A − λI) along Row 3: (${l3.toStr()} − λ) · det(top-left 2×2 block − λI) = 0!`,
-        explanation: `Row 3 gives λ = ${l3.toStr()}, and the 2×2 block gives ${l1.toStr()} and ${l2.toStr()} ⇒ all 3 eigenvalues are ${eig.eigenvaluesStr}.`,
+        hint: `Compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, then solve ${eig.charPoly}.`,
+        explanation: `${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr} (sum = ${eig.trace.toStr()}, product = ${eig.det.toStr()}).`,
         solverPayload: { mode: "eigen", A },
       };
     }
-    if (diff === "extreme") {
-      // Extreme eig_vals: Dense 3x3 with exact rational/fractional eigenvalues (halves & mixed signs!)
-      const l1 = new Frac(BigInt(pick([-5, -3, -1])), 2n);
-      const l2 = new Frac(BigInt(pick([1, 3, 5])), 2n);
-      const l3 = Frac.of(randNonZero(-4, 4));
-      const A3 = buildCleanEigen3x3(l1, l2, l3);
-      const eig3 = analyzeEigen3x3(A3);
-      return {
-        genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "Extreme 3×3 Fractional Eigenvalues",
-        ruleBadge: "Extreme · 3×3 Rational/Fractional λ",
-        prompt: `Find all 3 exact rational eigenvalues of this 3×3 matrix A (enter fractions like -3/2 or decimals, in any order).`,
-        given: [{ type: "matrix", label: "A", data: A3 }],
-        answerType: "vector",
-        unorderedSet: true,
-        answerLabel: "λ",
-        expected: eig3.eigenvalues,
-        hint: `Solve ${eig3.charPoly}. Test integer root λ = ${l3.toStr()} first, divide out (λ − (${l3.toStr()})), and solve the remaining quadratic!`,
-        explanation: `${eig3.charPoly} factors into exact eigenvalues ${eig3.eigenvaluesStr}.`,
-        solverPayload: { mode: "eigen", A: A3 },
-      };
-    }
-
-    const l1 = Frac.of(randInt(-3, 2));
-    const l2 = l1.add(Frac.of(pick([1, 2])));
-    const l3 = l2.add(Frac.of(pick([1, 2, 3])));
-    const A = buildCleanEigen3x3(l1, l2, l3);
-    const eig = analyzeEigen3x3(A);
+    const den = BigInt(pick([2, 3, 4]));
+    let num1 = BigInt(randNonZero(-7, 7));
+    if (num1 % den === 0n) num1 += 1n;
+    let num2 = BigInt(randNonZero(-7, 7));
+    if (num2 % den === 0n) num2 -= 1n;
+    const l1 = new Frac(num1, den);
+    let l2 = new Frac(num2, den);
+    if (l2.eq(l1)) l2 = l1.add(new Frac(2n, den));
+    const A = buildHardEigen2x2(l1, l2, "hard");
+    const eig = analyzeEigen2x2(A);
     return {
       genId: "eig_vals", topic: "eigen", section: "§6.1", difficulty: diff,
-      title: "3×3 Eigenvalues",
-      ruleBadge: "Eigenvalues · 3×3 Matrix",
-      prompt: `Find all 3 eigenvalues of this 3×3 matrix A (enter in any order).`,
+      title: "Fractional 2×2 Eigenvalues",
+      ruleBadge: "Eigenvalues · Fractional 2×2",
+      prompt: `Find both exact rational eigenvalues λ₁ and λ₂ of this 2×2 matrix A (enter fractions such as -3/2 or decimals, in any order).`,
       given: [{ type: "matrix", label: "A", data: A }],
-      answerType: "vector",
-      unorderedSet: true,
-      answerLabel: "λ",
+      answerType: "pair",
+      unorderedPair: true,
+      answerLabels: ["λ₁", "λ₂"],
       expected: eig.eigenvalues,
-      hint: `Solve det(A − λI) = ${eig.charPoly}. Check sum = trace(A) = ${eig.trace.toStr()} and product = det(A) = ${eig.det.toStr()}.`,
-      explanation: `${eig.charPoly} factors into exact roots ${eig.eigenvaluesStr}.`,
+      hint: `Compute trace(A) = ${eig.trace.toStr()} and det(A) = ${eig.det.toStr()}, clear denominators in ${eig.charPoly}, and factor or use the quadratic formula.`,
+      explanation: `${eig.charPoly} ⇒ λ = ${eig.eigenvaluesStr}.`,
       solverPayload: { mode: "eigen", A },
     };
   }
@@ -5485,70 +5627,78 @@
       };
     }
 
-    if (Math.random() < 0.65 || diff === "extreme") {
-      if (diff === "extreme") {
-        // Extreme eig_vec: Dense 3x3 with a fractional eigenvalue λ = p/2!
-        const l1 = new Frac(BigInt(pick([-5, -3, -1, 1, 3, 5])), 2n);
-        const l2 = l1.add(Frac.of(2));
-        const l3 = Frac.of(randNonZero(-3, 3));
-        const A3 = buildCleanEigen3x3(l1, l2, l3);
-        const eig3 = analyzeEigen3x3(A3);
-        const chosen = eig3.pairs.find(p => p.lam.eq(l1)) || eig3.pairs[0];
-        return {
-          genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
-          title: "Extreme 3×3 Fractional Eigenvector",
-          ruleBadge: "Extreme · 3×3 Fractional λ Nullspace",
-          prompt: `This 3×3 matrix A has fractional eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
-          promptClean: `This 3×3 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
-          given: [{ type: "matrix", label: "A", data: A3 }],
-          answerType: "vector",
-          answerLabel: "x",
-          expected: chosen.vec,
-          targetLambda: chosen.lam,
-          hint: `Subtract ${chosen.lamStr} from the diagonal (clear denominators by multiplying rows by 2!), then row-reduce to find a nullspace vector.`,
-          explanation: `Row-reducing A − (${chosen.lamStr})I yields nullspace spanned by x = ${chosen.vecStr} (verified Ax = (${chosen.lamStr})x).`,
-          solverPayload: { mode: "eigen", A: A3 },
-        };
-      }
-
-      const l1 = Frac.of(randInt(-3, 2));
-      const l2 = l1.add(Frac.of(pick([1, 2])));
-      const l3 = l2.add(Frac.of(pick([1, 2, 3])));
-      const A = buildCleanEigen3x3(l1, l2, l3);
-      const eig = analyzeEigen3x3(A);
-      const chosen = pick(eig.pairs);
+    // HARD & EXTREME eig_vec: 100% brutal 2×2 matrices (NO 3×3!)
+    if (diff === "extreme") {
+      const [d1, d2] = pick([[3n, 4n], [2n, 3n], [3n, 5n], [4n, 5n]]);
+      let n1 = BigInt(randNonZero(-7, 7));
+      if (n1 % d1 === 0n) n1 += 1n;
+      let n2 = BigInt(randNonZero(-7, 7));
+      if (n2 % d2 === 0n) n2 -= 1n;
+      const l1 = new Frac(n1, d1);
+      let l2 = new Frac(n2, d2);
+      if (l2.eq(l1)) l2 = l1.neg();
+      const A = buildHardEigen2x2(l1, l2, "extreme");
+      const eig = analyzeEigen2x2(A);
+      const chosen = eig.pairs.find(p => p.lam.eq(l1)) || eig.pairs[0];
       return {
         genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "3×3 Eigenvector",
-        ruleBadge: "Eigenvector · 3×3 Nullspace",
-        prompt: `This 3×3 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ³ satisfying Ax = (${chosen.lamStr})x.`,
+        title: "Extreme 2×2 Fractional Eigenvector",
+        ruleBadge: "Extreme · 2×2 Fractional λ Nullspace",
+        prompt: `This 2×2 matrix A has fractional eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ² satisfying Ax = (${chosen.lamStr})x.`,
+        promptClean: `This 2×2 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ² satisfying Ax = (${chosen.lamStr})x.`,
         given: [{ type: "matrix", label: "A", data: A }],
         answerType: "vector",
         answerLabel: "x",
         expected: chosen.vec,
         targetLambda: chosen.lam,
-        hint: `Form M = A − (${chosen.lamStr})I, row-reduce M to RREF, and read off the special solution in N(M).`,
-        explanation: `Row-reducing A − (${chosen.lamStr})I gives nullspace spanned by x = ${chosen.vecStr}.`,
+        hint: `Form Row 1 of A − (${chosen.lamStr})I, multiply through by the LCD to clear all fractions, then swap and flip one sign!`,
+        explanation: `Clearing fractions in Row 1 of A − (${chosen.lamStr})I gives exact eigenvector x = ${chosen.vecStr} (verified Ax = (${chosen.lamStr})x).`,
         solverPayload: { mode: "eigen", A },
       };
     }
-    const l1 = new Frac(BigInt(randNonZero(-3, 3)), 2n);
-    const l2 = l1.add(Frac.of(2));
-    const A = buildCleanEigen2x2(l1, l2, false);
+
+    // Hard eig_vec: 100% hard 2×2 (fractional λ or dense large-integer nontrivial eigenvector)
+    if (Math.random() < 0.55) {
+      const den = BigInt(pick([2, 3, 4]));
+      let num1 = BigInt(randNonZero(-7, 7));
+      if (num1 % den === 0n) num1 += 1n;
+      const l1 = new Frac(num1, den);
+      const l2 = l1.add(new Frac(BigInt(pick([3, 5, -3, -5])), den));
+      const A = buildHardEigen2x2(l1, l2, "hard");
+      const eig = analyzeEigen2x2(A);
+      const chosen = pick(eig.pairs);
+      return {
+        genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Hard 2×2 Fractional Eigenvector",
+        ruleBadge: "Eigenvector · Hard Fractional 2×2",
+        prompt: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ² satisfying Ax = (${chosen.lamStr})x.`,
+        given: [{ type: "matrix", label: "A", data: A }],
+        answerType: "vector",
+        answerLabel: "x",
+        expected: chosen.vec,
+        targetLambda: chosen.lam,
+        hint: `Subtract ${chosen.lamStr} from the diagonal of A, clear denominators in Row 1, and swap-and-flip.`,
+        explanation: `Verified Ax = (${chosen.lamStr})x with x = ${chosen.vecStr} (any non-zero multiple accepted).`,
+        solverPayload: { mode: "eigen", A },
+      };
+    }
+    const l1 = Frac.of(randInt(-10, -2));
+    const l2 = Frac.of(randInt(3, 11));
+    const A = buildHardEigen2x2(l1, l2, "hard");
     const eig = analyzeEigen2x2(A);
     const chosen = pick(eig.pairs);
     return {
       genId: "eig_vec", topic: "eigen", section: "§6.1", difficulty: diff,
-      title: "Fractional Eigenvector",
-      ruleBadge: "Eigenvector · Fractional 2×2",
-      prompt: `Matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x satisfying Ax = (${chosen.lamStr})x.`,
+      title: "Hard 2×2 Dense Eigenvector",
+      ruleBadge: "Eigenvector · Hard 2×2 Nullspace",
+      prompt: `This dense 2×2 matrix A has eigenvalue λ = ${chosen.lamStr}. Find ANY non-zero eigenvector x ∈ ℝ² satisfying Ax = (${chosen.lamStr})x.`,
       given: [{ type: "matrix", label: "A", data: A }],
       answerType: "vector",
       answerLabel: "x",
       expected: chosen.vec,
       targetLambda: chosen.lam,
-      hint: `Subtract ${chosen.lamStr} from the diagonal of A, clear denominators in Row 1, and swap-and-flip.`,
-      explanation: `Verified Ax = (${chosen.lamStr})x with x = ${chosen.vecStr} (any non-zero multiple accepted).`,
+      hint: `Compute A − (${chosen.lamStr})I (watch signs!), simplify Row 1 by dividing out any GCD, then swap and flip one sign.`,
+      explanation: `Nullspace of A − (${chosen.lamStr})I is spanned by x = ${chosen.vecStr} (any non-zero multiple accepted).`,
       solverPayload: { mode: "eigen", A },
     };
   }
@@ -5577,44 +5727,50 @@
         A = buildCleanEigen2x2(l1, l2, false);
         badge = "Full Eigenpairs · 2×2 General";
       }
-    } else {
-      const mode = pick(["frac2", "non_markov_dec", "full3"]);
-      if (mode === "non_markov_dec") {
-        const dm = buildNonMarkovDecimal2x2();
+    } else if (diff === "extreme") {
+      // Extreme eig_full: 100% brutal 2×2 (mixed-denominator fractions, extreme non-Markov decimals, or huge dense integer)
+      const mode = pick(["mixed_frac", "mixed_frac", "dec_extreme", "big_dense"]);
+      if (mode === "dec_extreme") {
+        const dm = buildHardNonMarkovDecimal2x2("extreme");
         A = dm.A; disp = dm.disp;
-        badge = "Full Eigenpairs · Non-Markov Decimal";
-      } else if (mode === "full3") {
-        const l1 = Frac.of(randInt(-2, 1));
-        const l2 = l1.add(Frac.of(pick([1, 2])));
-        const l3 = l2.add(Frac.of(pick([1, 2])));
-        A = buildCleanEigen3x3(l1, l2, l3);
-        const eig3 = analyzeEigen3x3(A);
-        const expectedMatrices = [];
-        const subs = ["₁", "₂", "₃"];
-        eig3.pairs.forEach((p, idx) => {
-          const s = subs[idx] || String(idx + 1);
-          expectedMatrices.push({ label: `λ${s}`, data: [[p.lam]], isScalar: true });
-          expectedMatrices.push({ label: `x${s}`, data: vecToColMat(p.vec) });
-        });
-        return {
-          genId: "eig_full", topic: "eigen", section: "§6.1", difficulty: diff,
-          title: "Full 3×3 Eigenpairs",
-          ruleBadge: "Full Eigenpairs · 3×3 Matrix",
-          prompt: `Find all 3 eigenpairs (λ₁, x₁), (λ₂, x₂), (λ₃, x₃) of this 3×3 matrix A. Any order and any non-zero scalar multiples of x₁, x₂, x₃ are accepted!`,
-          given: [{ type: "matrix", label: "A", data: A }],
-          answerType: "multi_matrix",
-          expectedMatrices,
-          eigenVals: eig3.eigenvalues,
-          hint: `Solve ${eig3.charPoly} to get λ = ${eig3.eigenvaluesStr}, then find a nullspace vector of (A − λI) for each eigenvalue.`,
-          explanation: `Eigenpairs: ${eig3.pairs.map(p => `λ = ${p.lamStr} with x = ${p.vecStr}`).join("; ")}.`,
-          solverPayload: { mode: "eigen", A },
-        };
+        badge = "Extreme · 2×2 Non-Markov Decimal Eigenpairs";
+      } else if (mode === "big_dense") {
+        const l1 = Frac.of(randInt(-13, -4));
+        const l2 = Frac.of(randInt(5, 14));
+        A = buildHardEigen2x2(l1, l2, "extreme");
+        badge = "Extreme · 2×2 Dense Large-Entry Eigenpairs";
+      } else {
+        const [d1, d2] = pick([[2n, 3n], [3n, 4n], [2n, 5n]]);
+        let n1 = BigInt(randNonZero(-6, 6));
+        if (n1 % d1 === 0n) n1 += 1n;
+        let n2 = BigInt(randNonZero(-6, 6));
+        if (n2 % d2 === 0n) n2 -= 1n;
+        const l1 = new Frac(n1, d1);
+        let l2 = new Frac(n2, d2);
+        if (l2.eq(l1)) l2 = l1.neg();
+        A = buildHardEigen2x2(l1, l2, "extreme");
+        badge = "Extreme · 2×2 Mixed-Fraction Eigenpairs";
+      }
+    } else {
+      // Hard eig_full: 100% hard 2×2 (fractional, hard non-Markov decimal, or hard dense integer)
+      const mode = pick(["frac2", "non_markov_dec", "hard_int2"]);
+      if (mode === "non_markov_dec") {
+        const dm = buildHardNonMarkovDecimal2x2("hard");
+        A = dm.A; disp = dm.disp;
+        badge = "Full Eigenpairs · Hard Non-Markov Decimal 2×2";
+      } else if (mode === "hard_int2") {
+        const l1 = Frac.of(randInt(-9, -2));
+        const l2 = Frac.of(randInt(3, 10));
+        A = buildHardEigen2x2(l1, l2, "hard");
+        badge = "Full Eigenpairs · Hard Dense 2×2";
       } else {
         const den = BigInt(pick([2, 3]));
-        const l1 = new Frac(BigInt(randNonZero(-4, 4)), den);
-        const l2 = l1.add(new Frac(BigInt(pick([2, 3, 4])), den));
-        A = buildCleanEigen2x2(l1, l2, false);
-        badge = "Full Eigenpairs · Fractional 2×2";
+        let n1 = BigInt(randNonZero(-5, 5));
+        if (n1 % den === 0n) n1 += 1n;
+        const l1 = new Frac(n1, den);
+        const l2 = l1.add(new Frac(BigInt(pick([2, 3, 4, 5])), den));
+        A = buildHardEigen2x2(l1, l2, "hard");
+        badge = "Full Eigenpairs · Hard Fractional 2×2";
       }
     }
 
@@ -5691,14 +5847,16 @@
       };
     }
 
-    if (Math.random() < 0.5) {
-      const { A, disp, eig } = buildMarkov2x2("hard");
+    // HARD & EXTREME eig_markov: 100% 2×2 (prime-fraction Markov, fine 2-decimal Markov, or brutal non-Markov traps!)
+    const useNonMarkovTrap = Math.random() < 0.4;
+    if (useNonMarkovTrap) {
+      const { A, disp, eig } = buildHardNonMarkovDecimal2x2(diff === "extreme" ? "extreme" : "hard");
       const p1 = eig.pairs[0], p2 = eig.pairs[1];
       return {
         genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "Rational / Fine-Decimal Markov",
-        ruleBadge: "Markov · Fractional / 2-Decimal Precision",
-        prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this Markov matrix A (fractions or exact decimals accepted; any non-zero multiple of x works).`,
+        title: diff === "extreme" ? "Extreme 2×2 Non-Markov Decimal Trap" : "Hard 2×2 Non-Markov Decimal Trap",
+        ruleBadge: diff === "extreme" ? "Extreme · 2×2 Non-Markov Trap!" : "Decimal · Hard Non-Markov Trap!",
+        prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this 2×2 decimal matrix A. Check column sums carefully before assuming λ = 1! (Any pair order and any non-zero multiple of x works.)`,
         promptClean: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of matrix A (in any pair order; any non-zero multiple of each eigenvector works).`,
         given: [{ type: "matrix", label: "A", data: disp }],
         answerType: "multi_matrix",
@@ -5709,37 +5867,32 @@
           { label: "x₂", data: vecToColMat(p2.vec) },
         ],
         eigenVals: eig.eigenvalues,
-        hint: `Every column sums to 1 ⇒ λ₁ = 1 and λ₂ = trace(A) − 1 = ${p2.lamStr}.`,
-        explanation: `λ₁ = 1 with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
+        hint: `Columns do NOT sum to 1 — solve ${eig.charPoly} directly (trace = ${eig.trace.toStr()}, det = ${eig.det.toStr()}), then find N(A − λI) for each λ.`,
+        explanation: `Not Markov! λ₁ = ${p1.lamStr} with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
         solverPayload: { mode: "eigen", A },
       };
     }
-    const bank3 = [
-      [["0.5", "0.25", "0"], ["0.5", "0.5", "0.5"], ["0", "0.25", "0.5"]],
-      [["0.6", "0.2", "0.2"], ["0.2", "0.6", "0.2"], ["0.2", "0.2", "0.6"]],
-      [["0.5", "0.5", "0"], ["0.5", "0", "0.5"], ["0", "0.5", "0.5"]],
-      [["0.7", "0.1", "0.2"], ["0.2", "0.7", "0.1"], ["0.1", "0.2", "0.7"]],
-      [["0.5", "0.2", "0.1"], ["0.3", "0.6", "0.2"], ["0.2", "0.2", "0.7"]],
-    ];
-    const disp3 = pick(bank3);
-    const A3 = disp3.map(r => r.map(s => Frac.parse(s)));
-    const M1 = subLambdaI(A3, Frac.ONE);
-    const sub1 = analyzeSubspaces(M1);
-    const steady = scaleCleanIntVec(sub1.specialSolutions[0]);
+
+    const { A, disp, eig } = buildMarkov2x2(diff === "extreme" ? "extreme" : "hard");
+    const p1 = eig.pairs[0], p2 = eig.pairs[1];
     return {
       genId: "eig_markov", topic: "eigen", section: "§6.1", difficulty: diff,
-      title: "3×3 Markov Steady-State Vector",
-      ruleBadge: "Markov · 3×3 Steady State (λ = 1)",
-      prompt: `Every column of this 3×3 Markov matrix A sums to 1 (so λ = 1 is an eigenvalue). Find ANY non-zero steady-state eigenvector x ∈ ℝ³ satisfying Ax = x.`,
-      promptClean: `Find ANY non-zero eigenvector x ∈ ℝ³ of matrix A satisfying Ax = x.`,
-      given: [{ type: "matrix", label: "A", data: disp3 }],
-      answerType: "vector",
-      answerLabel: "x",
-      expected: steady,
-      targetLambda: Frac.ONE,
-      hint: `Solve (A − I)x = 0 via elimination/RREF. Any non-zero multiple (integer or decimal) is accepted!`,
-      explanation: `Nullspace of (A − I) gives steady-state eigenvector x = (${steady.map(v => v.toStr()).join(", ")})ᵀ.`,
-      solverPayload: { mode: "eigen", A: A3 },
+      title: diff === "extreme" ? "Extreme 2×2 Rational / Fine-Decimal Markov" : "Hard 2×2 Rational / Fine-Decimal Markov",
+      ruleBadge: diff === "extreme" ? "Extreme · 2×2 Prime-Fraction / 2-Dec Markov" : "Markov · Hard 2×2 Fractional / 2-Decimal",
+      prompt: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of this 2×2 Markov matrix A (exact fractions or decimals accepted; any non-zero multiple of x works).`,
+      promptClean: `Find both eigenpairs (λ₁, x₁) and (λ₂, x₂) of matrix A (in any pair order; any non-zero multiple of each eigenvector works).`,
+      given: [{ type: "matrix", label: "A", data: disp }],
+      answerType: "multi_matrix",
+      expectedMatrices: [
+        { label: "λ₁", data: [[p1.lam]], isScalar: true },
+        { label: "x₁", data: vecToColMat(p1.vec) },
+        { label: "λ₂", data: [[p2.lam]], isScalar: true },
+        { label: "x₂", data: vecToColMat(p2.vec) },
+      ],
+      eigenVals: eig.eigenvalues,
+      hint: `Every column sums to 1 ⇒ λ₁ = 1 and λ₂ = trace(A) − 1 = ${p2.lamStr}. Clear denominators in Row 1 of (A − I) for x₁; for λ₂, x₂ = (−1, 1)ᵀ!`,
+      explanation: `λ₁ = 1 with x₁ = ${p1.vecStr}; λ₂ = ${p2.lamStr} with x₂ = ${p2.vecStr}.`,
+      solverPayload: { mode: "eigen", A },
     };
   }
 
@@ -5802,39 +5955,80 @@
     }
 
     if (diff === "extreme") {
-      // Extreme eig_transform: 3x3 cubic polynomial determinant det(A^3 + bA + cI) via eigenvalues!
-      const l1 = Frac.of(randInt(-2, 1));
-      const l2 = l1.add(Frac.of(pick([1, 2])));
-      const l3 = l2.add(Frac.of(pick([1, 2])));
-      const A3 = buildCleanEigen3x3(l1, l2, l3);
+      // Extreme eig_transform: 100% brutal 2×2 (cubic det(A³ + bA + cI) OR rational inverse polynomial (A² + bA + cI)⁻¹ on fractional/hard 2×2!)
+      const useFracInv = Math.random() < 0.5;
+      if (useFracInv) {
+        const den = BigInt(pick([2, 3]));
+        let n1 = BigInt(randNonZero(-5, 5));
+        if (n1 % den === 0n) n1 += 1n;
+        let n2 = BigInt(randNonZero(-5, 5));
+        if (n2 % den === 0n) n2 -= 1n;
+        const l1 = new Frac(n1, den);
+        let l2 = new Frac(n2, den);
+        if (l2.eq(l1)) l2 = l1.add(new Frac(2n, den));
+        const A = buildHardEigen2x2(l1, l2, "extreme");
+        let bCoef = randNonZero(-3, 3);
+        let cCoef = randNonZero(-4, 4);
+        const poly = l => l.mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
+        while (poly(l1).isZero() || poly(l2).isZero()) {
+          cCoef += 1;
+          if (cCoef === 0) cCoef = 2;
+        }
+        const bTerm = bCoef === 1 ? "+ A" : (bCoef === -1 ? "− A" : (bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`));
+        const cTerm = cCoef === 1 ? "+ I" : (cCoef === -1 ? "− I" : (cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`));
+        const bLam = bCoef === 1 ? "+ λ" : (bCoef === -1 ? "− λ" : (bCoef > 0 ? `+ ${bCoef}λ` : `− ${Math.abs(bCoef)}λ`));
+        const cLam = cCoef > 0 ? `+ ${cCoef}` : `− ${Math.abs(cCoef)}`;
+        const expr = `A² ${bTerm} ${cTerm}`;
+        const vals = [Frac.ONE.div(poly(l1)), Frac.ONE.div(poly(l2))];
+        return {
+          genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
+          title: `Extreme 2×2 Inverse Polynomial (${expr})⁻¹`,
+          ruleBadge: "Extreme · 2×2 Fractional (p(A))⁻¹",
+          prompt: `Find both exact rational eigenvalues of (${expr})⁻¹ for this 2×2 matrix A (enter fractions like 4/9, in any order — do NOT invert matrices!).`,
+          promptClean: `Find both exact rational eigenvalues of (${expr})⁻¹ for this 2×2 matrix A (in any order).`,
+          given: [{ type: "matrix", label: "A", data: A }],
+          answerType: "pair",
+          unorderedPair: true,
+          answerLabels: ["μ₁", "μ₂"],
+          expected: vals,
+          hint: `Find λ₁, λ₂ of A first, evaluate p(λ) = λ² ${bLam} ${cLam} at each λᵢ, and invert: μᵢ = 1 / p(λᵢ)!`,
+          explanation: `A has λ = ${l1.toStr()}, ${l2.toStr()} ⇒ p(λ) gives ${poly(l1).toStr()}, ${poly(l2).toStr()} ⇒ (${expr})⁻¹ has eigenvalues ${vals.map(v => v.toStr()).join(" and ")}.`,
+          solverPayload: { mode: "eigen", A },
+        };
+      }
+
+      const l1 = new Frac(BigInt(pick([-5, -3, -1, 1, 3, 5])), 2n);
+      let l2 = new Frac(BigInt(pick([-7, -5, -3, 3, 5, 7])), 2n);
+      if (l2.eq(l1)) l2 = l1.add(Frac.of(2));
+      const A2 = buildHardEigen2x2(l1, l2, "extreme");
       const bCoef = randNonZero(-3, 3);
-      const cCoef = randNonZero(-4, 4);
+      const cCoef = randNonZero(-5, 5);
       const poly3 = l => l.mul(l).mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
       const bTerm = bCoef === 1 ? "+ A" : (bCoef === -1 ? "− A" : (bCoef > 0 ? `+ ${bCoef}A` : `− ${Math.abs(bCoef)}A`));
       const cTerm = cCoef === 1 ? "+ I" : (cCoef === -1 ? "− I" : (cCoef > 0 ? `+ ${cCoef}I` : `− ${Math.abs(cCoef)}I`));
       const expr3 = `A³ ${bTerm} ${cTerm}`;
-      const detVal = poly3(l1).mul(poly3(l2)).mul(poly3(l3));
+      const detVal = poly3(l1).mul(poly3(l2));
       const bLam3 = bCoef === 1 ? "+ λ" : (bCoef === -1 ? "− λ" : (bCoef > 0 ? `+ ${bCoef}λ` : `− ${Math.abs(bCoef)}λ`));
       const cLam3 = cCoef > 0 ? `+ ${cCoef}` : `− ${Math.abs(cCoef)}`;
       return {
         genId: "eig_transform", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: `Extreme 3×3 det(p(A))`,
-        ruleBadge: "Extreme · 3×3 Cubic det(p(A)) = Π p(λᵢ)",
-        prompt: `Using eigenvalues of this 3×3 matrix A (do NOT compute A³!), find the exact determinant det(${expr3}).`,
-        promptClean: `Compute the exact determinant det(${expr3}) for this 3×3 matrix A.`,
-        given: [{ type: "matrix", label: "A", data: A3 }],
+        title: `Extreme 2×2 det(p(A))`,
+        ruleBadge: "Extreme · 2×2 Fractional Cubic det(p(A))",
+        prompt: `Using eigenvalues of this 2×2 matrix A (do NOT compute A³!), find the exact rational determinant det(${expr3}).`,
+        promptClean: `Compute the exact determinant det(${expr3}) for this 2×2 matrix A.`,
+        given: [{ type: "matrix", label: "A", data: A2 }],
         answerType: "scalar",
         answerLabel: "det",
         expected: detVal,
-        hint: `Find λ₁, λ₂, λ₃ of A, evaluate p(λ) = λ³ ${bLam3} ${cLam3} at each λᵢ, and multiply p(λ₁)·p(λ₂)·p(λ₃)!`,
-        explanation: `A has λ = ${l1.toStr()}, ${l2.toStr()}, ${l3.toStr()} ⇒ p(λ) gives ${poly3(l1).toStr()}, ${poly3(l2).toStr()}, ${poly3(l3).toStr()} ⇒ det = ${detVal.toStr()}.`,
-        solverPayload: { mode: "eigen", A: A3 },
+        hint: `Find λ₁, λ₂ of A, evaluate p(λ) = λ³ ${bLam3} ${cLam3} at each λᵢ, and multiply det(p(A)) = p(λ₁) · p(λ₂)!`,
+        explanation: `A has λ = ${l1.toStr()} and ${l2.toStr()} ⇒ p(λ) gives ${poly3(l1).toStr()} and ${poly3(l2).toStr()} ⇒ det = ${detVal.toStr()}.`,
+        solverPayload: { mode: "eigen", A: A2 },
       };
     }
 
-    const l1 = Frac.of(randInt(-3, 2));
-    const l2 = l1.add(Frac.of(pick([2, 3, 4])));
-    const A = buildCleanEigen2x2(l1, l2, false);
+    const l1 = Frac.of(randInt(-7, -1));
+    const l2 = Frac.of(randInt(2, 8));
+    const A = buildHardEigen2x2(l1, l2, "hard");
     const bCoef = randNonZero(-3, 3);
     const cCoef = randNonZero(-4, 4);
     const poly = (l) => l.mul(l).add(l.mul(Frac.of(bCoef))).add(Frac.of(cCoef));
@@ -6189,20 +6383,57 @@
       };
     }
 
-    if (Math.random() < 0.6) {
-      const diffAD = pick([2, 4, 6]);
-      const d = Frac.of(randInt(-2, 4));
+    // HARD & EXTREME eig_trace_det: 100% 2×2 (NO 3×3!)
+    if (diff === "extreme") {
+      // Brutal 2×2 with parameter k in TWO positions (diagonal + off-diagonal) for a fractional target λ!
+      const den = BigInt(pick([2, 3]));
+      let n0 = BigInt(randNonZero(-5, 5));
+      if (n0 % den === 0n) n0 += 1n;
+      const l0 = new Frac(n0, den);
+      const a = Frac.of(randNonZero(-6, 6));
+      let c = Frac.of(randNonZero(-5, 5));
+      // Ensure linear coefficient (a - l0 - c) != 0 so k is uniquely determined!
+      while (a.sub(l0).sub(c).isZero() || a.eq(l0)) {
+        c = c.add(Frac.ONE);
+        if (c.isZero()) c = Frac.of(2);
+      }
+      const dShift = randNonZero(-5, 5);
+      const dBase = Frac.of(dShift);
+      // A = [[a, k], [c, dBase + k]] -> det(A - l0 I) = (a - l0)(dBase + k - l0) - c*k = 0
+      // => (a - l0 - c) * k = -(a - l0)(dBase - l0)
+      const k = a.sub(l0).mul(dBase.sub(l0)).neg().div(a.sub(l0).sub(c));
+      const A_num = [[a, k], [c, dBase.add(k)]];
+      const dStr = dShift > 0 ? `k + ${dShift}` : `k − ${Math.abs(dShift)}`;
+      const A_sym = [[a.toStr(), "k"], [c.toStr(), dStr]];
+      return {
+        genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
+        title: "Extreme 2×2 Dual-Entry Parameter k",
+        ruleBadge: "Extreme · 2×2 Parameter k & Fractional λ",
+        prompt: `Find the exact value of k (fraction or integer) so that λ = ${l0.toStr()} is an eigenvalue of this 2×2 matrix A.`,
+        given: [{ type: "matrix", label: "A", data: A_sym }],
+        answerType: "scalar",
+        answerLabel: "k",
+        expected: k,
+        hint: `Set det(A − (${l0.toStr()})I) = (${a.sub(l0).toStr()})(${dStr} − (${l0.toStr()})) − (${c.toStr()})k = 0 and solve linearly for k!`,
+        explanation: `Collecting k terms: (${a.sub(l0).sub(c).toStr()})k = ${a.sub(l0).mul(dBase.sub(l0)).neg().toStr()} ⇒ k = ${k.toStr()}.`,
+        solverPayload: { mode: "eigen", A: A_num },
+      };
+    }
+
+    if (Math.random() < 0.55) {
+      const diffAD = pick([3, 5, 6, 7]);
+      const d = Frac.of(randInt(-4, 5));
       const a = d.add(Frac.of(pick([diffAD, -diffAD])));
-      const c = Frac.of(randNonZero(-3, 3));
+      const c = Frac.of(randNonZero(-4, 4));
       const k = a.sub(d).mul(a.sub(d)).neg().div(c.mul(Frac.of(4)));
       const A_num = [[a, k], [c, d]];
       const A_sym = [[a.toStr(), "k"], [c.toStr(), d.toStr()]];
       const repLam = a.add(d).div(Frac.of(2));
       return {
         genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
-        title: "Unknown k for Repeated Eigenvalue",
-        ruleBadge: "Eigenvalues · Discriminant Δ = 0",
-        prompt: `Find the exact value of k so that A has a REPEATED eigenvalue (λ₁ = λ₂).`,
+        title: "Unknown k for Repeated 2×2 Eigenvalue",
+        ruleBadge: "Eigenvalues · 2×2 Discriminant Δ = 0",
+        prompt: `Find the exact value of k (fraction or integer) so that A has a REPEATED eigenvalue (λ₁ = λ₂).`,
         given: [{ type: "matrix", label: "A", data: A_sym }],
         answerType: "scalar",
         answerLabel: "k",
@@ -6212,23 +6443,30 @@
         solverPayload: { mode: "eigen", A: A_num },
       };
     }
-    const l1 = Frac.of(randInt(-3, 3));
-    const l2 = Frac.of(randInt(-2, 4));
-    const l3 = Frac.of(randInt(-4, 5));
-    const A = buildCleanEigen3x3(l1, l2, l3);
+
+    // Hard 2×2 fractional λ unknown parameter k
+    const den = BigInt(pick([2, 3]));
+    let n0 = BigInt(randNonZero(-5, 5));
+    if (n0 % den === 0n) n0 += 1n;
+    const l0 = new Frac(n0, den);
+    const a = Frac.of(randNonZero(-5, 5));
+    const d = Frac.of(randNonZero(-5, 5));
+    const c = Frac.of(randNonZero(-4, 4));
+    const k = a.sub(l0).mul(d.sub(l0)).div(c);
+    const A_num = [[a, k], [c, d]];
+    const A_sym = [[a.toStr(), "k"], [c.toStr(), d.toStr()]];
     return {
       genId: "eig_trace_det", topic: "eigen", section: "§6.1", difficulty: diff,
-      title: "3×3 Missing Eigenvalue via Trace",
-      ruleBadge: "Eigenvalues · 3×3 Trace Formula",
-      prompt: `Two eigenvalues of this 3×3 matrix A are λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Use the trace formula to find the third eigenvalue λ₃.`,
-      promptClean: `Two eigenvalues of this 3×3 matrix A are λ₁ = ${l1.toStr()} and λ₂ = ${l2.toStr()}. Find the third eigenvalue λ₃.`,
-      given: [{ type: "matrix", label: "A", data: A }],
+      title: "Hard 2×2 Parameter k for Fractional λ",
+      ruleBadge: "Eigenvalues · 2×2 Fractional λ Parameter k",
+      prompt: `Find the exact value of k (fraction or integer) so that λ = ${l0.toStr()} is an eigenvalue of this 2×2 matrix A.`,
+      given: [{ type: "matrix", label: "A", data: A_sym }],
       answerType: "scalar",
-      answerLabel: "λ₃",
-      expected: l3,
-      hint: `λ₁ + λ₂ + λ₃ = trace(A) = ${A[0][0].toStr()} + (${A[1][1].toStr()}) + (${A[2][2].toStr()}) = ${l1.add(l2).add(l3).toStr()}.`,
-      explanation: `trace(A) = ${l1.add(l2).add(l3).toStr()} ⇒ λ₃ = ${l1.add(l2).add(l3).toStr()} − (${l1.toStr()}) − (${l2.toStr()}) = ${l3.toStr()}.`,
-      solverPayload: { mode: "eigen", A },
+      answerLabel: "k",
+      expected: k,
+      hint: `Set det(A − (${l0.toStr()})I) = (${a.sub(l0).toStr()})(${d.sub(l0).toStr()}) − (${c.toStr()})k = 0 and solve for k.`,
+      explanation: `det(A − (${l0.toStr()})I) = 0 ⇒ (${c.toStr()})k = ${a.sub(l0).mul(d.sub(l0)).toStr()} ⇒ k = ${k.toStr()}.`,
+      solverPayload: { mode: "eigen", A: A_num },
     };
   }
 
