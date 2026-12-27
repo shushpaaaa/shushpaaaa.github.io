@@ -1,5 +1,5 @@
 {
-  "version": "1.7.10",
+  "version": "1.7.11",
   "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.10: full MatrixLab reload-restore parity — auto-saves answers & timer, re-opens active exam on reload with dismissible restored banner, and Exit exam -> Confirm exit clears the exam cleanly."
+  "notes": "CalculusLab v1.7.11: fixed c6_aux_double stray $ in closed-book promptClean, eliminated x - -c / 1x / +- formatting bugs across Ch.1-3 generators and Open in workspace, added {} and all reals/R support, restored subtype badge & guide title in active exams, and added live exam autosave."
 }

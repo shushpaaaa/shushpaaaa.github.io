@@ -811,62 +811,65 @@
   function analyzeCompositeDomain({ fKind = "recip", fC = 3, gKind = "sqrt", gC = 2 }) {
     const fc = Frac.of(fC);
     const gc = Frac.of(gC);
+    const xSub = (c) => c.isZero() ? "x" : c.isNeg() ? `x + ${c.abs().tex()}` : `x - ${c.tex()}`;
+    const subC = (expr, c) => c.isZero() ? expr : c.isNeg() ? `${expr} + ${c.abs().tex()}` : `${expr} - ${c.tex()}`;
+    const xFc = xSub(fc), xGc = xSub(gc);
     // fKind: 'recip' -> 1/(x - fC), 'sqrt' -> sqrt(x - fC)
     // gKind: 'sqrt' -> sqrt(x - gC), 'recip' -> 1/(x - gC)
-    const fTex = fKind === "recip" ? `f(x) = \\frac{1}{x - ${fc.tex()}}` : `f(x) = \\sqrt{x - ${fc.tex()}}`;
-    const gTex = gKind === "sqrt" ? `g(x) = \\sqrt{x - ${gc.tex()}}` : `g(x) = \\frac{1}{x - ${gc.tex()}}`;
+    const fTex = fKind === "recip" ? `f(x) = \\frac{1}{${xFc}}` : `f(x) = \\sqrt{${xFc}}`;
+    const gTex = gKind === "sqrt" ? `g(x) = \\sqrt{${xGc}}` : `g(x) = \\frac{1}{${xGc}}`;
     const steps = [];
     let compTex = "";
     let domainTex = "";
     let domainStr = "";
 
     if (fKind === "recip" && gKind === "sqrt") {
-      compTex = `(f \\circ g)(x) = \\frac{1}{\\sqrt{x - ${gc.tex()}} - ${fc.tex()}}`;
-      steps.push({ title: "Stage 1 — Inner domain of g(x)", tex: `x - ${gc.tex()} \\ge 0 \\implies x \\ge ${gc.tex()}` });
+      compTex = `(f \\circ g)(x) = \\frac{1}{${subC(`\\sqrt{${xGc}}`, fc)}}`;
+      steps.push({ title: "Stage 1 — Inner domain of g(x)", tex: `${xGc} \\ge 0 \\implies x \\ge ${gc.tex()}` });
       if (fc.isNeg()) {
-        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{x - ${gc.tex()}} \\ne ${fc.tex()} \\text{ (always true since } \\sqrt{\\cdot} \\ge 0\\text{)}` });
+        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{${xGc}} \\ne ${fc.tex()} \\text{ (always true since } \\sqrt{\\cdot} \\ge 0\\text{)}` });
         domainTex = `[${gc.tex()}, \\infty)`;
         domainStr = `[${gc.str()}, inf)`;
       } else if (fc.isZero()) {
-        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{x - ${gc.tex()}} \\ne 0 \\implies x \\ne ${gc.tex()}` });
+        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{${xGc}} \\ne 0 \\implies x \\ne ${gc.tex()}` });
         domainTex = `(${gc.tex()}, \\infty)`;
         domainStr = `(${gc.str()}, inf)`;
       } else {
         const excl = gc.add(fc.mul(fc));
-        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{x - ${gc.tex()}} \\ne ${fc.tex()} \\implies x - ${gc.tex()} \\ne ${fc.mul(fc).tex()} \\implies x \\ne ${excl.tex()}` });
+        steps.push({ title: "Stage 2 — Denominator exclusion", tex: `\\sqrt{${xGc}} \\ne ${fc.tex()} \\implies ${xGc} \\ne ${fc.mul(fc).tex()} \\implies x \\ne ${excl.tex()}` });
         domainTex = `[${gc.tex()}, ${excl.tex()}) \\cup (${excl.tex()}, \\infty)`;
         domainStr = `[${gc.str()}, ${excl.str()}) U (${excl.str()}, inf)`;
       }
     } else if (fKind === "recip" && gKind === "recip") {
-      compTex = `(f \\circ g)(x) = \\frac{1}{\\frac{1}{x - ${gc.tex()}} - ${fc.tex()}}`;
-      steps.push({ title: "Stage 1 — Inner pole of g(x) (never forget before simplifying!)", tex: `x - ${gc.tex()} \\ne 0 \\implies x \\ne ${gc.tex()}` });
+      compTex = `(f \\circ g)(x) = \\frac{1}{${subC(`\\frac{1}{${xGc}}`, fc)}}`;
+      steps.push({ title: "Stage 1 — Inner pole of g(x) (never forget before simplifying!)", tex: `${xGc} \\ne 0 \\implies x \\ne ${gc.tex()}` });
       if (fc.isZero()) {
-        steps.push({ title: "Stage 2 — Outer denominator exclusion", tex: `\\frac{1}{x - ${gc.tex()}} \\ne 0 \\text{ (always true)}` });
+        steps.push({ title: "Stage 2 — Outer denominator exclusion", tex: `\\frac{1}{${xGc}} \\ne 0 \\text{ (always true)}` });
         domainTex = `(-\\infty, ${gc.tex()}) \\cup (${gc.tex()}, \\infty)`;
         domainStr = `(-inf, ${gc.str()}) U (${gc.str()}, inf)`;
       } else {
         const excl2 = gc.add(fc.inv());
-        steps.push({ title: "Stage 2 — Outer denominator exclusion", tex: `\\frac{1}{x - ${gc.tex()}} \\ne ${fc.tex()} \\implies x - ${gc.tex()} \\ne ${fc.inv().tex()} \\implies x \\ne ${excl2.tex()}` });
+        steps.push({ title: "Stage 2 — Outer denominator exclusion", tex: `\\frac{1}{${xGc}} \\ne ${fc.tex()} \\implies ${xGc} \\ne ${fc.inv().tex()} \\implies x \\ne ${excl2.tex()}` });
         const pts = [gc, excl2].sort((u, v) => u.cmp(v));
         domainTex = `(-\\infty, ${pts[0].tex()}) \\cup (${pts[0].tex()}, ${pts[1].tex()}) \\cup (${pts[1].tex()}, \\infty)`;
         domainStr = `(-inf, ${pts[0].str()}) U (${pts[0].str()}, ${pts[1].str()}) U (${pts[1].str()}, inf)`;
       }
     } else if (fKind === "sqrt" && gKind === "sqrt") {
-      compTex = `(f \\circ g)(x) = \\sqrt{\\sqrt{x - ${gc.tex()}} - ${fc.tex()}}`;
+      compTex = `(f \\circ g)(x) = \\sqrt{${subC(`\\sqrt{${xGc}}`, fc)}}`;
       steps.push({ title: "Stage 1 — Inner domain of g(x)", tex: `x \\ge ${gc.tex()}` });
       if (fc.isNeg() || fc.isZero()) {
-        steps.push({ title: "Stage 2 — Outer radical non-negative", tex: `\\sqrt{x - ${gc.tex()}} \\ge ${fc.tex()} \\text{ holds for all } x \\ge ${gc.tex()}` });
+        steps.push({ title: "Stage 2 — Outer radical non-negative", tex: `\\sqrt{${xGc}} \\ge ${fc.tex()} \\text{ holds for all } x \\ge ${gc.tex()}` });
         domainTex = `[${gc.tex()}, \\infty)`;
         domainStr = `[${gc.str()}, inf)`;
       } else {
         const lo = gc.add(fc.mul(fc));
-        steps.push({ title: "Stage 2 — Outer radical non-negative", tex: `\\sqrt{x - ${gc.tex()}} \\ge ${fc.tex()} \\implies x \\ge ${lo.tex()}` });
+        steps.push({ title: "Stage 2 — Outer radical non-negative", tex: `\\sqrt{${xGc}} \\ge ${fc.tex()} \\implies x \\ge ${lo.tex()}` });
         domainTex = `[${lo.tex()}, \\infty)`;
         domainStr = `[${lo.str()}, inf)`;
       }
     } else {
       // fKind === 'sqrt' && gKind === 'recip'
-      compTex = `(f \\circ g)(x) = \\sqrt{\\frac{1}{x - ${gc.tex()}} - ${fc.tex()}}`;
+      compTex = `(f \\circ g)(x) = \\sqrt{${subC(`\\frac{1}{${xGc}}`, fc)}}`;
       steps.push({ title: "Stage 1 — Inner pole of g(x)", tex: `x \\ne ${gc.tex()}` });
       if (fc.isZero()) {
         steps.push({ title: "Stage 2 — Require 1/(x - c) >= 0", tex: `x - ${gc.tex()} > 0 \\implies x > ${gc.tex()}` });
@@ -2102,7 +2105,10 @@
   }
 
   function parseSetNumbers(raw) {
-    const s = normalizeInputStr(raw).replace(/^\{|\}$/g, "").trim();
+    const trimmed = normalizeInputStr(raw).trim();
+    if (!trimmed) return null;
+    if (/^\{\s*\}$/.test(trimmed)) return [];
+    const s = trimmed.replace(/^\{|\}$/g, "").trim();
     if (!s) return null;
     if (/^(empty|none|no solution|nosolution|∅|dne)$/i.test(s)) return [];
     const parts = s.split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -2121,6 +2127,7 @@
     let s = normalizeInputStr(raw).trim();
     if (!s) return null;
     if (/^(empty|none|no solution|nosolution|∅)$/i.test(s)) return [];
+    if (/^(all\s*reals?|all\s*real\s*numbers?|r|ℝ)$/i.test(s)) return [{ lb: "(", lo: -Infinity, hi: Infinity, rb: ")" }];
     const chunks = s.split(/\s*(?:U|u|or)\s*/);
     const out = [];
     for (const ch of chunks) {
@@ -2165,7 +2172,7 @@
       if (!val) continue; // Blank is allowed (graded as unanswered/wrong, not a format typo)
       const fmt = f.fmt || q.inputType;
       if (fmt === "number") {
-        if (/^(undefined|undef|dne)$/i.test(val) && q.allowUndefined) continue;
+        if (/^(undefined|undef|dne)$/i.test(val) && (q.allowUndefined || f.expected === "undefined")) continue;
         if (parseMathValue(val) === null) {
           invalid[f.key] = true;
           msg = `Invalid numeric/exact expression in "${f.label || "Answer"}" (examples: -3/4, sqrt(3)/2, 5pi/6). Fix format before grading.`;
@@ -2480,7 +2487,7 @@
           fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "e.g. 4", fmt: "set", expected: [r1] }],
           answerTex: `\\{${r1}\\}`,
           hint: `Square both sides, solve the resulting quadratic, and verify $x + ${d} \\ge 0$ in the original equation.`,
-          solution: `Squaring gives $x^2 ${-(r1 + r2) < 0 ? "-" : "+"} ${Math.abs(r1 + r2)}x ${r1 * r2 < 0 ? "-" : "+"} ${Math.abs(r1 * r2)} = 0$, giving candidates $x = ${r1}$${r2 !== r1 ? ` and $x = ${r2}$` : ""}. Checking $x + ${d} \\ge 0$: $${r1} + ${d} = ${r1 + d} \\ge 0$ (valid)${r2 !== r1 ? `, while $${r2} + ${d} = ${r2 + d} < 0$ (extraneous)` : ""}.`,
+          solution: `Squaring gives $${formatPolyTex([1, -(r1 + r2), r1 * r2])} = 0$, giving candidates $x = ${r1}$${r2 !== r1 ? ` and $x = ${r2}$` : ""}. Checking $x + ${d} \\ge 0$: $${r1} + ${d} = ${r1 + d} \\ge 0$ (valid)${r2 !== r1 ? `, while $${r2} + ${d} = ${r2 + d} < 0$ (extraneous)` : ""}.`,
           docKey: "alg-equations",
           workspaceLink: { mode: "algebra", state: { kind: "radical", a, b, c: 1, d } }
         });
@@ -2536,9 +2543,14 @@
         const isPerp = diff !== "easy" && Math.random() < 0.6;
         const mTarget = isPerp ? mOrig.inv().neg() : mOrig;
         const bTarget = Frac.of(y1).sub(mTarget.mul(x1));
+        const bRand = randInt(-5, 5);
+        const stdA = mOrig.n < 0n ? -mOrig.n : mOrig.n;
+        const stdB = mOrig.n < 0n ? mOrig.d : -mOrig.d;
+        const stdAT = stdA === 1n ? "x" : `${stdA}x`;
+        const stdBT = `${stdB < 0n ? "-" : "+"} ${stdB < 0n ? (-stdB === 1n ? "" : -stdB) : (stdB === 1n ? "" : stdB)}y`;
         const refEq = diff === "hard" || diff === "extreme"
-          ? `${mOrig.n}x ${-mOrig.d < 0 ? "-" : "+"} ${Math.abs(Number(mOrig.d))}y = ${randInt(2, 9)}`
-          : `y = ${mOrig.tex()}x + ${randInt(-5, 5)}`;
+          ? `${stdAT} ${stdBT} = ${randInt(2, 9)}`
+          : `y = ${formatPolyTex([mOrig, bRand])}`;
         return base({
           prompt: `Find the slope $m$ and $y$-intercept $b$ of the line passing through $(${x1}, ${y1})$ that is **${isPerp ? "perpendicular" : "parallel"}** to $${refEq}$.`,
           promptClean: `Find $m$ and $b$ for the line $y = mx + b$ through $(${x1}, ${y1})$ ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
@@ -2658,9 +2670,11 @@
           const a = randInt(-4, 4);
           const kVal = randNZ(-6, 6);
           const b = -(c * c * c + a * c * c + kVal * c);
+          const aTerm = a === 0 ? "" : a === 1 ? " + x^2" : a === -1 ? " - x^2" : (a < 0 ? ` - ${Math.abs(a)}x^2` : ` + ${a}x^2`);
+          const bTerm = b === 0 ? "" : (b < 0 ? ` - ${Math.abs(b)}` : ` + ${b}`);
           return base({
-            prompt: `Find the value of $k$ such that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ is a factor of $f(x) = x^3 ${a < 0 ? "-" : "+"} ${Math.abs(a)}x^2 + kx ${b < 0 ? "-" : "+"} ${Math.abs(b)}$.`,
-            promptClean: `Determine $k$ so that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ divides $f(x) = x^3 ${a < 0 ? "-" : "+"} ${Math.abs(a)}x^2 + kx ${b < 0 ? "-" : "+"} ${Math.abs(b)}$.`,
+            prompt: `Find the value of $k$ such that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ is a factor of $f(x) = x^3${aTerm} + kx${bTerm}$.`,
+            promptClean: `Determine $k$ so that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ divides $f(x) = x^3${aTerm} + kx${bTerm}$.`,
             inputType: "number",
             fields: [{ key: "ans", label: "Value of k", placeholder: "e.g. -5", fmt: "number", expected: kVal }],
             answerTex: `k = ${kVal}`,
@@ -3080,7 +3094,7 @@
         const cVal = (cosSign * Math.sqrt(pyth[1] * pyth[1] - pyth[0] * pyth[0])) / pyth[1];
         return base({
           prompt: `Given $\\sin\\theta = ${res.sinTex}$ with $\\theta$ in **Quadrant ${pyth[2]}**, find exact values of $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
-          promptClean: `Given $\\sin\\theta = ${res.sinTex}$ in Quadrant ${pyth[2]}$, compute $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
+          promptClean: `Given $\\sin\\theta = ${res.sinTex}$ in Quadrant ${pyth[2]}, compute $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
           inputType: "number",
           fields: [
             { key: "s2", label: "sin(2θ)", placeholder: "e.g. -24/25", fmt: "number", expected: 2 * sVal * cVal },

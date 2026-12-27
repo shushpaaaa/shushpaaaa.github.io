@@ -3047,8 +3047,9 @@
     const pct = total ? Math.round((completedCount / total) * 100) : 0;
     const diffStr = String(q.difficulty || ex.difficulty || "normal");
     const diffLabel = diffStr[0].toUpperCase() + diffStr.slice(1);
-    const subtypeMeta = E.DRILL_TOPICS.find((t) => t.id === q.kind);
-    const subtypeLabel = q.label || subtypeMeta?.label || "";
+    const subtypeMeta = E.DRILL_TOPICS.find((t) => t.id === (q.subId || q.kind));
+    const subtypeLabel = q.subLabel || q.label || subtypeMeta?.label || "";
+    const guideObj = q.docKey ? D.getDocById(q.docKey) : null;
     const isRetryMode = ex.maxAttempts > 0;
 
     let primaryCta = "";
@@ -3124,7 +3125,7 @@
           ${ex.hintsOn && q.docKey ? `
             <div class="method-strip" style="margin-top:10px;">
               <span class="method-strip-label">Ways to solve this:</span>
-              <button type="button" class="method-pill" data-exam-doc="${esc(q.docKey)}">${esc(subtypeLabel || "Read guide")}</button>
+              <button type="button" class="method-pill" data-exam-doc="${esc(q.docKey)}">${esc(guideObj?.title || subtypeLabel || "Read guide")}</button>
             </div>
           ` : ""}
 
@@ -3465,7 +3466,16 @@
         if (s.kind === "quad") state.alg.raw = `${s.a ?? 1}x^2 ${Number(s.b) >= 0 ? "+" : "-"} ${Math.abs(s.b ?? 0)}x ${Number(s.c) >= 0 ? "+" : "-"} ${Math.abs(s.c ?? 0)} = 0`;
         else if (s.kind === "radical") state.alg.raw = `sqrt(${linStr(s.a ?? 1, s.b ?? 0)}) = ${linStr(s.c ?? 1, s.d ?? 0)}`;
         else if (s.kind === "abs_ineq") state.alg.raw = `|${linStr(s.a ?? 1, s.b ?? 0)}| ${s.op || "<="} ${s.c ?? 0}`;
-        else if (s.kind === "complex") state.alg.raw = s.a !== undefined ? `(${s.a} + ${s.b ?? 0}i)/(${s.c ?? 1} + ${s.d ?? 0}i)` : `i^${s.powN ?? 23}`;
+        else if (s.kind === "complex") {
+          const fmtC = (re, im) => {
+            const r = Number(re ?? 0), m = Number(im ?? 0);
+            if (m === 0) return String(r);
+            const iPart = Math.abs(m) === 1 ? "i" : `${Math.abs(m)}i`;
+            if (r === 0) return m < 0 ? `-${iPart}` : iPart;
+            return `${r} ${m < 0 ? "-" : "+"} ${iPart}`;
+          };
+          state.alg.raw = s.a !== undefined ? `(${fmtC(s.a, s.b)})/(${fmtC(s.c ?? 1, s.d)})` : `i^${s.powN ?? 23}`;
+        }
       } else if (link.mode === "polynomials" && link.state.coeffs) {
         const P = E.parseCoeffList(link.state.coeffs);
         state.poly.raw = P ? E.formatPolyStr(P, "x", "exact") : link.state.coeffs;
@@ -3818,6 +3828,7 @@
           delete state.exam.invalidMap[key];
           if (wrap) wrap.classList.remove("invalid-fmt");
         }
+        saveExamActive();
       }
       syncAnsMathField(sk);
     }
@@ -4367,6 +4378,9 @@
   // Initial render (and re-render once deferred KaTeX finishes loading if needed)
   renderWorkspace();
   if (!window.katex) {
-    window.addEventListener("load", () => renderWorkspace());
+    window.addEventListener("load", () => {
+      renderWorkspace();
+      if (state.exam.open) renderExamOverlay();
+    });
   }
 })();
