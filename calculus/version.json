@@ -1,5 +1,1 @@
-{
-  "version": "1.7.13",
-  "released": "2026-12-27",
-  "notes": "CalculusLab v1.7.13: matched Topic breakdown borderless hairline table & sans KPI cards to MatrixLab pixel-for-pixel, and added Supabase-backed Share results (#r=<slug> + compressed #share= fallback)."
-}
+{"version":"1.7.14"}

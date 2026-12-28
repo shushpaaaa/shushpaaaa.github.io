@@ -3939,10 +3939,11 @@
           if (s.evalX !== undefined) { state.func.evalX = s.evalX; state.func.showSecant = true; }
           if (s.dqH !== undefined) state.func.dqH = s.dqH;
         }
-      } else if (link.mode === "algebra" && link.state.kind) {
+      } else if (link.mode === "algebra" && (link.state.raw || link.state.kind)) {
         const s = link.state;
         const linStr = (a, b) => `${a === 1 ? "" : a === -1 ? "-" : a}x${Number(b) ? (Number(b) > 0 ? ` + ${b}` : ` - ${Math.abs(b)}`) : ""}`;
-        if (s.kind === "quad") state.alg.raw = `${s.a ?? 1}x^2 ${Number(s.b) >= 0 ? "+" : "-"} ${Math.abs(s.b ?? 0)}x ${Number(s.c) >= 0 ? "+" : "-"} ${Math.abs(s.c ?? 0)} = 0`;
+        if (s.raw) state.alg.raw = s.raw;
+        else if (s.kind === "quad") state.alg.raw = `${s.a ?? 1}x^2 ${Number(s.b) >= 0 ? "+" : "-"} ${Math.abs(s.b ?? 0)}x ${Number(s.c) >= 0 ? "+" : "-"} ${Math.abs(s.c ?? 0)} = 0`;
         else if (s.kind === "radical") state.alg.raw = `sqrt(${linStr(s.a ?? 1, s.b ?? 0)}) = ${linStr(s.c ?? 1, s.d ?? 0)}`;
         else if (s.kind === "abs_ineq") state.alg.raw = `|${linStr(s.a ?? 1, s.b ?? 0)}| ${s.op || "<="} ${s.c ?? 0}`;
         else if (s.kind === "complex") {

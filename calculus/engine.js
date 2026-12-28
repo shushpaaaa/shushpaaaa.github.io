@@ -2115,9 +2115,21 @@
     if (!parts.length) return null;
     const vals = [];
     for (const part of parts) {
-      const v = parseMathValue(part);
-      if (v === null) return null;
-      vals.push(v);
+      // Support ± / +- shorthand (e.g. "+-3", "±sqrt(5)", "1 +- sqrt(2)", "(-1 +- sqrt(5))/2")
+      const pmNorm = part.replace(/±/g, "+-");
+      if (pmNorm.includes("+-")) {
+        const plusExpr = pmNorm.replace(/\+-/g, "+");
+        const minusExpr = pmNorm.replace(/\+-/g, "-");
+        const v1 = parseMathValue(plusExpr);
+        const v2 = parseMathValue(minusExpr);
+        if (v1 === null || v2 === null) return null;
+        vals.push(v1);
+        if (Math.abs(v1 - v2) > 1e-9) vals.push(v2);
+      } else {
+        const v = parseMathValue(part);
+        if (v === null) return null;
+        vals.push(v);
+      }
     }
     vals.sort((a, b) => a - b);
     return vals;
@@ -2245,7 +2257,7 @@
   }
 
   // =========================================================================
-  // 12. PROCEDURAL DRILL & EXAM GENERATORS (6 Topics · 24 Subtypes · 4 Tiers)
+  // 12. PROCEDURAL DRILL & EXAM GENERATORS (6 Topics · 27 Subtypes · 4 Tiers)
   // =========================================================================
   function randInt(lo, hi) { return Math.floor(Math.random() * (hi - lo + 1)) + lo; }
   function randNZ(lo, hi) {
@@ -2258,14 +2270,180 @@
     return ["easy", "normal", "hard", "extreme"].includes(d) ? d : "normal";
   }
 
+  // Exact rational interval helpers for §1.7 compound & absolute-value inequalities
+  function endCmp(a, b) {
+    if (a === b) return 0;
+    if (a === -Infinity || b === Infinity) return -1;
+    if (a === Infinity || b === -Infinity) return 1;
+    const d = Frac.of(a).sub(Frac.of(b)).n;
+    return d < 0n ? -1 : d > 0n ? 1 : 0;
+  }
+
+  function intersectSingleIntv(A, B) {
+    let lo, lb;
+    const cl = endCmp(A.lo, B.lo);
+    if (cl > 0) { lo = A.lo; lb = A.lb; }
+    else if (cl < 0) { lo = B.lo; lb = B.lb; }
+    else { lo = A.lo; lb = (A.lb === "[" && B.lb === "[") ? "[" : "("; }
+    let hi, rb;
+    const ch = endCmp(A.hi, B.hi);
+    if (ch < 0) { hi = A.hi; rb = A.rb; }
+    else if (ch > 0) { hi = B.hi; rb = B.rb; }
+    else { hi = A.hi; rb = (A.rb === "]" && B.rb === "]") ? "]" : ")"; }
+    const cmp = endCmp(lo, hi);
+    if (cmp > 0) return null;
+    if (cmp === 0 && (lb !== "[" || rb !== "]")) return null;
+    return { lb, lo, hi, rb };
+  }
+
+  function normalizeIntvList(list) {
+    const valid = list.filter(Boolean).sort((a, b) => {
+      const c = endCmp(a.lo, b.lo);
+      if (c !== 0) return c;
+      return (a.lb === "[" ? 0 : 1) - (b.lb === "[" ? 0 : 1);
+    });
+    const out = [];
+    for (const iv of valid) {
+      if (!out.length) { out.push({ ...iv }); continue; }
+      const last = out[out.length - 1];
+      const c = endCmp(iv.lo, last.hi);
+      if (c < 0 || (c === 0 && (last.rb === "]" || iv.lb === "["))) {
+        const ch = endCmp(iv.hi, last.hi);
+        if (ch > 0) { last.hi = iv.hi; last.rb = iv.rb; }
+        else if (ch === 0 && iv.rb === "]") { last.rb = "]"; }
+      } else {
+        out.push({ ...iv });
+      }
+    }
+    return out;
+  }
+
+  function intersectIntvLists(A, B) {
+    const res = [];
+    for (const a of A) {
+      for (const b of B) {
+        const iv = intersectSingleIntv(a, b);
+        if (iv) res.push(iv);
+      }
+    }
+    return normalizeIntvList(res);
+  }
+
+  function unionIntvLists(A, B) {
+    return normalizeIntvList([...A, ...B]);
+  }
+
+  function flipIneqOp(op) {
+    return op === "<" ? ">" : op === "<=" ? ">=" : op === ">" ? "<" : "<=";
+  }
+
+  function opToTex(op) {
+    return op === "<=" ? "\\le" : op === ">=" ? "\\ge" : op;
+  }
+
+  // Solve a*x + b (op) rhs for Frac a != 0
+  function solveLinIneqExact(aRaw, bRaw, op, rhsRaw) {
+    const a = Frac.of(aRaw), b = Frac.of(bRaw), rhs = Frac.of(rhsRaw);
+    const bound = rhs.sub(b).div(a);
+    const effOp = a.isNeg() ? flipIneqOp(op) : op;
+    if (effOp === "<") return [{ lb: "(", lo: -Infinity, hi: bound, rb: ")" }];
+    if (effOp === "<=") return [{ lb: "(", lo: -Infinity, hi: bound, rb: "]" }];
+    if (effOp === ">") return [{ lb: "(", lo: bound, hi: Infinity, rb: ")" }];
+    return [{ lb: "[", lo: bound, hi: Infinity, rb: ")" }];
+  }
+
+  // Solve |a*x + b| (op) c for Frac a != 0, Frac c
+  function solveAbsIneqExact(aRaw, bRaw, op, cRaw) {
+    const a = Frac.of(aRaw), b = Frac.of(bRaw), c = Frac.of(cRaw);
+    const allR = [{ lb: "(", lo: -Infinity, hi: Infinity, rb: ")" }];
+    if (c.isNeg()) {
+      return (op === ">" || op === ">=") ? allR : [];
+    }
+    if (c.isZero()) {
+      const zero = b.neg().div(a);
+      if (op === "<") return [];
+      if (op === ">=") return allR;
+      if (op === ">") return [{ lb: "(", lo: -Infinity, hi: zero, rb: ")" }, { lb: "(", lo: zero, hi: Infinity, rb: ")" }];
+      return [{ lb: "[", lo: zero, hi: zero, rb: "]" }];
+    }
+    if (op === "<" || op === "<=") {
+      const loOp = op === "<" ? ">" : ">=";
+      return intersectIntvLists(solveLinIneqExact(a, b, loOp, c.neg()), solveLinIneqExact(a, b, op, c));
+    }
+    const loOp = op === ">" ? "<" : "<=";
+    return unionIntvLists(solveLinIneqExact(a, b, loOp, c.neg()), solveLinIneqExact(a, b, op, c));
+  }
+
+  function formatIntvResult(list) {
+    const norm = normalizeIntvList(list);
+    if (!norm.length) return { str: "no solution", tex: "\\emptyset \\text{ (no solution)}" };
+    const endStr = (e) => e === -Infinity ? "-inf" : e === Infinity ? "inf" : Frac.of(e).str();
+    const endTex = (e) => e === -Infinity ? "-\\infty" : e === Infinity ? "\\infty" : Frac.of(e).tex();
+    const str = norm.map((iv) => `${iv.lb}${endStr(iv.lo)}, ${endStr(iv.hi)}${iv.rb}`).join(" U ");
+    const tex = norm.map((iv) => `${iv.lb}${endTex(iv.lo)},\\; ${endTex(iv.hi)}${iv.rb}`).join(" \\cup ");
+    return { str, tex };
+  }
+
+  function simplifyRadParts(n) {
+    let out = 1, rem = Math.abs(Math.trunc(n));
+    for (let k = 2; k * k <= rem; k++) {
+      while (rem % (k * k) === 0) { out *= k; rem /= k * k; }
+    }
+    return { out, rem };
+  }
+
+  function formatQuadIrrationalTex(negB, disc, twoA) {
+    const { out, rem } = simplifyRadParts(disc);
+    const g = igcd(igcd(Math.abs(negB), out), Math.abs(twoA));
+    const nb = negB / g, rOut = out / g, den = twoA / g;
+    const radPart = rOut === 1 ? `\\sqrt{${rem}}` : `${rOut}\\sqrt{${rem}}`;
+    const numMinus = nb === 0 ? `-${radPart}` : `${nb} - ${radPart}`;
+    const numPlus = nb === 0 ? `${radPart}` : `${nb} + ${radPart}`;
+    if (den === 1) return { minus: numMinus, plus: numPlus, pm: nb === 0 ? `\\pm ${radPart}` : `${nb} \\pm ${radPart}` };
+    return {
+      minus: `\\frac{${numMinus}}{${den}}`,
+      plus: `\\frac{${numPlus}}{${den}}`,
+      pm: `\\frac{${nb === 0 ? `\\pm ${radPart}` : `${nb} \\pm ${radPart}`}}{${den}}`
+    };
+  }
+
+  function formatLinFactorTex(p, v = "x") {
+    const fp = Frac.of(p);
+    if (fp.isZero()) return v;
+    return fp.isNeg() ? `${v} + ${fp.abs().tex()}` : `${v} - ${fp.tex()}`;
+  }
+
+  function formatLinFactorStr(p, v = "x") {
+    const fp = Frac.of(p);
+    if (fp.isZero()) return v;
+    return fp.isNeg() ? `${v} + ${fp.abs().str()}` : `${v} - ${fp.str()}`;
+  }
+
+  function formatFracSetTex(fracArr) {
+    const uniq = [];
+    for (const item of fracArr) {
+      const f = Frac.of(item);
+      if (!uniq.some((u) => u.eq(f))) uniq.push(f);
+    }
+    uniq.sort((a, b) => (a.sub(b).n < 0n ? -1 : 1));
+    if (!uniq.length) return { expected: [], tex: "\\emptyset \\text{ (no solution)}" };
+    return {
+      expected: uniq.map((f) => f.val()),
+      tex: `\\left\\{${uniq.map((f) => f.tex()).join(",\\; ")}\\right\\}`
+    };
+  }
+
   const EXAM_TOPICS = [
     {
       id: "ch1_alg", title: "Algebra & inequalities", section: "§1.1–1.7",
       subtypes: [
-        { id: "c1_complex", label: "Complex a+bi & powers of i", section: "§1.3", keywords: "complex imaginary conjugate standard form powers i^n" },
-        { id: "c1_quad", label: "Quadratic & factoring equations", section: "§1.4", keywords: "quadratic discriminant roots factoring root loss grouping" },
-        { id: "c1_radical", label: "Radical & rational equations", section: "§1.6", keywords: "radical square root rational equation extraneous pole" },
-        { id: "c1_abs_ineq", label: "Compound & abs-value inequalities", section: "§1.7", keywords: "inequality absolute value interval notation and or edge case" }
+        { id: "c1_linear_rat", label: "Linear & rational equations", section: "§1.1, 1.6", keywords: "linear rational equation lcd fraction extraneous pole solve" },
+        { id: "c1_complex", label: "Complex a+bi & powers of i", section: "§1.3", keywords: "complex imaginary conjugate standard form powers i^n negative root" },
+        { id: "c1_quad", label: "Quadratic, cubic & u-sub equations", section: "§1.4, 1.6", keywords: "quadratic discriminant roots factoring grouping cubic u substitution quadratic in form" },
+        { id: "c1_abs_eq", label: "Absolute value equations", section: "§1.6", keywords: "absolute value equation double modulus extraneous variable rhs" },
+        { id: "c1_radical", label: "Radical & rational-exponent equations", section: "§1.6", keywords: "radical square root cube root double radical rational exponent extraneous" },
+        { id: "c1_lin_ineq", label: "Linear & compound inequalities", section: "§1.7", keywords: "linear inequality compound and or three part fraction flip" },
+        { id: "c1_abs_ineq", label: "Absolute value inequalities", section: "§1.7", keywords: "inequality absolute value interval notation double bounded annulus" }
       ]
     },
     {
@@ -2342,174 +2520,1831 @@
     });
 
     switch (subId) {
-      case "c1_complex": {
+      // ---------------------------------------------------------------------
+      // MODULE 1 (§1.1–1.7): ALGEBRA & INEQUALITIES — 7 RICH SUBTYPES
+      // ---------------------------------------------------------------------
+      case "c1_linear_rat": {
         if (diff === "easy") {
-          const n = randInt(17, 65);
-          const rem = n % 4;
-          const ansMap = [{ re: 1, im: 0, t: "1" }, { re: 0, im: 1, t: "i" }, { re: -1, im: 0, t: "-1" }, { re: 0, im: -1, t: "-i" }][rem];
+          const variant = pick(["lin_brackets", "lin_frac2", "rat_prop"]);
+          if (variant === "lin_brackets") {
+            // a(x - p) + b(x - q) = c*x + d -> guaranteed clean integer or simple fraction root
+            const a = pick([2, 3, 4, 5]), b = pick([-5, -4, -3, -2, 2, 3, 4]);
+            let c = randNZ(-6, 6);
+            while (a + b === c) c = randNZ(-6, 6);
+            const p = randNZ(-5, 5), q = randNZ(-5, 5);
+            const xSol = new Frac(randInt(-6, 6), pick([1, 1, 2]));
+            const dF = xSol.mul(a + b - c).sub(a * p + b * q);
+            if (dF.d !== 1n) return generateQuestion("c1_linear_rat", diff);
+            const d = Number(dF.n);
+            const bSign = b < 0 ? `- ${Math.abs(b)}` : `+ ${b}`;
+            const eqTex = `${a}(${formatLinFactorTex(p)}) ${bSign}(${formatLinFactorTex(q)}) = ${formatPolyTex([c, d])}`;
+            const rawEq = `${a}*(${formatLinFactorStr(p)}) ${bSign}*(${formatLinFactorStr(q)}) = ${formatPolyStr([c, d])}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the linear equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Distribute both parentheses, combine like terms on the left, then isolate $x$.`,
+              solution: `Expanding gives $${formatPolyTex([a + b, -(a * p + b * q)])} = ${formatPolyTex([c, d])} \\implies ${formatPolyTex([a + b - c, 0])} = ${d + a * p + b * q} \\implies x = ${xSol.tex()}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          if (variant === "lin_frac2") {
+            // (x + a)/d1 + (x + b)/d2 = k
+            const [d1, d2] = pick([[2, 3], [2, 5], [3, 4], [3, 5]]);
+            const xSol = randInt(-6, 6);
+            const a = randNZ(-5, 5), b = randNZ(-5, 5);
+            const lhs = new Frac(xSol + a, d1).add(new Frac(xSol + b, d2));
+            if (lhs.d !== 1n) return generateQuestion("c1_linear_rat", diff);
+            const k = Number(lhs.n);
+            const eqTex = `\\frac{${formatPolyTex([1, a])}}{${d1}} + \\frac{${formatPolyTex([1, b])}}{${d2}} = ${k}`;
+            const rawEq = `(${formatPolyStr([1, a])})/${d1} + (${formatPolyStr([1, b])})/${d2} = ${k}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Clear fractions and solve the linear equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Multiply every term by the LCD $${d1 * d2}$ to eliminate denominators.`,
+              solution: `Multiplying by $${d1 * d2}$ gives $${d2}(${formatPolyTex([1, a])}) + ${d1}(${formatPolyTex([1, b])}) = ${k * d1 * d2} \\implies ${d1 + d2}x = ${k * d1 * d2 - d2 * a - d1 * b} \\implies x = ${xSol}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          // rat_prop: (ax + b)/(x - p) = k
+          const p = randNZ(-5, 5);
+          const a = pick([1, 2, 3]);
+          let k = randNZ(-4, 5);
+          while (k === a) k = randNZ(-4, 5);
+          let xSol = randInt(-6, 6);
+          while (xSol === p) xSol = randInt(-6, 6);
+          const b = k * (xSol - p) - a * xSol;
+          const eqTex = `\\frac{${formatPolyTex([a, b])}}{${formatLinFactorTex(p)}} = ${k}`;
+          const rawEq = `(${formatPolyStr([a, b])})/(${formatLinFactorStr(p)}) = ${k}`;
+          const sol = formatFracSetTex([xSol]);
           return base({
-            prompt: `Evaluate the cyclic power $i^{${n}}$ in standard form $a + bi$.`,
-            promptClean: `Evaluate $i^{${n}}$ in standard form.`,
-            inputType: "complex",
-            fields: [{ key: "ans", label: "Value (a + bi)", placeholder: "e.g. -i or 1", fmt: "complex", expected: { re: ansMap.re, im: ansMap.im } }],
-            answerTex: ansMap.t,
-            hint: `Divide ${n} by 4 and inspect the remainder: $i^0=1, i^1=i, i^2=-1, i^3=-i$.`,
-            solution: `$${n} = 4(${Math.floor(n / 4)}) + ${rem} \\implies i^{${n}} = i^{${rem}} = ${ansMap.t}$.`,
-            docKey: "alg-complex",
-            workspaceLink: { mode: "algebra", state: { kind: "complex", powN: n } }
+            variant,
+            prompt: `Solve the rational equation (check the domain restriction): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Note $x \\ne ${p}$, then multiply both sides by $(${formatLinFactorTex(p)})$.`,
+            solution: `Multiplying by $(${formatLinFactorTex(p)})$ gives $${formatPolyTex([a, b])} = ${k}(${formatLinFactorTex(p)}) \\implies x = ${xSol}$ (valid since $${xSol} \\ne ${p}$).`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: rawEq } }
           });
         }
-        const a = randNZ(-5, 5), b = randNZ(-5, 5);
-        const c = diff === "normal" ? randNZ(1, 3) : randNZ(-4, 4);
-        const d = diff === "normal" ? randNZ(1, 3) : randNZ(-4, 4);
+
+        if (diff === "normal") {
+          const variant = pick(["lin_frac3", "rat_two_frac", "rat_same_den_valid", "rat_slide4_mix"]);
+          if (variant === "lin_frac3") {
+            // (x - a)/d1 - (x - b)/d2 = k + (x + c)/d3 (Suggested Ex 3b style)
+            const [d1, d2, d3] = pick([[2, 3, 6], [2, 5, 10], [3, 4, 12], [2, 4, 8], [3, 5, 15]]);
+            const lcd = d3;
+            const c1 = lcd / d1, c2 = lcd / d2, c3 = lcd / d3;
+            const coeffX = c1 - c2 - c3;
+            if (coeffX === 0) return generateQuestion("c1_linear_rat", diff);
+            const a = randNZ(-5, 5), b = randNZ(-5, 5), c = randNZ(-5, 5), k = randNZ(-3, 3);
+            const rhsNum = k * lcd + c3 * c + c1 * a - c2 * b;
+            const xSol = new Frac(rhsNum, coeffX);
+            const eqTex = `\\frac{${formatLinFactorTex(a)}}{${d1}} - \\frac{${formatLinFactorTex(b)}}{${d2}} = ${k} + \\frac{${formatPolyTex([1, c])}}{${d3}}`;
+            const rawEq = `(${formatLinFactorStr(a)})/${d1} - (${formatLinFactorStr(b)})/${d2} = ${k} + (${formatPolyStr([1, c])})/${d3}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the fractional linear equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Multiply every term (including $${k}$) by the LCD $${lcd}$. Watch the minus sign distributing across the second numerator.`,
+              solution: `Multiplying by $${lcd}$ yields $${c1}(${formatLinFactorTex(a)}) - ${c2}(${formatLinFactorTex(b)}) = ${k * lcd} + ${c3 === 1 ? "" : c3}(${formatPolyTex([1, c])}) \\implies ${coeffX}x = ${rhsNum} \\implies x = ${xSol.tex()}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          if (variant === "rat_two_frac") {
+            // A/(x - p) = B/(x - q) with A != B, p != q
+            const p = randNZ(-5, 5);
+            let q = randNZ(-5, 5);
+            while (q === p) q = randNZ(-5, 5);
+            const A = randNZ(-5, 6);
+            let B = randNZ(-5, 6);
+            while (B === A) B = randNZ(-5, 6);
+            const xSol = new Frac(A * q - B * p, A - B);
+            if (xSol.eq(p) || xSol.eq(q)) return generateQuestion("c1_linear_rat", diff);
+            const eqTex = `\\frac{${A}}{${formatLinFactorTex(p)}} = \\frac{${B}}{${formatLinFactorTex(q)}}`;
+            const rawEq = `${A}/(${formatLinFactorStr(p)}) = ${B}/(${formatLinFactorStr(q)})`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the rational equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Cross-multiply (or multiply by the LCD $(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})$) and verify $x \\ne ${p}, ${q}$.`,
+              solution: `$${A}(${formatLinFactorTex(q)}) = ${B}(${formatLinFactorTex(p)}) \\implies ${A - B}x = ${A * q - B * p} \\implies x = ${xSol.tex()}$, which avoids both poles.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          if (variant === "rat_same_den_valid") {
+            // a/(x - p) = b/(x - p) + c (Suggested Ex 3c: valid solution when a != b!)
+            const p = randNZ(-5, 5);
+            const c = randNZ(-5, 5);
+            const a = randNZ(2, 9);
+            let b = randNZ(-8, 8);
+            while (b === a) b = randNZ(-8, 8);
+            // (a - b)/(x - p) = c => x = p + (a - b)/c
+            const xSol = Frac.of(p).add(new Frac(a - b, c));
+            const bPart = b < 0 ? `-\\frac{${Math.abs(b)}}{${formatLinFactorTex(p)}}` : `\\frac{${b}}{${formatLinFactorTex(p)}}`;
+            const cPart = c < 0 ? `- ${Math.abs(c)}` : `+ ${c}`;
+            const eqTex = `\\frac{${a}}{${formatLinFactorTex(p)}} = ${bPart} ${cPart}`;
+            const rawEq = `${a}/(${formatLinFactorStr(p)}) = ${b}/(${formatLinFactorStr(p)}) ${cPart}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the rational equation and check for extraneous poles: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Move the like-denominator fraction to the left side first, then solve while enforcing $x \\ne ${p}$.`,
+              solution: `Combining like fractions gives $\\frac{${a - b}}{${formatLinFactorTex(p)}} = ${c} \\implies ${formatLinFactorTex(p)} = ${new Frac(a - b, c).tex()} \\implies x = ${xSol.tex()}$ (valid since $${xSol.tex()} \\ne ${p}$).`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          // rat_slide4_mix: Slide 3 Ex 4: A/(x^2 - p*x) + 1 = B/(x - p) -> 1 valid root + 1 extraneous pole x = p!
+          const p = pick([2, 3, 4, -2, -3]);
+          let r1 = randNZ(-5, 6);
+          while (r1 === 0 || r1 === p) r1 = randNZ(-5, 6);
+          // After multiplying by x(x-p): A + x^2 - p*x = B*x => x^2 - (p+B)x + A = (x - r1)(x - p)
+          // So p + B = r1 + p => B = r1! And A = r1 * p!
+          const B = r1, A = r1 * p;
+          const den1 = formatPolyTex([1, -p, 0]);
+          const eqTex = `\\frac{${A}}{${den1}} + 1 = \\frac{${B}}{${formatLinFactorTex(p)}}`;
+          const rawEq = `${A}/(${formatPolyStr([1, -p, 0])}) + 1 = ${B}/(${formatLinFactorStr(p)})`;
+          const sol = formatFracSetTex([r1]);
+          return base({
+            variant,
+            prompt: `Solve the rational equation and filter any extraneous poles: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Factor $${den1} = x(${formatLinFactorTex(p)})$, multiply by the LCD, solve the quadratic, and reject $x = 0$ or $x = ${p}$.`,
+            solution: `Multiplying by $x(${formatLinFactorTex(p)})$ yields $${formatPolyTex([1, -(r1 + p), A])} = (${formatLinFactorTex(r1)})(${formatLinFactorTex(p)}) = 0$. Since $x = ${p}$ makes the denominator zero (extraneous), the only valid solution is $x = ${r1}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+          });
+        }
+
+        // HARD & EXTREME: 3-fraction quadratic-LCD rational equations + 2-fraction quadratic equations (true variety of 2-valid, 1-valid, fractional, and occasional empty-set)
+        const isExt = diff === "extreme";
+        const variant = isExt
+          ? pick(["rat_3frac_frac_root", "rat_diffsq_lcd", "rat_3frac_2valid_ext", "rat_3frac_empty_trap"])
+          : pick(["rat_3frac_1valid", "rat_3frac_2valid", "rat_2frac_quad", "rat_3frac_empty_trap"]);
+
+        if (variant === "rat_2frac_quad") {
+          // A/(x - p) + B/(x - q) = k -> clean quadratic with 2 valid roots (or 1 valid)
+          const p = randNZ(-4, 4);
+          let q = randNZ(-4, 4);
+          while (q === p) q = randNZ(-4, 4);
+          let r1 = randInt(-5, 5), r2 = randInt(-5, 5);
+          while (r1 === p || r1 === q) r1 = randInt(-5, 5);
+          while (r2 === p || r2 === q || r2 === r1) r2 = randInt(-5, 5);
+          const k = pick([1, 2]);
+          // k(x-p)(x-q) - A(x-q) - B(x-p) = k(x-r1)(x-r2)
+          // Plug x = p: -A(p-q) = k(p-r1)(p-r2) => A = -k(p-r1)(p-r2)/(p-q)
+          // Plug x = q: -B(q-p) = k(q-r1)(q-r2) => B = -k(q-r1)(q-r2)/(q-p)
+          const Af = new Frac(-k * (p - r1) * (p - r2), p - q);
+          const Bf = new Frac(-k * (q - r1) * (q - r2), q - p);
+          if (Af.d !== 1n || Bf.d !== 1n || Af.isZero() || Bf.isZero() || Math.abs(Number(Af.n)) > 18 || Math.abs(Number(Bf.n)) > 18) {
+            return generateQuestion("c1_linear_rat", diff);
+          }
+          const A = Number(Af.n), B = Number(Bf.n);
+          const bPart = B < 0 ? `- \\frac{${Math.abs(B)}}{${formatLinFactorTex(q)}}` : `+ \\frac{${B}}{${formatLinFactorTex(q)}}`;
+          const eqTex = `\\frac{${A}}{${formatLinFactorTex(p)}} ${bPart} = ${k}`;
+          const rawEq = `${A}/(${formatLinFactorStr(p)}) ${B < 0 ? "-" : "+"} ${Math.abs(B)}/(${formatLinFactorStr(q)}) = ${k}`;
+          const sol = formatFracSetTex([r1, r2]);
+          return base({
+            variant,
+            prompt: `Solve the rational equation (filter any extraneous poles): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Multiply through by the LCD $(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})$ to obtain a quadratic, then verify $x \\ne ${p}, ${q}$.`,
+            solution: `Clearing the LCD and collecting terms gives $${formatPolyTex([k, -k * (r1 + r2), k * r1 * r2])} = 0 \\implies x \\in ${sol.tex}$ (neither root hits poles $${p}, ${q}$).`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+          });
+        }
+
+        // 3-fraction LCD rational equation: (Ax + B)/(x - p) + C/(x - q) = (Dx^2 + Ex + F)/((x-p)(x-q))
+        const p = variant === "rat_diffsq_lcd" ? pick([2, 3, 4]) : randNZ(-4, 4);
+        let q = variant === "rat_diffsq_lcd" ? -p : randNZ(-4, 4);
+        while (q === p) q = randNZ(-4, 4);
+        const L = isExt && variant === "rat_3frac_frac_root" ? pick([2, 3]) : 1;
+        let r1, r2;
+        if (variant === "rat_3frac_empty_trap") {
+          r1 = Frac.of(p); r2 = Frac.of(q);
+        } else if (variant === "rat_3frac_1valid" || variant === "rat_diffsq_lcd") {
+          let v = randInt(-5, 5);
+          while (v === p || v === q) v = randInt(-5, 5);
+          r1 = Frac.of(v);
+          r2 = Frac.of(pick([p, q]));
+        } else if (variant === "rat_3frac_frac_root") {
+          let num1 = randNZ(-7, 7);
+          while (num1 % L === 0) num1 = randNZ(-7, 7);
+          r1 = new Frac(num1, L);
+          r2 = Math.random() < 0.5 ? Frac.of(pick([p, q])) : Frac.of(randNZ(-4, 4));
+          if (r2.eq(r1)) return generateQuestion("c1_linear_rat", diff);
+        } else {
+          // 2 distinct valid roots
+          let v1 = randInt(-5, 5), v2 = randInt(-5, 5);
+          while (v1 === p || v1 === q) v1 = randInt(-5, 5);
+          while (v2 === p || v2 === q || v2 === v1) v2 = randInt(-5, 5);
+          r1 = Frac.of(v1); r2 = Frac.of(v2);
+        }
+        // Target quadratic after clearing LCD: L(x - r1)(x - r2) = L x^2 + qb x + qc
+        const qbF = r1.add(r2).mul(-L), qcF = r1.mul(r2).mul(L);
+        if (qbF.d !== 1n || qcF.d !== 1n) return generateQuestion("c1_linear_rat", diff);
+        const qb = Number(qbF.n), qc = Number(qcF.n);
+        const A = pick([1, 2, 3]), B = randInt(-2, 2), C = randNZ(-5, 5);
+        const D = A - L;
+        const E = (B - A * q + C) - qb;
+        const F = (-B * q - C * p) - qc;
+        if (D === 0 && E === 0 && F === 0) return generateQuestion("c1_linear_rat", diff);
+        if (Math.abs(E) > 25 || Math.abs(F) > 35) return generateQuestion("c1_linear_rat", diff);
+        const denProdTex = formatPolyTex([1, -(p + q), p * q]);
+        const denProdStr = formatPolyStr([1, -(p + q), p * q]);
+        const rhsNumTex = formatPolyTex([D, E, F]);
+        const rhsNumStr = formatPolyStr([D, E, F]);
+        const cPart = C < 0 ? `- \\frac{${Math.abs(C)}}{${formatLinFactorTex(q)}}` : `+ \\frac{${C}}{${formatLinFactorTex(q)}}`;
+        const eqTex = `\\frac{${formatPolyTex([A, B])}}{${formatLinFactorTex(p)}} ${cPart} = \\frac{${rhsNumTex}}{${denProdTex}}`;
+        const rawEq = `(${formatPolyStr([A, B])})/(${formatLinFactorStr(p)}) ${C < 0 ? "-" : "+"} ${Math.abs(C)}/(${formatLinFactorStr(q)}) = (${rhsNumStr})/(${denProdStr})`;
+        const validRoots = [r1, r2].filter((r) => !r.eq(p) && !r.eq(q));
+        const extRoots = [r1, r2].filter((r) => r.eq(p) || r.eq(q));
+        const sol = formatFracSetTex(validRoots);
+        const extNote = extRoots.length
+          ? ` Filtering out extraneous pole${extRoots.length > 1 ? "s" : ""} $${extRoots.map((r) => r.tex()).join(", ")}$ leaves $${sol.tex}$.`
+          : ` Neither root hits poles $${p}$ or $${q}$, so the solution set is $${sol.tex}$.`;
+        return base({
+          variant,
+          prompt: `Solve the rational equation and check for extraneous poles: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$.`,
+          inputType: "set",
+          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Factor the right denominator into $(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})$, multiply through by that LCD, solve the resulting quadratic, and reject $x = ${p}$ or $x = ${q}$.`,
+          solution: `Clearing LCD $(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})$ yields $${formatPolyTex([L, qb, qc])} = 0$, giving candidates $${r1.tex()}$ and $${r2.tex()}$.${extNote}`,
+          docKey: "alg-equations",
+          workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+        });
+      }
+
+      case "c1_complex": {
+        if (diff === "easy") {
+          const variant = pick(["pow_pos", "neg_rad_trap", "mul_complex"]);
+          if (variant === "pow_pos") {
+            const n = randInt(17, 85);
+            const rem = n % 4;
+            const ansMap = [{ re: 1, im: 0, t: "1" }, { re: 0, im: 1, t: "i" }, { re: -1, im: 0, t: "-1" }, { re: 0, im: -1, t: "-i" }][rem];
+            return base({
+              variant,
+              prompt: `Evaluate the cyclic power $i^{${n}}$ in standard form $a + bi$.`,
+              promptClean: `Evaluate $i^{${n}}$ in standard form.`,
+              inputType: "complex",
+              fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: ansMap.re, im: ansMap.im } }],
+              answerTex: ansMap.t,
+              hint: `Divide ${n} by 4 and inspect the remainder: $i^0=1,\\; i^1=i,\\; i^2=-1,\\; i^3=-i$.`,
+              solution: `$${n} = 4(${Math.floor(n / 4)}) + ${rem} \\implies i^{${n}} = i^{${rem}} = ${ansMap.t}$.`,
+              docKey: "alg-complex",
+              workspaceLink: { mode: "algebra", state: { kind: "complex", powN: n } }
+            });
+          }
+          if (variant === "neg_rad_trap") {
+            // Suggested Ex 4a-c: sqrt(-a^2) * sqrt(-b^2) = -ab (NOT +ab!), or sqrt(-a^2*k)/sqrt(-k) = a
+            const isDiv = Math.random() < 0.35;
+            if (isDiv) {
+              const a = pick([2, 3, 4, 5, 6]), k = pick([2, 3, 5]);
+              return base({
+                variant,
+                prompt: `Simplify using $i = \\sqrt{-1}$ and write in standard form: $$\\frac{\\sqrt{-${a * a * k}}}{\\sqrt{-${k}}}$$`,
+                promptClean: `Simplify $\\dfrac{\\sqrt{-${a * a * k}}}{\\sqrt{-${k}}}$ in standard form.`,
+                inputType: "complex",
+                fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: a, im: 0 } }],
+                answerTex: String(a),
+                hint: `Pull out $i$ from each negative radical first: $\\sqrt{-n} = i\\sqrt{n}$.`,
+                solution: `$\\frac{i\\sqrt{${a * a * k}}}{i\\sqrt{${k}}} = \\sqrt{${a * a}} = ${a}$.`,
+                docKey: "alg-complex",
+                workspaceLink: { mode: "algebra", state: { raw: `i^2` } }
+              });
+            }
+            const a = pick([2, 3, 4, 5, 6]), b = pick([2, 3, 4, 5, 7]);
+            return base({
+              variant,
+              prompt: `Evaluate the product of negative square roots (extract $i$ first!): $$\\sqrt{-${a * a}} \\cdot \\sqrt{-${b * b}}$$`,
+              promptClean: `Evaluate $\\sqrt{-${a * a}} \\cdot \\sqrt{-${b * b}}$.`,
+              inputType: "complex",
+              fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: -a * b, im: 0 } }],
+              answerTex: String(-a * b),
+              hint: `Never combine $\\sqrt{-u}\\sqrt{-v}$ into $\\sqrt{uv}$! Rewrite as $(${a}i)(${b}i)$ first.`,
+              solution: `$\\sqrt{-${a * a}}\\cdot\\sqrt{-${b * b}} = (${a}i)(${b}i) = ${a * b}i^2 = -${a * b}$.`,
+              docKey: "alg-complex",
+              workspaceLink: { mode: "algebra", state: { raw: `(${a}i)*(${b}i)` } }
+            });
+          }
+          // mul_complex: (a + bi)(c + di)
+          const a = randNZ(-5, 5), b = randNZ(-5, 5), c = randNZ(-5, 5), d = randNZ(-5, 5);
+          const re = a * c - b * d, im = a * d + b * c;
+          return base({
+            variant,
+            prompt: `Multiply and write in standard form $a + bi$: $$(${formatComplexTex(a, b)})(${formatComplexTex(c, d)})$$`,
+            promptClean: `Write $(${formatComplexTex(a, b)})(${formatComplexTex(c, d)})$ in standard form $a + bi$.`,
+            inputType: "complex",
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re, im } }],
+            answerTex: formatComplexTex(re, im),
+            hint: `Use FOIL and replace $i^2$ with $-1$.`,
+            solution: `$(${a})(${c}) + (${a})(${d})i + (${b})(${c})i + (${b})(${d})i^2 = ${formatComplexTex(re, im)}$.`,
+            docKey: "alg-complex",
+            workspaceLink: { mode: "algebra", state: { raw: `(${formatComplexTex(a, b)})*(${formatComplexTex(c, d)})` } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["pow_neg", "div_basic", "square_sub"]);
+          if (variant === "pow_neg") {
+            // Suggested Ex 4f: i^(-n)
+            const n = randInt(11, 47);
+            const rem = ((-n % 4) + 4) % 4;
+            const ansMap = [{ re: 1, im: 0, t: "1" }, { re: 0, im: 1, t: "i" }, { re: -1, im: 0, t: "-1" }, { re: 0, im: -1, t: "-i" }][rem];
+            return base({
+              variant,
+              prompt: `Evaluate the negative power $i^{-${n}}$ in standard form $a + bi$.`,
+              promptClean: `Write $i^{-${n}}$ in standard form $a + bi$.`,
+              inputType: "complex",
+              fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: ansMap.re, im: ansMap.im } }],
+              answerTex: ansMap.t,
+              hint: `Rewrite $i^{-${n}} = \\frac{1}{i^{${n}}}$ (or add a multiple of $4$ to the exponent: $-${n} + ${4 * Math.ceil(n / 4)} = ${rem}$).`,
+              solution: `Adding $4 \\cdot ${Math.ceil(n / 4)}$ to $-${n}$ gives $i^{-${n}} = i^{${rem}} = ${ansMap.t}$.`,
+              docKey: "alg-complex",
+              workspaceLink: { mode: "algebra", state: { raw: `i^${rem}` } }
+            });
+          }
+          if (variant === "square_sub") {
+            const a = randNZ(-4, 4), b = randNZ(-4, 4), c = randNZ(-5, 5), d = randNZ(-5, 5);
+            const re = a * a - b * b - c, im = 2 * a * b - d;
+            return base({
+              variant,
+              prompt: `Expand and simplify into standard form $a + bi$: $$(${formatComplexTex(a, b)})^2 - (${formatComplexTex(c, d)})$$`,
+              promptClean: `Write $(${formatComplexTex(a, b)})^2 - (${formatComplexTex(c, d)})$ in standard form $a + bi$.`,
+              inputType: "complex",
+              fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re, im } }],
+              answerTex: formatComplexTex(re, im),
+              hint: `Expand $(a+bi)^2 = (a^2 - b^2) + 2abi$ first, then subtract real and imaginary parts.`,
+              solution: `$(${formatComplexTex(a, b)})^2 = ${formatComplexTex(a * a - b * b, 2 * a * b)}$. Subtracting $(${formatComplexTex(c, d)})$ yields $${formatComplexTex(re, im)}$.`,
+              docKey: "alg-complex",
+              workspaceLink: { mode: "algebra", state: { raw: `(${formatComplexTex(a, b)})^2 - (${formatComplexTex(c, d)})` } }
+            });
+          }
+          const a = randNZ(-5, 5), b = randNZ(-5, 5), c = randNZ(1, 3), d = randNZ(-3, 3);
+          const denom = c * c + d * d;
+          const reF = new Frac(a * c + b * d, denom), imF = new Frac(b * c - a * d, denom);
+          return base({
+            variant,
+            prompt: `Divide and write in standard form $a + bi$: $$\\frac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}}$$`,
+            promptClean: `Write $\\dfrac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}}$ in standard form $a + bi$.`,
+            inputType: "complex",
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: reF.val(), im: imF.val() } }],
+            answerTex: formatComplexTex(reF, imF),
+            hint: `Multiply numerator and denominator by the conjugate $${formatComplexTex(c, -d)}$.`,
+            solution: `Denominator is $${c}^2 + (${d})^2 = ${denom}$. Numerator is $(${formatComplexTex(a, b)})(${formatComplexTex(c, -d)}) = ${formatComplexTex(a * c + b * d, b * c - a * d)}$, giving $${formatComplexTex(reF, imF)}$.`,
+            docKey: "alg-complex",
+            workspaceLink: { mode: "algebra", state: { kind: "complex", a, b, c, d } }
+          });
+        }
+
+        // HARD & EXTREME
+        const variant = diff === "hard"
+          ? pick(["div_hard", "conj_sum", "div_plus_pow"])
+          : pick(["div_mul_pow", "sq_div", "cube_complex"]);
+        if (variant === "conj_sum") {
+          // (a+bi)/(c+di) + (e+fi)/(c-di)
+          const a = randNZ(-4, 4), b = randNZ(-4, 4), e = randNZ(-4, 4), f = randNZ(-4, 4);
+          const c = randNZ(1, 3), d = randNZ(1, 3);
+          const den = c * c + d * d;
+          // (a+bi)(c-di) + (e+fi)(c+di)
+          const reF = new Frac((a * c + b * d) + (e * c - f * d), den);
+          const imF = new Frac((b * c - a * d) + (f * c + e * d), den);
+          return base({
+            variant,
+            prompt: `Combine and write in standard form $a + bi$: $$\\frac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} + \\frac{${formatComplexTex(e, f)}}{${formatComplexTex(c, -d)}}$$`,
+            promptClean: `Write $\\dfrac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} + \\dfrac{${formatComplexTex(e, f)}}{${formatComplexTex(c, -d)}}$ in standard form $a + bi$.`,
+            inputType: "complex",
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: reF.val(), im: imF.val() } }],
+            answerTex: formatComplexTex(reF, imF),
+            hint: `Use the common denominator $(${formatComplexTex(c, d)})(${formatComplexTex(c, -d)}) = ${den}$.`,
+            solution: `Combining over $${den}$ gives $\\frac{${formatComplexTex((a * c + b * d) + (e * c - f * d), (b * c - a * d) + (f * c + e * d))}}{${den}} = ${formatComplexTex(reF, imF)}$.`,
+            docKey: "alg-complex",
+            workspaceLink: { mode: "algebra", state: { kind: "complex", a, b, c, d } }
+          });
+        }
+        if (variant === "cube_complex") {
+          const a = randNZ(-3, 3), b = randNZ(-3, 3);
+          const re = a * a * a - 3 * a * b * b;
+          const im = 3 * a * a * b - b * b * b;
+          return base({
+            variant,
+            prompt: `Expand and simplify into standard form $a + bi$: $$(${formatComplexTex(a, b)})^3$$`,
+            promptClean: `Write $(${formatComplexTex(a, b)})^3$ in standard form $a + bi$.`,
+            inputType: "complex",
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re, im } }],
+            answerTex: formatComplexTex(re, im),
+            hint: `Compute $(${formatComplexTex(a, b)})^2 = ${formatComplexTex(a * a - b * b, 2 * a * b)}$ first, then multiply by $(${formatComplexTex(a, b)})$.`,
+            solution: `$(${formatComplexTex(a * a - b * b, 2 * a * b)})(${formatComplexTex(a, b)}) = ${formatComplexTex(re, im)}$.`,
+            docKey: "alg-complex",
+            workspaceLink: { mode: "algebra", state: { raw: `(${formatComplexTex(a, b)})^3` } }
+          });
+        }
+        if (variant === "sq_div") {
+          const a = randNZ(-3, 3), b = randNZ(-3, 3), c = randNZ(-3, 3), d = randNZ(-3, 3);
+          const sqR = a * a - b * b, sqI = 2 * a * b;
+          const den = c * c + d * d;
+          const reF = new Frac(sqR * c + sqI * d, den), imF = new Frac(sqI * c - sqR * d, den);
+          return base({
+            variant,
+            prompt: `Simplify into standard form $a + bi$: $$\\frac{(${formatComplexTex(a, b)})^2}{${formatComplexTex(c, d)}}$$`,
+            promptClean: `Write $\\dfrac{(${formatComplexTex(a, b)})^2}{${formatComplexTex(c, d)}}$ in standard form $a + bi$.`,
+            inputType: "complex",
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: reF.val(), im: imF.val() } }],
+            answerTex: formatComplexTex(reF, imF),
+            hint: `Expand the squared numerator first, then multiply top and bottom by $${formatComplexTex(c, -d)}$.`,
+            solution: `Numerator is $${formatComplexTex(sqR, sqI)}$. Dividing by $${formatComplexTex(c, d)}$ over $|z|^2 = ${den}$ yields $${formatComplexTex(reF, imF)}$.`,
+            docKey: "alg-complex",
+            workspaceLink: { mode: "algebra", state: { kind: "complex", a: sqR, b: sqI, c, d } }
+          });
+        }
+        const a = randNZ(-5, 5), b = randNZ(-5, 5), c = randNZ(-4, 4), d = randNZ(-4, 4);
         const denom = c * c + d * d;
-        const reF = new Frac(a * c + b * d, denom);
-        const imF = new Frac(b * c - a * d, denom);
-        if (diff === "extreme") {
-          const p = randInt(21, 55);
-          const rem = p % 4;
-          // Multiply quotient by i^p
+        const reF = new Frac(a * c + b * d, denom), imF = new Frac(b * c - a * d, denom);
+        if (variant === "div_mul_pow") {
+          const p = pick([-randInt(13, 39), randInt(21, 55)]);
+          const rem = ((p % 4) + 4) % 4;
           let r2 = reF, i2 = imF;
           for (let k = 0; k < rem; k++) { const nr = i2.neg(); i2 = r2; r2 = nr; }
           return base({
+            variant,
             prompt: `Simplify $\\dfrac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} \\cdot i^{${p}}$ into standard form $a + bi$.`,
             promptClean: `Write $\\dfrac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} \\cdot i^{${p}}$ in standard form $a + bi$.`,
             inputType: "complex",
-            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "e.g. 3/5 - 4/5i", fmt: "complex", expected: { re: r2.val(), im: i2.val() } }],
+            fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: r2.val(), im: i2.val() } }],
             answerTex: formatComplexTex(r2, i2),
-            hint: `Multiply numerator and denominator by the conjugate $${formatComplexTex(c, -d)}$, then reduce $i^{${p}} = i^{${rem}}$.`,
-            solution: `First $\\frac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} = ${formatComplexTex(reF, imF)}$. Multiplying by $i^{${p}} = ${["1", "i", "-1", "-i"][rem]}$ gives $${formatComplexTex(r2, i2)}$.`,
+            hint: `Multiply top and bottom by $${formatComplexTex(c, -d)}$, then reduce $i^{${p}} = i^{${rem}}$.`,
+            solution: `$\\frac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}} = ${formatComplexTex(reF, imF)}$. Multiplying by $i^{${p}} = ${["1", "i", "-1", "-i"][rem]}$ gives $${formatComplexTex(r2, i2)}$.`,
             docKey: "alg-complex",
             workspaceLink: { mode: "algebra", state: { kind: "complex", a, b, c, d, powN: p } }
           });
         }
         return base({
+          variant,
           prompt: `Divide and write in standard form $a + bi$: $$\\frac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}}$$`,
           promptClean: `Write $\\dfrac{${formatComplexTex(a, b)}}{${formatComplexTex(c, d)}}$ in standard form $a + bi$.`,
           inputType: "complex",
-          fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "e.g. 2/5 + 11/5i", fmt: "complex", expected: { re: reF.val(), im: imF.val() } }],
+          fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re: reF.val(), im: imF.val() } }],
           answerTex: formatComplexTex(reF, imF),
-          hint: `Multiply top and bottom by the complex conjugate $${formatComplexTex(c, -d)}$.`,
-          solution: `Denominator is $${c}^2 + (${d})^2 = ${denom}$. Numerator is $(${formatComplexTex(a, b)})(${formatComplexTex(c, -d)}) = ${formatComplexTex(a * c + b * d, b * c - a * d)}$, yielding $${formatComplexTex(reF, imF)}$.`,
+          hint: `Multiply numerator and denominator by the complex conjugate $${formatComplexTex(c, -d)}$.`,
+          solution: `Denominator is $${c}^2 + (${d})^2 = ${denom}$. Numerator is $${formatComplexTex(a * c + b * d, b * c - a * d)}$, giving $${formatComplexTex(reF, imF)}$.`,
           docKey: "alg-complex",
           workspaceLink: { mode: "algebra", state: { kind: "complex", a, b, c, d } }
         });
       }
 
       case "c1_quad": {
-        if (diff === "easy" || diff === "normal") {
-          const r1 = randNZ(-6, 6), r2 = randNZ(-6, 6);
-          const a = diff === "easy" ? 1 : pick([2, 3]);
-          const B = -a * (r1 + r2), C = a * r1 * r2;
-          const uniq = r1 === r2 ? [r1] : [r1, r2].sort((x, y) => x - y);
+        if (diff === "easy") {
+          const variant = pick(["quad_monic", "quad_gcf_trap", "quad_sqrt_prop"]);
+          if (variant === "quad_gcf_trap") {
+            // Suggested Ex 3e: a*x^2 = b*x (NEVER divide by x — root loss trap!)
+            const a = pick([1, 2, 3]), b = randNZ(-9, 9);
+            const r = new Frac(b, a);
+            const sol = formatFracSetTex([0, r]);
+            const eqTex = `${formatPolyTex([a, 0, 0])} = ${formatPolyTex([b, 0])}`;
+            const rawEq = `${formatPolyStr([a, 0, 0])} = ${formatPolyStr([b, 0])}`;
+            return base({
+              variant,
+              prompt: `Find all real solutions (do not lose a root!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values (e.g. a, b)", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Never divide both sides by $x$! Move everything to one side and factor out $x$.`,
+              solution: `$${formatPolyTex([a, -b, 0])} = x(${formatPolyTex([a, -b])}) = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          if (variant === "quad_sqrt_prop") {
+            const h = randNZ(-6, 6), k = pick([2, 3, 4, 5, 6]);
+            const sol = formatFracSetTex([h - k, h + k]);
+            const eqTex = `(${formatLinFactorTex(h)})^2 = ${k * k}`;
+            const rawEq = `(${formatLinFactorStr(h)})^2 = ${k * k}`;
+            return base({
+              variant,
+              prompt: `Solve using the square-root property: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Take $\\pm\\sqrt{${k * k}} = \\pm ${k}$ on the right side.`,
+              solution: `$${formatLinFactorTex(h)} = \\pm ${k} \\implies x = ${h} \\pm ${k} \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          const r1 = randNZ(-7, 7), r2 = randNZ(-7, 7);
+          const B = -(r1 + r2), C = r1 * r2;
+          const sol = formatFracSetTex([r1, r2]);
           return base({
-            prompt: `Find all real solutions to $${formatPolyTex([a, B, C])} = 0$.`,
-            promptClean: `Solve $${formatPolyTex([a, B, C])} = 0$.`,
+            variant,
+            prompt: `Find all real solutions to $${formatPolyTex([1, B, C])} = 0$.`,
+            promptClean: `Solve $${formatPolyTex([1, B, C])} = 0$.`,
             inputType: "set",
-            fields: [{ key: "ans", label: "Solution set (comma-separated)", placeholder: "e.g. -2, 5", fmt: "set", expected: uniq }],
-            answerTex: `\\{${uniq.join(", ")}\\}`,
-            hint: `Factor ${a === 1 ? "directly" : "via the ac-method"} or use the quadratic formula.`,
-            solution: `$${formatPolyTex([a, B, C])} = ${a === 1 ? "" : a}(x ${r1 < 0 ? "+" : "-"} ${Math.abs(r1)})(x ${r2 < 0 ? "+" : "-"} ${Math.abs(r2)}) = 0 \\implies x \\in \\{${uniq.join(", ")}\\}$.`,
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Factor into $(x - r_1)(x - r_2) = 0$.`,
+            solution: `$(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) = 0 \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { kind: "quad", a: 1, b: B, c: C } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["quad_nonmonic", "quad_rearrange", "quad_frac_coeff", "quad_irrational_sq"]);
+          if (variant === "quad_irrational_sq") {
+            // (x - h)^2 = d (non-square d -> exact h ± sqrt(d))
+            const h = randNZ(-5, 5), d = pick([2, 3, 5, 6, 7, 10, 11]);
+            const B = -2 * h, C = h * h - d;
+            const roots = [h - Math.sqrt(d), h + Math.sqrt(d)];
+            const eqTex = `${formatPolyTex([1, B, C])} = 0`;
+            return base({
+              variant,
+              prompt: `Solve by completing the square or the quadratic formula (exact radical form): $$${eqTex}$$`,
+              promptClean: `Find all real solutions to $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Exact solutions (use sqrt, or +-)", placeholder: "Comma-separated or a +- sqrt(b)", fmt: "set", expected: roots }],
+              answerTex: `\\left\\{${h} - \\sqrt{${d}},\\; ${h} + \\sqrt{${d}}\\right\\}`,
+              hint: `Complete the square to $(${formatLinFactorTex(h)})^2 = ${d}$ and take $\\pm\\sqrt{${d}}$.`,
+              solution: `Completing the square gives $(${formatLinFactorTex(h)})^2 = ${d} \\implies x = ${h} \\pm \\sqrt{${d}}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { kind: "quad", a: 1, b: B, c: C } }
+            });
+          }
+          if (variant === "quad_rearrange") {
+            // Suggested Ex 3f: a*x*(x - p) = b*x + c -> clean factored quadratic
+            const a = pick([2, 3]), p = randNZ(-4, 4);
+            const q1 = randNZ(-5, 5), r2 = randNZ(-5, 5);
+            // Target: (a x - q1)(x - r2) = a x^2 - (a r2 + q1)x + q1 r2 = 0
+            // Expand a x(x - p) = a x^2 - a p x. So a x^2 - a p x = (a r2 + q1 - a p)x - q1 r2
+            const rhsB = a * r2 + q1 - a * p, rhsC = -q1 * r2;
+            const r1F = new Frac(q1, a);
+            const sol = formatFracSetTex([r1F, r2]);
+            const eqTex = `${a}x(${formatLinFactorTex(p)}) = ${formatPolyTex([rhsB, rhsC])}`;
+            const rawEq = `${a}x*(${formatLinFactorStr(p)}) = ${formatPolyStr([rhsB, rhsC])}`;
+            return base({
+              variant,
+              prompt: `Expand, collect all terms to one side, and solve: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Expand the left side, move everything to one side so RHS $= 0$, then factor.`,
+              solution: `Standard form is $${formatPolyTex([a, -(a * r2 + q1), q1 * r2])} = (${formatPolyTex([a, -q1])})(${formatLinFactorTex(r2)}) = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+            });
+          }
+          if (variant === "quad_frac_coeff") {
+            // Suggested Ex 3l: clear fractions to get clean quadratic
+            const a = pick([2, 3]), q1 = randNZ(-5, 5), r2 = randNZ(-5, 5);
+            const B = -(a * r2 + q1), C = q1 * r2;
+            const den = pick([4, 6, 10]);
+            const cA = new Frac(a, den), cB = new Frac(B, den), cC = new Frac(C, den);
+            const sol = formatFracSetTex([new Frac(q1, a), r2]);
+            const eqTex = `${formatPolyTex([cA, cB, cC])} = 0`;
+            return base({
+              variant,
+              prompt: `Clear fractions and solve the quadratic equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Multiply the entire equation by $${den}$ to obtain integer coefficients, then factor.`,
+              solution: `Multiplying by $${den}$ gives $${formatPolyTex([a, B, C])} = 0 \\implies (${formatPolyTex([a, -q1])})(${formatLinFactorTex(r2)}) = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { kind: "quad", a, b: B, c: C } }
+            });
+          }
+          // Non-monic factorable with fractional roots (a*x - q1)(b*x - q2) = 0
+          const a = pick([2, 3]), b = pick([1, 2]);
+          const q1 = randNZ(-5, 5), q2 = randNZ(-5, 5);
+          const A = a * b, B = -(a * q2 + b * q1), C = q1 * q2;
+          const sol = formatFracSetTex([new Frac(q1, a), new Frac(q2, b)]);
+          return base({
+            variant,
+            prompt: `Find all real solutions to $${formatPolyTex([A, B, C])} = 0$.`,
+            promptClean: `Solve $${formatPolyTex([A, B, C])} = 0$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Factor via the $ac$-method or apply the quadratic formula.`,
+            solution: `$(${formatPolyTex([a, -q1])})(${formatPolyTex([b, -q2])}) = 0 \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { kind: "quad", a: A, b: B, c: C } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["cubic_group", "gcf_cubes", "quad_formula_irrat", "quad_shift_sub"]);
+          if (variant === "cubic_group") {
+            // Slide 2 Ex 1: a2*x^3 + a2*r*x^2 - b2*x - b2*r = 0 => (x + r)(a2 x^2 - b2) = 0
+            const r = randNZ(-4, 4);
+            const a2 = pick([1, 4, 9]), b2 = pick([1, 4, 9]);
+            const sqA = Math.sqrt(a2), sqB = Math.sqrt(b2);
+            const sol = formatFracSetTex([-r, new Frac(-sqB, sqA), new Frac(sqB, sqA)]);
+            const polyT = formatPolyTex([a2, a2 * r, -b2, -b2 * r]);
+            return base({
+              variant,
+              prompt: `Solve by four-term factoring by grouping: $$${polyT} = 0$$`,
+              promptClean: `Find all real solutions to $${polyT} = 0$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Group the first two and last two terms, factor out $(${formatLinFactorTex(-r)})$, then factor the difference of squares.`,
+              solution: `$(${formatLinFactorTex(-r)})(${a2 === 1 ? "" : a2}x^2 - ${b2}) = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `${a2}, ${a2 * r}, ${-b2}, ${-b2 * r}` } }
+            });
+          }
+          if (variant === "gcf_cubes") {
+            // Slide 2 Ex 2: y^5 = k^3 y^2 (or x^4 + k^3 x = 0) -> real roots {0, ±k}
+            const k = pick([2, 3, 4]);
+            const isAdd = Math.random() < 0.45;
+            const pLow = pick([1, 2]);
+            const pHigh = pLow + 3;
+            const rhsSign = isAdd ? -k * k * k : k * k * k;
+            const eqTex = `x^{${pHigh}} = ${rhsSign}x${pLow === 1 ? "" : `^{${pLow}}`}`;
+            const realRoot = isAdd ? -k : k;
+            const sol = formatFracSetTex([0, realRoot]);
+            return base({
+              variant,
+              prompt: `Find all **real** solutions (watch for root loss!): $$${eqTex}$$`,
+              promptClean: `Find all real solutions to $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Move everything to one side, factor out $x${pLow === 1 ? "" : `^{${pLow}}`}$, then factor the ${isAdd ? "sum" : "difference"} of cubes (its quadratic factor has $\\Delta < 0$).`,
+              solution: `$x${pLow === 1 ? "" : `^{${pLow}}`}(x^3 ${isAdd ? "+" : "-"} ${k * k * k}) = x${pLow === 1 ? "" : `^{${pLow}}`}(${formatLinFactorTex(realRoot)})(x^2 ${isAdd ? "-" : "+"} ${k}x + ${k * k}) = 0$. The quadratic factor has no real roots, so $x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `1, 0, 0, ${-rhsSign}${pLow === 1 ? ", 0" : ", 0, 0"}` } }
+            });
+          }
+          if (variant === "quad_formula_irrat") {
+            // a*x^2 + b*x + c = 0 with non-square positive discriminant
+            const a = pick([2, 3]);
+            const b = randNZ(-7, 7), c = randNZ(-5, 5);
+            const disc = b * b - 4 * a * c;
+            if (disc <= 1 || Number.isInteger(Math.sqrt(disc))) return generateQuestion("c1_quad", diff);
+            const r1 = (-b - Math.sqrt(disc)) / (2 * a);
+            const r2 = (-b + Math.sqrt(disc)) / (2 * a);
+            const qTex = formatQuadIrrationalTex(-b, disc, 2 * a);
+            const eqTex = `${formatPolyTex([a, b, c])} = 0`;
+            return base({
+              variant,
+              prompt: `Find all exact real solutions using the quadratic formula: $$${eqTex}$$`,
+              promptClean: `Find all exact real solutions to $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Exact real solutions (use sqrt, +-)", placeholder: "Exact radicals, e.g. (a +- sqrt(b))/c", fmt: "set", expected: [r1, r2] }],
+              answerTex: `\\left\\{${qTex.minus},\\; ${qTex.plus}\\right\\}`,
+              hint: `Compute $\\Delta = b^2 - 4ac = ${disc}$ and simplify $\\frac{-b \\pm \\sqrt{\\Delta}}{2a}$.`,
+              solution: `$\\Delta = (${b})^2 - 4(${a})(${c}) = ${disc} > 0$, giving $x = ${qTex.pm}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { kind: "quad", a, b, c } }
+            });
+          }
+          // quad_shift_sub: (x + h)^2 + b(x + h) + c = 0 (u-substitution)
+          const h = randNZ(-4, 4);
+          const u1 = randNZ(-5, 5);
+          let u2 = randNZ(-5, 5);
+          while (u2 === u1) u2 = randNZ(-5, 5);
+          const B = -(u1 + u2), C = u1 * u2;
+          const sol = formatFracSetTex([u1 - h, u2 - h]);
+          const inner = formatPolyTex([1, h]);
+          const bPart = B === 0 ? "" : B === 1 ? `+ (${inner})` : B === -1 ? `- (${inner})` : (B < 0 ? `- ${Math.abs(B)}(${inner})` : `+ ${B}(${inner})`);
+          const cPart = C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`;
+          const eqTex = `(${inner})^2 ${bPart} ${cPart} = 0`;
+          return base({
+            variant,
+            prompt: `Solve the equation in quadratic form via $u$-substitution: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Let $u = ${inner}$, solve $u^2 ${B < 0 ? "-" : "+"} ${Math.abs(B)}u ${cPart} = 0$, then back-substitute.`,
+            solution: `With $u = ${inner}$, $(${formatLinFactorTex(u1, "u")})(${formatLinFactorTex(u2, "u")}) = 0 \\implies u \\in \\{${u1}, ${u2}\\} \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `(${formatPolyStr([1, h])})^2 + ${B}*(${formatPolyStr([1, h])}) + ${C} = 0` } }
+          });
+        }
+
+        // EXTREME: biquadratic (2 or 4 roots), nested quadratic-in-form (Slide 8 Ex 10a), fractional-exp u-sub (Slide 8 Ex 10b), negative-exp / sqrt u-sub
+        const variant = pick(["biquad", "nested_qform", "frac_exp_qform", "sqrt_or_negexp_qform"]);
+        if (variant === "nested_qform") {
+          // Slide 8 Ex 10a: (a x^2 + d)^2 + B(a x^2 + d) + C = 0
+          const a = pick([1, 2]), d = pick([-3, -2, -1, 1, 2]);
+          const s1 = pick([1, 4, 9]);
+          const s2 = pick([-2, -1, 0, 1, 4]);
+          if (s2 === s1) return generateQuestion("c1_quad", diff);
+          const u1 = a * s1 + d, u2 = a * s2 + d;
+          const B = -(u1 + u2), C = u1 * u2;
+          const innerT = formatPolyTex([a, 0, d]);
+          const bPart = B === 0 ? "" : (B < 0 ? `- ${Math.abs(B)}(${innerT})` : `+ ${B}(${innerT})`);
+          const cPart = C === 0 ? "" : (C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`);
+          const eqTex = `(${innerT})^2 ${bPart} ${cPart} = 0`;
+          const roots = [-Math.sqrt(s1), Math.sqrt(s1)];
+          if (s2 === 0) roots.push(0);
+          else if (s2 > 0) roots.push(-Math.sqrt(s2), Math.sqrt(s2));
+          const sol = formatFracSetTex(roots);
+          return base({
+            variant,
+            prompt: `Find all **real** solutions to the quadratic-in-form equation: $$${eqTex}$$`,
+            promptClean: `Find all real solutions to $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Substitute $u = ${innerT}$, factor the quadratic in $u$, then solve $${innerT} = u_i$ for real $x$.`,
+            solution: `Factoring in $u = ${innerT}$ gives $(${formatLinFactorTex(u1, "u")})(${formatLinFactorTex(u2, "u")}) = 0 \\implies x^2 = ${s1}$ or $x^2 = ${s2}$. Keeping real solutions yields $${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `(${formatPolyStr([a, 0, d])})^2 + ${B}*(${formatPolyStr([a, 0, d])}) + ${C} = 0` } }
+          });
+        }
+        if (variant === "frac_exp_qform") {
+          // Slide 8 Ex 10b: a w^(2/3) = b w^(1/3) + c -> u = w^(1/3), w = u^3
+          const a = pick([1, 2]);
+          const q1 = randNZ(-3, 3);
+          let r2 = randNZ(-3, 4);
+          const u1 = new Frac(q1, a), u2 = Frac.of(r2);
+          if (u1.eq(u2)) return generateQuestion("c1_quad", diff);
+          // (a u - q1)(u - r2) = a u^2 - (a r2 + q1)u + q1 r2 = 0 => a u^2 = (a r2 + q1)u - q1 r2
+          const rhsB = a * r2 + q1, rhsC = -q1 * r2;
+          const w1 = u1.pow(3), w2 = u2.pow(3);
+          const sol = formatFracSetTex([w1, w2]);
+          const rhsBStr = rhsB === 0 ? "" : rhsB === 1 ? "w^{1/3}" : rhsB === -1 ? "-w^{1/3}" : `${rhsB}w^{1/3}`;
+          const rhsCStr = rhsC === 0 ? "" : rhsB === 0 ? `${rhsC}` : (rhsC < 0 ? ` - ${Math.abs(rhsC)}` : ` + ${rhsC}`);
+          const eqTex = `${a === 1 ? "" : a}w^{2/3} = ${rhsBStr}${rhsCStr}`;
+          return base({
+            variant,
+            prompt: `Solve the equation in quadratic form (exact values): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Exact real solutions", placeholder: "Comma-separated exact values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Let $u = w^{1/3}$ so $u^2 = w^{2/3}$. Solve the quadratic for $u$, then cube both values ($w = u^3$).`,
+            solution: `Setting $u = w^{1/3}$ gives $${formatPolyTex([a, -rhsB, -rhsC], "u")} = 0 \\implies u \\in \\left\\{${u1.tex()},\\; ${u2.tex()}\\right\\}$. Cubing gives $w \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { kind: "quad", a, b: -rhsB, c: -rhsC } }
+          });
+        }
+        if (variant === "sqrt_or_negexp_qform") {
+          if (Math.random() < 0.5) {
+            // a x + b sqrt(x) + c = 0 (u = sqrt(x) >= 0 -> filter negative u!)
+            const a = pick([1, 2]);
+            const p1 = pick([1, 2, 3, 4]);
+            const u1 = new Frac(p1, a);
+            const u2 = Frac.of(pick([-3, -2, -1, 2, 3]));
+            if (u1.eq(u2)) return generateQuestion("c1_quad", diff);
+            const B = -(a * Number(u2.n) + p1), C = p1 * Number(u2.n);
+            const bStr = B === 0 ? "" : B === 1 ? "+ \\sqrt{x}" : B === -1 ? "- \\sqrt{x}" : (B < 0 ? `- ${Math.abs(B)}\\sqrt{x}` : `+ ${B}\\sqrt{x}`);
+            const cStr = C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`;
+            const eqTex = `${a === 1 ? "" : a}x ${bStr} ${cStr} = 0`;
+            const validU = [u1, u2].filter((u) => !u.isNeg());
+            const sol = formatFracSetTex(validU.map((u) => u.mul(u)));
+            return base({
+              variant,
+              prompt: `Solve the equation in quadratic form (check $\\sqrt{x} \\ge 0$!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Substitute $u = \\sqrt{x} \\ge 0$ so $x = u^2$. Reject any negative $u$ before squaring.`,
+              solution: `$${formatPolyTex([a, B, C], "u")} = 0$ gives $u = ${u1.tex()}$ and $u = ${u2.tex()}$. Keeping $u \\ge 0$ and squaring yields $x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `${a === 1 ? "" : a}x ${B < 0 ? "-" : "+"} ${Math.abs(B)}*sqrt(x) ${cStr} = 0` } }
+            });
+          }
+          // Negative-exponent quadratic-in-form: a x^-2 + b x^-1 + c = 0
+          const a = pick([1, 2]);
+          const q1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+          const u1 = new Frac(q1, a), u2 = Frac.of(r2);
+          if (u1.eq(u2)) return generateQuestion("c1_quad", diff);
+          const B = -(a * r2 + q1), C = q1 * r2;
+          const bPart = B === 0 ? "" : B === 1 ? "+ x^{-1}" : B === -1 ? "- x^{-1}" : (B < 0 ? `- ${Math.abs(B)}x^{-1}` : `+ ${B}x^{-1}`);
+          const cPart = C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`;
+          const eqTex = `${a === 1 ? "" : a}x^{-2} ${bPart} ${cPart} = 0`;
+          const sol = formatFracSetTex([u1.inv(), u2.inv()]);
+          return base({
+            variant,
+            prompt: `Solve the negative-exponent equation in quadratic form: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Exact solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Let $u = x^{-1} = \\frac{1}{x}$ (so $x \\ne 0$), solve the quadratic for $u$, then invert $x = 1/u$.`,
+            solution: `$${formatPolyTex([a, B, C], "u")} = 0 \\implies u \\in \\left\\{${u1.tex()},\\; ${u2.tex()}\\right\\} \\implies x = 1/u \\in ${sol.tex}$.`,
             docKey: "alg-equations",
             workspaceLink: { mode: "algebra", state: { kind: "quad", a, b: B, c: C } }
           });
         }
-        // Hard / Extreme: cubic factoring by grouping (root-loss trap or 4-term grouping)
-        const p = pick([2, 3]), q = pick([1, 2, 3]), r = randNZ(-4, 4);
-        // (p x^2 - q^2)(x + r) = p x^3 + p r x^2 - q^2 x - q^2 r = 0
-        if (diff === "hard") {
-          const a2 = pick([1, 4]), b2 = pick([1, 9]);
-          // a2 x^3 + a2*r x^2 - b2 x - b2*r = 0 => (x + r)(a2 x^2 - b2) = 0
-          const sqA = Math.sqrt(a2), sqB = Math.sqrt(b2);
-          const roots = [-r, -sqB / sqA, sqB / sqA].filter((v, i, arr) => arr.findIndex((u) => Math.abs(u - v) < 1e-6) === i).sort((x, y) => x - y);
-          const polyT = formatPolyTex([a2, a2 * r, -b2, -b2 * r]);
-          return base({
-            prompt: `Solve by four-term factoring by grouping: $$${polyT} = 0$$`,
-            promptClean: `Find all real solutions to $${polyT} = 0$.`,
-            inputType: "set",
-            fields: [{ key: "ans", label: "All real solutions", placeholder: "e.g. -3, -3/2, 3/2", fmt: "set", expected: roots }],
-            answerTex: `\\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}`,
-            hint: `Group the first two and last two terms, extract $(x ${r < 0 ? "-" : "+"} ${Math.abs(r)})$, then factor the difference of squares.`,
-            solution: `$(x ${r < 0 ? "-" : "+"} ${Math.abs(r)})(${a2 === 1 ? "" : a2}x^2 - ${b2}) = 0 \\implies x \\in \\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}$.`,
-            docKey: "alg-equations",
-            workspaceLink: { mode: "polynomials", state: { coeffs: `${a2}, ${a2 * r}, ${-b2}, ${-b2 * r}` } }
-          });
-        }
-        // Extreme: u-substitution quadratic in form x^4 - (u1+u2)x^2 + u1*u2 = 0 with one negative u (only 2 real roots!)
-        const posU = pick([4, 9, 16]), negU = -pick([1, 2, 3, 5]);
-        const b4 = -(posU + negU), c4 = posU * negU;
-        const sr = Math.sqrt(posU);
+        // biquad: x^4 + b4 x^2 + c4 = 0 (mix of 4-root and 2-root)
+        const u1 = pick([1, 4, 9, 16]);
+        const u2 = pick([-5, -3, -2, -1, 1, 4, 9]);
+        if (u1 === u2) return generateQuestion("c1_quad", diff);
+        const b4 = -(u1 + u2), c4 = u1 * u2;
+        const roots = [-Math.sqrt(u1), Math.sqrt(u1)];
+        if (u2 > 0) roots.push(-Math.sqrt(u2), Math.sqrt(u2));
+        const sol = formatFracSetTex(roots);
         return base({
+          variant,
           prompt: `Find all **real** solutions to the quadratic-in-form equation: $$${formatPolyTex([1, 0, b4, 0, c4])} = 0$$`,
           promptClean: `Find all real solutions to $${formatPolyTex([1, 0, b4, 0, c4])} = 0$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Real solutions", placeholder: "e.g. -3, 3", fmt: "set", expected: [-sr, sr] }],
-          answerTex: `\\{-${sr},\\; ${sr}\\}`,
-          hint: `Let $u = x^2$. Discard any negative value of $u$ when seeking real solutions.`,
-          solution: `$(x^2 - ${posU})(x^2 + ${-negU}) = 0$. Since $x^2 + ${-negU} > 0$ has no real roots, only $x = \\pm ${sr}$ are real.`,
+          fields: [{ key: "ans", label: "Real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Let $u = x^2$. Discard any negative $u$ when solving for real $x$.`,
+          solution: `$(x^2 - ${u1})(x^2 ${u2 < 0 ? "+" : "-"} ${Math.abs(u2)}) = 0 \\implies x \\in ${sol.tex}$.`,
           docKey: "alg-equations",
           workspaceLink: { mode: "polynomials", state: { coeffs: `1, 0, ${b4}, 0, ${c4}` } }
         });
       }
 
-      case "c1_radical": {
-        // Construct sqrt(a x + b) = x + d with guaranteed clean integer candidate(s) and extraneous check!
-        // Choose valid root x1 and extraneous root x2: (x+d)^2 = a x + b => x^2 + (2d-a)x + (d^2-b) = 0
-        // Pick d, then pick r1 >= -d (valid) and r2 < -d (extraneous!)
-        const d = randInt(1, 3);
-        const r1 = randInt(1, 5);
-        const r2 = diff === "easy" ? r1 : -d - randInt(1, 3);
-        // x^2 - (r1+r2)x + r1*r2 = x^2 + (2d-a)x + (d^2-b)
-        const a = 2 * d + (r1 + r2);
-        const b = d * d - r1 * r2;
-        if (a === 0) return generateQuestion("c1_radical", diff);
-        const eqT = `\\sqrt{${formatPolyTex([a, b])}} = x + ${d}`;
-        if (diff === "extreme") {
-          // Rational equation with extraneous pole: A/(x-p) + B = C/(x-p) where x=p is a pole -> no solution!
-          const p = randNZ(-5, 5);
-          const k = randNZ(2, 6);
+      case "c1_abs_eq": {
+        if (diff === "easy") {
+          const variant = pick(["abs_basic", "abs_scaled", "abs_zero"]);
+          const a = pick([1, 2, 3, -2]), b = randNZ(-7, 7);
+          if (variant === "abs_zero") {
+            const xSol = new Frac(-b, a);
+            const sol = formatFracSetTex([xSol]);
+            const eqTex = `|${formatPolyTex([a, b])}| = 0`;
+            return base({
+              variant,
+              prompt: `Solve the absolute value equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `$|u| = 0$ has a single equation $u = 0$.`,
+              solution: `$${formatPolyTex([a, b])} = 0 \\implies x = ${xSol.tex()}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([a, b])}| = 0` } }
+            });
+          }
+          const c = randInt(2, 9);
+          const k = variant === "abs_scaled" ? pick([2, 3, 4]) : 1;
+          const r1 = new Frac(c - b, a), r2 = new Frac(-c - b, a);
+          const sol = formatFracSetTex([r1, r2]);
+          const eqTex = `${k === 1 ? "" : k}|${formatPolyTex([a, b])}| = ${k * c}`;
           return base({
-            prompt: `Solve the rational equation and check for extraneous poles: $$\\frac{x}{x ${p < 0 ? "+" : "-"} ${Math.abs(p)}} - ${k} = \\frac{${p}}{x ${p < 0 ? "+" : "-"} ${Math.abs(p)}}$$`,
-            promptClean: `Solve $\\dfrac{x}{x ${p < 0 ? "+" : "-"} ${Math.abs(p)}} - ${k} = \\dfrac{${p}}{x ${p < 0 ? "+" : "-"} ${Math.abs(p)}}$.`,
+            variant,
+            prompt: `Solve the absolute value equation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
             inputType: "set",
-            fields: [{ key: "ans", label: "Solution set (or 'no solution')", placeholder: "e.g. no solution", fmt: "set", expected: [] }],
-            answerTex: "\\emptyset \\text{ (no solution)}",
-            hint: `Clear the denominator $x ${p < 0 ? "+" : "-"} ${Math.abs(p)}$, solve for $x$, and check whether the candidate violates $x \\ne ${p}$.`,
-            solution: `Multiplying by $(x ${p < 0 ? "+" : "-"} ${Math.abs(p)})$ gives $x - ${k}(x ${p < 0 ? "+" : "-"} ${Math.abs(p)}) = ${p} \\implies (1 - ${k})(x ${p < 0 ? "+" : "-"} ${Math.abs(p)}) = 0 \\implies x = ${p}$, which is an extraneous pole. Hence $\\emptyset$.`,
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `${k > 1 ? `Divide by $${k}$ first, then split ` : "Split "}into $${formatPolyTex([a, b])} = ${c}$ or $${formatPolyTex([a, b])} = -${c}$.`,
+            solution: `$|${formatPolyTex([a, b])}| = ${c}$ gives $${formatPolyTex([a, b])} = \\pm ${c} \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `${k === 1 ? "" : `${k}*`}|${formatPolyStr([a, b])}| = ${k * c}` } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["abs_shift_valid", "abs_double_eq", "abs_same_slope", "abs_neg_rhs"]);
+          if (variant === "abs_double_eq" || variant === "abs_same_slope") {
+            const a = pick([2, 3, 4]), b = randNZ(-7, 7);
+            const c = variant === "abs_same_slope" ? a : pick([1, 2, 3, 5].filter((v) => v !== a));
+            let d = randNZ(-7, 7);
+            if (c === a && d === b) d = -b;
+            const roots = [];
+            if (a !== c) roots.push(new Frac(d - b, a - c));
+            if (a !== -c) roots.push(new Frac(-d - b, a + c));
+            const sol = formatFracSetTex(roots);
+            const eqTex = `|${formatPolyTex([a, b])}| = |${formatPolyTex([c, d])}|`;
+            return base({
+              variant,
+              prompt: `Solve the double absolute value equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `$|u| = |w|$ splits cleanly into $u = w$ or $u = -w$.`,
+              solution: `Solving $${formatPolyTex([a, b])} = ${formatPolyTex([c, d])}$ and $${formatPolyTex([a, b])} = -(${formatPolyTex([c, d])})$ yields $x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([a, b])}| = |${formatPolyStr([c, d])}|` } }
+            });
+          }
+          const p = pick([2, 3, -2]), a = pick([2, 3, 5, 7]), b = randNZ(-6, 6);
+          const q = randNZ(-6, 6);
+          const target = variant === "abs_neg_rhs" ? -randInt(1, 5) : randInt(2, 8);
+          const r = p * target + q;
+          const qPart = q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`;
+          const eqTex = `${p}|${formatPolyTex([a, b])}| ${qPart} = ${r}`;
+          if (target < 0) {
+            return base({
+              variant,
+              prompt: `Solve the absolute value equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: [] }],
+              answerTex: "\\emptyset \\text{ (no solution)}",
+              hint: `Isolate $|${formatPolyTex([a, b])}|$ first before splitting into cases!`,
+              solution: `Isolating gives $|${formatPolyTex([a, b])}| = ${target} < 0$, which is impossible since an absolute value is never negative. Hence $\\emptyset$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `${p}*|${formatPolyStr([a, b])}| ${qPart} = ${r}` } }
+            });
+          }
+          const sol = formatFracSetTex([new Frac(target - b, a), new Frac(-target - b, a)]);
+          return base({
+            variant,
+            prompt: `Isolate the absolute value and solve: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Subtract $${q}$ and divide by $${p}$ first to isolate $|${formatPolyTex([a, b])}|$.`,
+            solution: `Isolating gives $|${formatPolyTex([a, b])}| = ${target} \\implies ${formatPolyTex([a, b])} = \\pm ${target} \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `${p}*|${formatPolyStr([a, b])}| ${qPart} = ${r}` } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["abs_var_rhs_2", "abs_var_rhs_1", "abs_quad_inner"]);
+          if (variant === "abs_quad_inner") {
+            // |x^2 - k| = m with clean square roots
+            const [k, m] = pick([[5, 4], [10, 6], [5, 5], [13, 12], [2, 2], [8, 8], [3, 6]]);
+            // x^2 = k + m or x^2 = k - m
+            const roots = [];
+            for (const val of [k + m, k - m]) {
+              if (val === 0) roots.push(0);
+              else if (val > 0) {
+                const sr = Math.sqrt(val);
+                if (!Number.isInteger(sr)) return generateQuestion("c1_abs_eq", diff);
+                roots.push(-sr, sr);
+              }
+            }
+            const sol = formatFracSetTex(roots);
+            const eqTex = `|x^2 - ${k}| = ${m}`;
+            return base({
+              variant,
+              prompt: `Find all real solutions to the absolute value equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Split into $x^2 - ${k} = ${m}$ or $x^2 - ${k} = -${m}$, then solve both quadratics for real $x$.`,
+              solution: `$x^2 = ${k + m}$ or $x^2 = ${k - m}$, yielding real solutions $${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `|x^2 - ${k}| = ${m}` } }
+            });
+          }
+          // Slide 4 Ex 6a: |ax + b| = cx + d (verify cx + d >= 0!)
+          // Note: when a > c > 0, both roots share sign(ad - bc) -> 2 valid (if >0).
+          // When c > a > 0, denominators (a-c)<0 and (a+c)>0 have OPPOSITE signs -> ALWAYS 1 valid + 1 extraneous!
+          const a = variant === "abs_var_rhs_1" ? pick([1, 2]) : pick([2, 3, 4]);
+          const c = variant === "abs_var_rhs_1" ? a + pick([1, 2]) : pick([1, 2].filter((v) => v < a));
+          const b = randNZ(-7, 7), d = randNZ(-6, 6);
+          const x1 = new Frac(d - b, a - c), x2 = new Frac(-b - d, a + c);
+          const valid = [x1, x2].filter((x) => !x.mul(c).add(d).isNeg());
+          if (variant === "abs_var_rhs_2" && valid.length !== 2) return generateQuestion("c1_abs_eq", diff);
+          if (variant === "abs_var_rhs_1" && valid.length !== 1) return generateQuestion("c1_abs_eq", diff);
+          const sol = formatFracSetTex(valid);
+          const eqTex = `|${formatPolyTex([a, b])}| = ${formatPolyTex([c, d])}`;
+          return base({
+            variant,
+            prompt: `Solve the absolute value equation (check that the right side is $\\ge 0$!): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Solve both $${formatPolyTex([a, b])} = ${formatPolyTex([c, d])}$ and $${formatPolyTex([a, b])} = -(${formatPolyTex([c, d])})$, then enforce $${formatPolyTex([c, d])} \\ge 0$.`,
+            solution: `Candidates are $x = ${x1.tex()}$ and $x = ${x2.tex()}$. Checking $${formatPolyTex([c, d])} \\ge 0$ leaves $${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([a, b])}| = ${formatPolyStr([c, d])}` } }
+          });
+        }
+
+        // EXTREME: |ax+b| = cx+d (including 0/1/2 roots), |x^2 + bx + c| = d, or |x - a| + |x - b| = c
+        const variant = pick(["abs_sum_two", "abs_quad_trinomial", "abs_var_rhs_any"]);
+        if (variant === "abs_sum_two") {
+          // |x - a| + |x - b| = c with a < b and c > b - a -> exact {(a+b-c)/2, (a+b+c)/2}
+          const a = randInt(-6, 1), b = a + randInt(2, 6);
+          const c = (b - a) + pick([2, 4, 6, 8]);
+          const r1 = new Frac(a + b - c, 2), r2 = new Frac(a + b + c, 2);
+          const sol = formatFracSetTex([r1, r2]);
+          const eqTex = `|${formatLinFactorTex(a)}| + |${formatLinFactorTex(b)}| = ${c}`;
+          return base({
+            variant,
+            prompt: `Solve by splitting into regions around the critical points $x = ${a}$ and $x = ${b}$: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Test the three intervals $x < ${a}$, $${a} \\le x \\le ${b}$, and $x > ${b}$ by removing the absolute value bars with the proper signs.`,
+            solution: `On $[${a}, ${b}]$, $|${formatLinFactorTex(a)}|+|${formatLinFactorTex(b)}| = ${b - a} \\ne ${c}$. On $x < ${a}$ we get $x = ${r1.tex()}$, and on $x > ${b}$ we get $x = ${r2.tex()}$. Solution: $${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `|${formatLinFactorStr(a)}| + |${formatLinFactorStr(b)}| = ${c}` } }
+          });
+        }
+        if (variant === "abs_quad_trinomial") {
+          // Exact algebraic construction: |(x - h)^2 - k| = m => (x - h)^2 = d1^2 AND (x - h)^2 = d2^2 (or < 0)
+          const h = randNZ(-3, 3);
+          const d1 = pick([3, 4, 5]), d2 = pick([0, 1, 2, -1]); // -1 sentinel for negative k - m
+          const kVal = d2 < 0 ? d1 * d1 - pick([5, 6, 7]) : (d1 * d1 + d2 * d2) / 2;
+          const mVal = d2 < 0 ? d1 * d1 - kVal : (d1 * d1 - d2 * d2) / 2;
+          if (!Number.isInteger(kVal) || !Number.isInteger(mVal) || mVal <= 0) return generateQuestion("c1_abs_eq", diff);
+          const B = -2 * h, C = h * h - kVal;
+          const roots = [h - d1, h + d1];
+          if (d2 === 0) roots.push(h);
+          else if (d2 > 0) roots.push(h - d2, h + d2);
+          const sol = formatFracSetTex(roots);
+          const eqTex = `|${formatPolyTex([1, B, C])}| = ${mVal}`;
+          return base({
+            variant,
+            prompt: `Find all real solutions to the quadratic absolute value equation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Split into $${formatPolyTex([1, B, C])} = ${mVal}$ and $${formatPolyTex([1, B, C])} = -${mVal}$, then solve both quadratics.`,
+            solution: `$${formatPolyTex([1, B, C - mVal])} = 0$ gives $x \\in \\{${h - d1}, ${h + d1}\\}$, and $${formatPolyTex([1, B, C + mVal])} = 0$ ${d2 < 0 ? "has $\\Delta < 0$ (no real roots)" : `gives $x \\in \\{${d2 === 0 ? h : `${h - d2}, ${h + d2}`}\\}$`}. Combined: $${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([1, B, C])}| = ${mVal}` } }
+          });
+        }
+        // abs_var_rhs_any: |ax+b| = cx+d (balanced mix of 1-valid, 2-valid, and 0-valid!)
+        const a = pick([1, 2, 3, 4]), c = pick([1, 2, 3, 4]);
+        if (a === c) return generateQuestion("c1_abs_eq", diff);
+        const b = randNZ(-8, 8), d = randNZ(-7, 7);
+        const x1 = new Frac(d - b, a - c), x2 = new Frac(-b - d, a + c);
+        const valid = [x1, x2].filter((x) => !x.mul(c).add(d).isNeg());
+        const sol = formatFracSetTex(valid);
+        const eqTex = `|${formatPolyTex([a, b])}| = ${formatPolyTex([c, d])}`;
+        return base({
+          variant,
+          prompt: `Solve the absolute value equation and filter any extraneous roots: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$.`,
+          inputType: "set",
+          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Split into $\\pm$ cases, then verify each candidate satisfies $${formatPolyTex([c, d])} \\ge 0$.`,
+          solution: `Candidates are $x = ${x1.tex()}$ and $x = ${x2.tex()}$. Checking $${formatPolyTex([c, d])} \\ge 0$ leaves $${sol.tex}$.`,
+          docKey: "alg-equations",
+          workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([a, b])}| = ${formatPolyStr([c, d])}` } }
+        });
+      }
+
+      case "c1_radical": {
+        if (diff === "easy") {
+          const variant = pick(["rad_const", "cuberoot_lin", "ratexp_odd"]);
+          if (variant === "cuberoot_lin") {
+            const a = pick([1, 2, 3]), c = randNZ(-4, 4);
+            const xSol = randInt(-5, 5);
+            const b = c * c * c - a * xSol;
+            const eqTex = `\\sqrt[3]{${formatPolyTex([a, b])}} = ${c}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the cube-root equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Cube both sides (odd roots allow negative right-hand sides without extraneous roots).`,
+              solution: `Cubing gives $${formatPolyTex([a, b])} = ${c * c * c} \\implies x = ${xSol}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `cbrt(${formatPolyStr([a, b])}) = ${c}` } }
+            });
+          }
+          if (variant === "ratexp_odd") {
+            // (x + a)^(3/2) = k^3 => x + a = k^2 (odd numerator -> single positive branch!)
+            const a = randNZ(-6, 6), k = pick([2, 3, 4]);
+            const xSol = k * k - a;
+            const eqTex = `(${formatPolyTex([1, a])})^{3/2} = ${k * k * k}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Solve the rational-exponent equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact value(s)", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Raise both sides to the $2/3$ power (numerator $3$ is odd, so no $\\pm$ is introduced).`,
+              solution: `$${formatPolyTex([1, a])} = (${k * k * k})^{2/3} = ${k * k} \\implies x = ${xSol}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `(${formatPolyStr([1, a])})^(3/2) = ${k * k * k}` } }
+            });
+          }
+          // rad_const: sqrt(ax + b) + c = d (mostly valid, ~20% negative-RHS trap)
+          const a = pick([1, 2, 3]), k = Math.random() < 0.2 ? -randInt(1, 4) : randInt(2, 6);
+          const c = randNZ(-5, 5), d = k + c;
+          const xSol = randInt(-4, 6);
+          const b = (k < 0 ? 9 : k * k) - a * xSol;
+          const cPart = c < 0 ? `- ${Math.abs(c)}` : `+ ${c}`;
+          const eqTex = `\\sqrt{${formatPolyTex([a, b])}} ${cPart} = ${d}`;
+          if (k < 0) {
+            return base({
+              variant,
+              prompt: `Solve the radical equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: [] }],
+              answerTex: "\\emptyset \\text{ (no solution)}",
+              hint: `Isolate the square root first and check its sign!`,
+              solution: `Isolating gives $\\sqrt{${formatPolyTex([a, b])}} = ${k} < 0$, which has no real solution ($\\emptyset$).`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `sqrt(${formatPolyStr([a, b])}) ${cPart} = ${d}` } }
+            });
+          }
+          const sol = formatFracSetTex([xSol]);
+          return base({
+            variant,
+            prompt: `Solve the radical equation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Isolate the radical to get $\\sqrt{${formatPolyTex([a, b])}} = ${k}$, then square both sides.`,
+            solution: `$\\sqrt{${formatPolyTex([a, b])}} = ${k} \\implies ${formatPolyTex([a, b])} = ${k * k} \\implies x = ${xSol}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `sqrt(${formatPolyStr([a, b])}) ${cPart} = ${d}` } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["rad_lin_1valid", "rad_lin_2valid", "ratexp_even", "rad_shift_slide7"]);
+          if (variant === "ratexp_even") {
+            // Slide 7 Ex 9: c(x + a)^(2/3) = d -> even numerator => ±!
+            const c = pick([1, 2, 3]), k = pick([2, 3, 4]), a = randNZ(-6, 6);
+            const rhs = c * k * k;
+            const r1 = k * k * k - a, r2 = -k * k * k - a;
+            const sol = formatFracSetTex([r1, r2]);
+            const eqTex = `${c === 1 ? "" : c}(${formatPolyTex([1, a])})^{2/3} = ${rhs}`;
+            return base({
+              variant,
+              prompt: `Solve the rational-exponent equation (watch the even numerator!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `${c > 1 ? `Divide by $${c}$ first, then ` : ""}raise both sides to the $3/2$ power with $\\pm$ because the numerator $2$ is even.`,
+              solution: `$(${formatPolyTex([1, a])})^{2/3} = ${k * k} \\implies ${formatPolyTex([1, a])} = \\pm (${k * k})^{3/2} = \\pm ${k * k * k} \\implies x \\in ${sol.tex}$.`,
+              docKey: "alg-equations",
+              workspaceLink: { mode: "algebra", state: { raw: `${c === 1 ? "" : `${c}*`}(${formatPolyStr([1, a])})^(2/3) = ${rhs}` } }
+            });
+          }
+          // sqrt(a x + b) = x + d (either 1 valid + 1 extraneous, or BOTH valid!)
+          const d = randNZ(-4, 4);
+          let r1, r2;
+          if (variant === "rad_lin_2valid") {
+            r1 = -d + randInt(0, 3);
+            r2 = r1 + randInt(1, 4);
+          } else {
+            r1 = -d + randInt(1, 6);
+            r2 = -d - randInt(1, 4);
+          }
+          const a = 2 * d + (r1 + r2);
+          const b = d * d - r1 * r2;
+          if (a === 0 || a < 0) return generateQuestion("c1_radical", diff);
+          const valid = [r1, r2].filter((r) => r + d >= 0 && a * r + b >= 0);
+          const sol = formatFracSetTex(valid);
+          const eqTex = variant === "rad_shift_slide7"
+            ? `\\sqrt{${formatPolyTex([a, b])}} ${d > 0 ? `- ${d}` : `+ ${Math.abs(d)}`} = x`
+            : `\\sqrt{${formatPolyTex([a, b])}} = ${formatPolyTex([1, d])}`;
+          return base({
+            variant,
+            prompt: `Solve the radical equation (filter any extraneous roots): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Isolate the radical, square both sides, solve the quadratic, and verify $${formatPolyTex([1, d])} \\ge 0$ in the original equation.`,
+            solution: `Squaring gives $${formatPolyTex([1, -(r1 + r2), r1 * r2])} = 0 \\implies x \\in \\{${r1}, ${r2}\\}$. Checking $${formatPolyTex([1, d])} \\ge 0$ leaves $${sol.tex}$.`,
             docKey: "alg-equations",
             workspaceLink: { mode: "algebra", state: { kind: "radical", a, b, c: 1, d } }
           });
         }
+
+        // HARD & EXTREME: Double radicals (square twice!), linear-inside rational exponents, and quadratic-in-sqrt(ax+b)
+        const isExt = diff === "extreme";
+        const variant = isExt
+          ? pick(["double_rad_diff_ext", "double_rad_sum_ext", "rad_recip_qform"])
+          : pick(["double_rad_diff", "double_rad_sum", "ratexp_lin_hard"]);
+
+        if (variant === "ratexp_lin_hard") {
+          const a = pick([2, 3]), b = randNZ(-5, 5), c = pick([2, 3]), e = randNZ(-5, 5), k = pick([2, 3]);
+          const rhs = c * k * k + e;
+          const r1 = new Frac(k * k * k - b, a), r2 = new Frac(-k * k * k - b, a);
+          const sol = formatFracSetTex([r1, r2]);
+          const ePart = e < 0 ? `- ${Math.abs(e)}` : `+ ${e}`;
+          const eqTex = `${c}(${formatPolyTex([a, b])})^{2/3} ${ePart} = ${rhs}`;
+          return base({
+            variant,
+            prompt: `Solve the rational-exponent equation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "All real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Isolate $(${formatPolyTex([a, b])})^{2/3} = ${k * k}$ first, then raise to the $3/2$ power with $\\pm$.`,
+            solution: `$(${formatPolyTex([a, b])})^{2/3} = ${k * k} \\implies ${formatPolyTex([a, b])} = \\pm ${k * k * k} \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `${c}*(${formatPolyStr([a, b])})^(2/3) ${ePart} = ${rhs}` } }
+          });
+        }
+
+        if (variant === "rad_recip_qform") {
+          // sqrt(a*x + b) + k/sqrt(a*x + b) = m -> u = sqrt(ax+b) > 0, u^2 - m*u + k = 0
+          const u1 = pick([1, 2, 3]), u2 = pick([2, 3, 4, 5]);
+          if (u1 === u2) return generateQuestion("c1_radical", diff);
+          const m = u1 + u2, k = u1 * u2;
+          const a = pick([1, 2]), b = randNZ(-5, 5);
+          const r1 = new Frac(u1 * u1 - b, a), r2 = new Frac(u2 * u2 - b, a);
+          const sol = formatFracSetTex([r1, r2]);
+          const radT = `\\sqrt{${formatPolyTex([a, b])}}`;
+          const eqTex = `${radT} + \\frac{${k}}{${radT}} = ${m}`;
+          return base({
+            variant,
+            prompt: `Solve the radical equation (hint: substitute $u = ${radT}$): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid real solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Multiply through by $${radT}$ (or set $u = ${radT} > 0$) to form $u^2 - ${m}u + ${k} = 0$.`,
+            solution: `Setting $u = ${radT}$ gives $(u - ${u1})(u - ${u2}) = 0 \\implies ${formatPolyTex([a, b])} \\in \\{${u1 * u1}, ${u2 * u2}\\} \\implies x \\in ${sol.tex}$.`,
+            docKey: "alg-equations",
+            workspaceLink: { mode: "algebra", state: { raw: `sqrt(${formatPolyStr([a, b])}) + ${k}/sqrt(${formatPolyStr([a, b])}) = ${m}` } }
+          });
+        }
+
+        // Double radical (Slide 7 Ex 8): sqrt(a x + b) ± sqrt(c x + d) = k
+        // Constructed backward from exact squares and solved analytically to catch BOTH roots!
+        const isSum = variant === "double_rad_sum" || variant === "double_rad_sum_ext";
+        const a = isExt ? pick([2, 3, 4]) : pick([1, 2, 3]);
+        const c = isExt ? pick([1, 2, 3]) : pick([1, 2]);
+        if (isExt && a === c) return generateQuestion("c1_radical", diff);
+        const x0 = randInt(-2, 6);
+        const u = randInt(2, 5), v = randInt(1, u - 1);
+        const k = isSum ? (u + v) : (u - v);
+        const b = u * u - a * x0, d = v * v - c * x0;
+        if (a === c && b === d) return generateQuestion("c1_radical", diff);
+        // Squaring twice: ((a-c)x + (b - d - k^2))^2 - 4 k^2 (c x + d) = 0
+        const D1 = a - c, D0 = b - d - k * k;
+        const P = D1 * D1;
+        const Q = 2 * D1 * D0 - 4 * k * k * c;
+        const candidates = [Frac.of(x0)];
+        if (P !== 0) {
+          const x1 = new Frac(-Q, P).sub(x0);
+          if (!x1.eq(x0)) candidates.push(x1);
+        }
+        // Strictly verify EVERY candidate in the original equation!
+        const valid = candidates.filter((xf) => {
+          const xv = xf.val();
+          const rad1 = a * xv + b, rad2 = c * xv + d;
+          if (rad1 < -1e-9 || rad2 < -1e-9) return false;
+          const lhs = isSum ? Math.sqrt(Math.max(0, rad1)) + Math.sqrt(Math.max(0, rad2)) : Math.sqrt(Math.max(0, rad1)) - Math.sqrt(Math.max(0, rad2));
+          return Math.abs(lhs - k) < 1e-6;
+        });
+        if (!valid.length) return generateQuestion("c1_radical", diff);
+        if (isExt && candidates.length === 2 && valid.length === 2 && Math.random() < 0.4) {
+          // Allow both 1-valid and 2-valid on extreme, just ensure denominator stays clean
+        }
+        if (valid.some((f) => f.d > 12n)) return generateQuestion("c1_radical", diff);
+        const sol = formatFracSetTex(valid);
+        const sign = isSum ? "+" : "-";
+        const eqTex = `\\sqrt{${formatPolyTex([a, b])}} ${sign} \\sqrt{${formatPolyTex([c, d])}} = ${k}`;
+        const rawEq = `sqrt(${formatPolyStr([a, b])}) ${sign} sqrt(${formatPolyStr([c, d])}) = ${k}`;
+        const ext = candidates.filter((cf) => !valid.some((vf) => vf.eq(cf)));
         return base({
-          prompt: `Solve the radical equation (filter any extraneous roots): $$${eqT}$$`,
-          promptClean: `Solve $${eqT}$.`,
+          variant,
+          prompt: `Solve the double-radical equation (square twice and check every candidate!): $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "e.g. 4", fmt: "set", expected: [r1] }],
-          answerTex: `\\{${r1}\\}`,
-          hint: `Square both sides, solve the resulting quadratic, and verify $x + ${d} \\ge 0$ in the original equation.`,
-          solution: `Squaring gives $${formatPolyTex([1, -(r1 + r2), r1 * r2])} = 0$, giving candidates $x = ${r1}$${r2 !== r1 ? ` and $x = ${r2}$` : ""}. Checking $x + ${d} \\ge 0$: $${r1} + ${d} = ${r1 + d} \\ge 0$ (valid)${r2 !== r1 ? `, while $${r2} + ${d} = ${r2 + d} < 0$ (extraneous)` : ""}.`,
+          fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Isolate $\\sqrt{${formatPolyTex([a, b])}} = ${k} ${isSum ? "-" : "+"} \\sqrt{${formatPolyTex([c, d])}}$, square once, isolate the remaining radical, square again, and verify in the original equation.`,
+          solution: `Squaring twice produces candidate${candidates.length > 1 ? "s" : ""} $${candidates.map((f) => f.tex()).join(", ")}$. Checking in the original equation${ext.length ? ` rejects extraneous $${ext.map((f) => f.tex()).join(", ")}$ and` : ""} confirms $x \\in ${sol.tex}$.`,
           docKey: "alg-equations",
-          workspaceLink: { mode: "algebra", state: { kind: "radical", a, b, c: 1, d } }
+          workspaceLink: { mode: "algebra", state: { raw: rawEq } }
+        });
+      }
+
+      case "c1_lin_ineq": {
+        if (diff === "easy") {
+          const variant = pick(["lin_neg_flip", "lin_brackets_ineq", "comp3_pos"]);
+          if (variant === "lin_neg_flip") {
+            // Slide 10 Ex 1: -a*x + b op c
+            const a = -pick([2, 3, 4, 5, 6]), b = randNZ(-9, 9), c = randInt(-12, 18);
+            const op = pick(["<", "<=", ">", ">="]);
+            const iv = solveLinIneqExact(a, b, op, c);
+            const res = formatIntvResult(iv);
+            const eqTex = `${formatPolyTex([a, b])} ${opToTex(op)} ${c}`;
+            return base({
+              variant,
+              prompt: `Solve the linear inequality and write the solution in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a]", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Remember to reverse the inequality sign when dividing by the negative coefficient $${a}$.`,
+              solution: `$${a}x ${opToTex(op)} ${c - b} \\implies x ${opToTex(flipIneqOp(op))} ${new Frac(c - b, a).tex()} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { raw: `${formatPolyStr([a, b])} ${op} ${c}` } }
+            });
+          }
+          if (variant === "lin_brackets_ineq") {
+            const a = pick([2, 3, 4]), b = randNZ(-5, 5), c = pick([5, 6, 7]), d = randNZ(-8, 8);
+            const op = pick(["<", "<=", ">", ">="]);
+            // a(x + b) op c x + d => (a - c)x op d - a*b
+            const iv = solveLinIneqExact(a - c, a * b, op, d);
+            const res = formatIntvResult(iv);
+            const eqTex = `${a}(${formatPolyTex([1, b])}) ${opToTex(op)} ${formatPolyTex([c, d])}`;
+            return base({
+              variant,
+              prompt: `Solve the linear inequality in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. [a, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Distribute, gather $x$ terms on one side, and flip the inequality if dividing by a negative number.`,
+              solution: `$${formatPolyTex([a - c, 0])} ${opToTex(op)} ${d - a * b} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { raw: `${a}*(${formatPolyStr([1, b])}) ${op} ${formatPolyStr([c, d])}` } }
+            });
+          }
+          // comp3_pos: lo < a*x + b <= hi (a > 0)
+          const a = pick([2, 3, 4]), b = randNZ(-6, 6);
+          const lo = randInt(-9, 2), hi = lo + randInt(4, 12);
+          const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+          const iv = intersectIntvLists(solveLinIneqExact(a, b, flipIneqOp(op1), lo), solveLinIneqExact(a, b, op2, hi));
+          const res = formatIntvResult(iv);
+          const eqTex = `${lo} ${opToTex(op1)} ${formatPolyTex([a, b])} ${opToTex(op2)} ${hi}`;
+          return base({
+            variant,
+            prompt: `Solve the three-part compound inequality in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (a, b]", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Subtract $${b}$ from all three parts, then divide all three parts by $${a}$.`,
+            solution: `$${lo - b} ${opToTex(op1)} ${a}x ${opToTex(op2)} ${hi - b} \\implies ${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `${lo} ${op1} ${formatPolyStr([a, b])} ${op2} ${hi}` } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["frac_lin_slide10", "comp3_neg_slide11", "comp_and_or"]);
+          if (variant === "frac_lin_slide10") {
+            // Slide 10 Ex 2: (x + a)/d1 - (b*x + c)/d2 <= -x/d3
+            const [d1, d2, d3] = pick([[3, 6, 2], [2, 6, 3], [2, 4, 4], [3, 12, 4]]);
+            const lcd = d2;
+            const m1 = lcd / d1, m2 = lcd / d2, m3 = lcd / d3;
+            const a = randNZ(-5, 5), b = pick([2, 3]), c = randNZ(-5, 5);
+            const op = pick(["<", "<=", ">", ">="]);
+            // m1(x+a) - m2(bx+c) op -m3*x => (m1 - m2*b + m3)x + (m1*a - m2*c) op 0
+            const netA = m1 - m2 * b + m3;
+            const netB = m1 * a - m2 * c;
+            if (netA === 0) return generateQuestion("c1_lin_ineq", diff);
+            const iv = solveLinIneqExact(netA, netB, op, 0);
+            const res = formatIntvResult(iv);
+            const eqTex = `\\frac{${formatPolyTex([1, a])}}{${d1}} - \\frac{${formatPolyTex([b, c])}}{${d2}} ${opToTex(op)} -\\frac{x}{${d3}}`;
+            return base({
+              variant,
+              prompt: `Clear fractions and solve the inequality in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a]", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Multiply every term by the positive LCD $${lcd}$, distribute the minus sign carefully, and flip the inequality if the final $x$-coefficient is negative.`,
+              solution: `Multiplying by $${lcd}$ gives $${formatPolyTex([netA, netB])} ${opToTex(op)} 0 \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { raw: `(${formatPolyStr([1, a])})/${d1} - (${formatPolyStr([b, c])})/${d2} ${op} -x/${d3}` } }
+            });
+          }
+          if (variant === "comp3_neg_slide11") {
+            // Slide 11 Ex 5: lo < -a*x + b <= hi (flips BOTH signs!)
+            const a = -pick([2, 3, 4]), b = randNZ(-5, 9);
+            const lo = randInt(-6, 5), hi = lo + randInt(4, 10);
+            const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+            const iv = intersectIntvLists(solveLinIneqExact(a, b, flipIneqOp(op1), lo), solveLinIneqExact(a, b, op2, hi));
+            const res = formatIntvResult(iv);
+            const eqTex = `${lo} ${opToTex(op1)} ${formatPolyTex([a, b])} ${opToTex(op2)} ${hi}`;
+            return base({
+              variant,
+              prompt: `Solve the three-part inequality (watch the negative coefficient!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. [a, b)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Subtract $${b}$ from all three parts, then divide by $${a}$ and reverse BOTH inequality signs.`,
+              solution: `$${lo - b} ${opToTex(op1)} ${a}x ${opToTex(op2)} ${hi - b}$. Dividing by $${a}$ flips both signs, giving $${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { raw: `${lo} ${op1} ${formatPolyStr([a, b])} ${op2} ${hi}` } }
+            });
+          }
+          // comp_and_or: Slide 11 Ex 3 & 4
+          const isAnd = Math.random() < 0.55;
+          const d1 = pick([2, 3]), d2 = pick([2, 3, 5]);
+          const a1 = pick([1, 2]), b1 = randNZ(-5, 5), c1 = randInt(-3, 5);
+          const a2 = pick([1, 2, 3]), b2 = randNZ(-5, 5), c2 = randInt(-3, 5);
+          const op1 = isAnd ? pick(["<=", "<"]) : pick(["<=", "<"]);
+          const op2 = isAnd ? pick([">=", ">"]) : pick([">=", ">", "<"]);
+          const iv1 = solveLinIneqExact(new Frac(a1, d1), new Frac(b1, d1), op1, c1);
+          const iv2 = solveLinIneqExact(new Frac(a2, d2), new Frac(b2, d2), op2, c2);
+          const combined = isAnd ? intersectIntvLists(iv1, iv2) : unionIntvLists(iv1, iv2);
+          // Avoid single-point degenerate intervals
+          if (combined.some((iv) => iv.lo !== -Infinity && iv.hi !== Infinity && endCmp(iv.lo, iv.hi) === 0)) {
+            return generateQuestion("c1_lin_ineq", diff);
+          }
+          const res = formatIntvResult(combined);
+          const ineq1Tex = `\\frac{${formatPolyTex([a1, b1])}}{${d1}} ${opToTex(op1)} ${c1}`;
+          const ineq2Tex = `\\frac{${formatPolyTex([a2, b2])}}{${d2}} ${opToTex(op2)} ${c2}`;
+          const word = isAnd ? "\\text{and}" : "\\text{or}";
+          return base({
+            variant,
+            prompt: `Solve the compound inequality and write the result in interval notation: $$${ineq1Tex} \\quad ${word} \\quad ${ineq2Tex}$$`,
+            promptClean: `Solve $${ineq1Tex} \\; ${word} \\; ${ineq2Tex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, or 'no solution'", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Solve each inequality separately, then take their ${isAnd ? "**intersection** ($\\cap$)" : "**union** ($\\cup$)"}.`,
+            solution: `First gives $${formatIntvResult(iv1).tex}$ and second gives $${formatIntvResult(iv2).tex}$. Their ${isAnd ? "intersection" : "union"} is $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `(${formatPolyStr([a1, b1])})/${d1} ${op1} ${c1}` } }
+          });
+        }
+
+        // HARD & EXTREME: x on ALL THREE sides (must split into 2 inequalities and intersect!), fractional 3-part with negative middle, or negative-slope compound AND/OR
+        const isExt = diff === "extreme";
+        const variant = isExt
+          ? pick(["three_sided_frac", "three_sided_x_all", "comp_and_or_neg"])
+          : pick(["three_sided_x_all", "comp3_frac_neg", "comp_and_or_neg"]);
+
+        if (variant === "comp3_frac_neg") {
+          const m = pick([2, 3, 4]), a = -pick([2, 3, 5]), b = randNZ(-7, 7);
+          const lo = randInt(-5, 1), hi = lo + randInt(3, 8);
+          const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+          const iv = intersectIntvLists(solveLinIneqExact(new Frac(a, m), new Frac(b, m), flipIneqOp(op1), lo), solveLinIneqExact(new Frac(a, m), new Frac(b, m), op2, hi));
+          const res = formatIntvResult(iv);
+          const eqTex = `${lo} ${opToTex(op1)} \\frac{${formatPolyTex([a, b])}}{${m}} ${opToTex(op2)} ${hi}`;
+          return base({
+            variant,
+            prompt: `Solve the fractional compound inequality in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. [a, b)", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Multiply all three sides by $${m}$, subtract $${b}$, then divide by $${a}$ (reversing both signs).`,
+            solution: `$${lo * m} ${opToTex(op1)} ${formatPolyTex([a, b])} ${opToTex(op2)} ${hi * m} \\implies ${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `${lo} ${op1} (${formatPolyStr([a, b])})/${m} ${op2} ${hi}` } }
+          });
+        }
+        if (variant === "comp_and_or_neg") {
+          const isAnd = Math.random() < 0.5;
+          const a1 = -pick([2, 3, 4]), b1 = randNZ(-7, 7), c1 = randInt(-6, 8);
+          const a2 = -pick([2, 3, 5]), b2 = randNZ(-7, 7), c2 = randInt(-6, 8);
+          const op1 = pick(["<", "<=", ">", ">="]), op2 = pick(["<", "<=", ">", ">="]);
+          const iv1 = solveLinIneqExact(a1, b1, op1, c1);
+          const iv2 = solveLinIneqExact(a2, b2, op2, c2);
+          const combined = isAnd ? intersectIntvLists(iv1, iv2) : unionIntvLists(iv1, iv2);
+          if (combined.some((iv) => iv.lo !== -Infinity && iv.hi !== Infinity && endCmp(iv.lo, iv.hi) === 0)) {
+            return generateQuestion("c1_lin_ineq", diff);
+          }
+          const res = formatIntvResult(combined);
+          const word = isAnd ? "\\text{and}" : "\\text{or}";
+          const eqTex = `${formatPolyTex([a1, b1])} ${opToTex(op1)} ${c1} \\quad ${word} \\quad ${formatPolyTex([a2, b2])} ${opToTex(op2)} ${c2}`;
+          return base({
+            variant,
+            prompt: `Solve the compound inequality (simplify unions/intersections completely): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, or 'no solution'", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Solve both inequalities (flipping when dividing by negatives), then simplify their ${isAnd ? "intersection" : "union"} — it may collapse to one ray, $(-\\infty, \\infty)$, or $\\emptyset$.`,
+            solution: `Individual solutions: $${formatIntvResult(iv1).tex}$ and $${formatIntvResult(iv2).tex}$. Their ${isAnd ? "intersection" : "union"} simplifies to $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `${formatPolyStr([a1, b1])} ${op1} ${c1}` } }
+          });
+        }
+        // three_sided_x_all or three_sided_frac: ax + b op1 cx + d op2 ex + f
+        const d1 = variant === "three_sided_frac" ? pick([2, 3]) : 1;
+        const d2 = variant === "three_sided_frac" ? pick([2, 3, 4]) : 1;
+        const a = randNZ(-3, 3), c = randNZ(-4, 4), e = randNZ(-3, 3);
+        const aF = new Frac(a, d1), cF = new Frac(c, d2), eF = Frac.of(e);
+        if (aF.eq(cF) || cF.eq(eF)) return generateQuestion("c1_lin_ineq", diff);
+        const b = randNZ(-6, 6), d = randNZ(-6, 6), f = randNZ(-6, 6);
+        const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+        const iv1 = solveLinIneqExact(aF.sub(cF), new Frac(b, d1).sub(new Frac(d, d2)), op1, 0);
+        const iv2 = solveLinIneqExact(cF.sub(eF), new Frac(d, d2).sub(f), op2, 0);
+        const combined = intersectIntvLists(iv1, iv2);
+        if (combined.some((iv) => iv.lo !== -Infinity && iv.hi !== Infinity && endCmp(iv.lo, iv.hi) === 0)) {
+          return generateQuestion("c1_lin_ineq", diff);
+        }
+        // Keep mostly non-empty (~80% non-empty)
+        if (!combined.length && Math.random() < 0.75) return generateQuestion("c1_lin_ineq", diff);
+        const res = formatIntvResult(combined);
+        const leftT = d1 === 1 ? formatPolyTex([a, b]) : `\\frac{${formatPolyTex([a, b])}}{${d1}}`;
+        const midT = d2 === 1 ? formatPolyTex([c, d]) : `\\frac{${formatPolyTex([c, d])}}{${d2}}`;
+        const rightT = formatPolyTex([e, f]);
+        const eqTex = `${leftT} ${opToTex(op1)} ${midT} ${opToTex(op2)} ${rightT}`;
+        return base({
+          variant,
+          prompt: `Split into two simultaneous inequalities and solve in interval notation: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$ in interval notation.`,
+          inputType: "interval",
+          fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, or 'no solution'", fmt: "interval", expected: res.str }],
+          answerTex: res.tex,
+          hint: `Because $x$ appears in the outer expressions, split into ($${leftT} ${opToTex(op1)} ${midT}$) AND ($${midT} ${opToTex(op2)} ${rightT}$), then intersect.`,
+          solution: `Left inequality gives $${formatIntvResult(iv1).tex}$ and right gives $${formatIntvResult(iv2).tex}$. Intersecting yields $${res.tex}$.`,
+          docKey: "alg-inequalities",
+          workspaceLink: { mode: "algebra", state: { raw: `${formatPolyStr([a, b])} ${op1} ${formatPolyStr([c, d])}` } }
         });
       }
 
       case "c1_abs_ineq": {
-        const a = diff === "easy" ? 1 : (diff === "normal" ? pick([2, 3]) : pick([-2, -3, 2, 3]));
-        const b = randNZ(-6, 6);
-        const c = diff === "extreme" ? pick([-4, 0, 5]) : randInt(2, 9);
+        if (diff === "easy") {
+          const a = pick([1, 2, 3]), b = randNZ(-6, 6), c = randInt(2, 9);
+          const op = pick(["<", "<=", ">", ">="]);
+          const iv = solveAbsIneqExact(a, b, op, c);
+          const res = formatIntvResult(iv);
+          const eqTex = `|${formatPolyTex([a, b])}| ${opToTex(op)} ${c}`;
+          return base({
+            variant: op.startsWith("<") ? "abs_lt_easy" : "abs_gt_easy",
+            prompt: `Solve the absolute value inequality in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: op.startsWith("<") ? `Rewrite $|u| ${opToTex(op)} ${c}$ as $-${c} ${opToTex(op)} u ${opToTex(op)} ${c}$.` : `Split $|u| ${opToTex(op)} ${c}$ into $u ${opToTex(flipIneqOp(op))} -${c}$ OR $u ${opToTex(op)} ${c}$.`,
+            solution: `Solving yields $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c, op } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["abs_shift_slide13", "abs_neg_inner", "abs_frac_inner"]);
+          if (variant === "abs_frac_inner") {
+            const d = pick([2, 3, 4]), a = pick([1, 2, 3]), b = randNZ(-6, 6), c = randInt(2, 6);
+            const op = pick(["<", "<=", ">", ">="]);
+            const iv = solveAbsIneqExact(new Frac(a, d), new Frac(b, d), op, c);
+            const res = formatIntvResult(iv);
+            const eqTex = `\\left|\\frac{${formatPolyTex([a, b])}}{${d}}\\right| ${opToTex(op)} ${c}`;
+            return base({
+              variant,
+              prompt: `Solve the absolute value inequality in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. [a, b]", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Multiply both sides by $${d}$ so $|${formatPolyTex([a, b])}| ${opToTex(op)} ${c * d}$, then split.`,
+              solution: `$|${formatPolyTex([a, b])}| ${opToTex(op)} ${c * d} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c: c * d, op } }
+            });
+          }
+          if (variant === "abs_shift_slide13") {
+            // Slide 13 Ex 6: p|ax + b| + q op r
+            const p = pick([2, 3, 4]), a = pick([1, 2, 3]), b = randNZ(-6, 6), q = randNZ(-7, 7);
+            const c = randInt(2, 8), r = p * c + q;
+            const op = pick(["<", "<=", ">", ">="]);
+            const iv = solveAbsIneqExact(a, b, op, c);
+            const res = formatIntvResult(iv);
+            const qPart = q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`;
+            const eqTex = `${p}|${formatPolyTex([a, b])}| ${qPart} ${opToTex(op)} ${r}`;
+            return base({
+              variant,
+              prompt: `Isolate the absolute value and solve in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Isolate $|${formatPolyTex([a, b])}| ${opToTex(op)} ${c}$ first before splitting.`,
+              solution: `Isolating gives $|${formatPolyTex([a, b])}| ${opToTex(op)} ${c} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c, op } }
+            });
+          }
+          const a = -pick([2, 3, 4]), b = randNZ(-7, 7), c = randInt(2, 9);
+          const op = pick(["<", "<=", ">", ">="]);
+          const iv = solveAbsIneqExact(a, b, op, c);
+          const res = formatIntvResult(iv);
+          const eqTex = `|${formatPolyTex([a, b])}| ${opToTex(op)} ${c}`;
+          return base({
+            variant,
+            prompt: `Solve the absolute value inequality (watch the negative $x$-coefficient!): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a) U (b, inf)", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Note $|${formatPolyTex([a, b])}| = |${formatPolyTex([-a, -b])}|$, or flip inequality signs when dividing by $${a}$.`,
+            solution: `Solving $|${formatPolyTex([a, b])}| ${opToTex(op)} ${c}$ yields $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c, op } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["annulus_slide13", "neg_mult_slide13", "edge_case_abs"]);
+          if (variant === "annulus_slide13") {
+            // Slide 13 Ex 8: m < |ax + b| <= n -> TWO disjoint intervals!
+            const a = pick([1, 2, 3]), b = randNZ(-6, 6);
+            const m = randInt(1, 5), n = m + randInt(3, 6);
+            const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+            const iv = intersectIntvLists(solveAbsIneqExact(a, b, flipIneqOp(op1), m), solveAbsIneqExact(a, b, op2, n));
+            const res = formatIntvResult(iv);
+            const eqTex = `${m} ${opToTex(op1)} |${formatPolyTex([a, b])}| ${opToTex(op2)} ${n}`;
+            return base({
+              variant,
+              prompt: `Solve the double-bounded absolute value inequality in interval notation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation (use U)", placeholder: "Interval notation, e.g. [a, b) U (c, d]", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Rewrite as two branches: $-${n} ${opToTex(op2)} ${formatPolyTex([a, b])} ${opToTex(op1)} -${m}$ OR $${m} ${opToTex(op1)} ${formatPolyTex([a, b])} ${opToTex(op2)} ${n}$.`,
+              solution: `Solving both $-${n} ${opToTex(op2)} ${formatPolyTex([a, b])} ${opToTex(op1)} -${m}$ and $${m} ${opToTex(op1)} ${formatPolyTex([a, b])} ${opToTex(op2)} ${n}$ gives $${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { raw: `${m} ${op1} |${formatPolyStr([a, b])}| ${op2} ${n}` } }
+            });
+          }
+          if (variant === "neg_mult_slide13") {
+            // Slide 13 Ex 7: r op -p|ax + b| + q -> isolate and flip!
+            const p = -pick([2, 3, 4]), a = pick([2, 3, 4]), b = randNZ(-6, 6), q = randInt(-5, 6);
+            const c = randInt(2, 7), r = p * c + q;
+            const op = pick(["<", "<=", ">", ">="]);
+            // r op p|ax+b| + q  <=>  p|ax+b| flip(op) r - q  <=>  |ax+b| op (r - q)/p = c  (two flips cancel!)
+            // Wait: verify! r >= -2|3y+1| <=> -2|3y+1| <= r <=> |3y+1| >= r/(-2) = c!
+            const effOp = op; // r op p|u| + q => (r-q) op p|u| => since p < 0, (r-q)/p flip(op) |u| => |u| op c!
+            const iv = solveAbsIneqExact(a, b, effOp, c);
+            const res = formatIntvResult(iv);
+            const qPart = q === 0 ? "" : (q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`);
+            const eqTex = `${r} ${opToTex(op)} ${p}|${formatPolyTex([a, b])}| ${qPart}`.trim();
+            return base({
+              variant,
+              prompt: `Solve the absolute value inequality (watch the negative multiplier!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Isolate $|${formatPolyTex([a, b])}|$ by dividing by $${p}$ and reversing the inequality direction.`,
+              solution: `Isolating gives $|${formatPolyTex([a, b])}| ${opToTex(effOp)} ${c} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c, op: effOp } }
+            });
+          }
+          // edge_case_abs: |ax+b| > 0 (punctured line), or p|ax+b| + q op r with negative RHS (all reals or empty set)
+          const a = pick([2, 3]), b = randNZ(-6, 6);
+          const kind = pick(["punctured", "all_reals", "empty"]);
+          if (kind === "punctured") {
+            const iv = solveAbsIneqExact(a, b, ">", 0);
+            const res = formatIntvResult(iv);
+            const eqTex = `|${formatPolyTex([a, b])}| > 0`;
+            return base({
+              variant,
+              prompt: `Solve the absolute value inequality (check the zero point carefully!): $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a) U (a, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `$|u| > 0$ holds for every $x$ EXCEPT where $u = 0$.`,
+              solution: `$|${formatPolyTex([a, b])}| > 0$ holds whenever $${formatPolyTex([a, b])} \\ne 0$, i.e. $x \\ne ${new Frac(-b, a).tex()} \\implies ${res.tex}$.`,
+              docKey: "alg-inequalities",
+              workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c: 0, op: ">" } }
+            });
+          }
+          const cNeg = -randInt(2, 6), q = randInt(4, 9), r = cNeg + q;
+          const op = kind === "all_reals" ? pick([">", ">="]) : pick(["<", "<="]);
+          const iv = solveAbsIneqExact(a, b, op, cNeg);
+          const res = formatIntvResult(iv);
+          const eqTex = `|${formatPolyTex([a, b])}| + ${q} ${opToTex(op)} ${r}`;
+          return base({
+            variant,
+            prompt: `Solve the absolute value inequality in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, or 'no solution'", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Isolate $|${formatPolyTex([a, b])}|$ first — notice the right side becomes negative!`,
+            solution: `$|${formatPolyTex([a, b])}| ${opToTex(op)} ${cNeg}$ is ${kind === "all_reals" ? "always true" : "never true"}, so the solution is $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c: cNeg, op } }
+          });
+        }
+
+        // EXTREME: shifted/scaled double-bounded annulus, |ax+b| op |cx+d| (square both sides!), or k - p|(ax+b)/d| op r
+        const variant = pick(["annulus_shifted", "abs_vs_abs_ineq", "neg_frac_abs"]);
+        if (variant === "abs_vs_abs_ineq") {
+          // |a x + b| op |c x + d| with a > 0, c > 0, a != c -> square both sides -> ((a-c)x+(b-d))((a+c)x+(b+d)) op 0
+          const a = pick([2, 3, 4]), c = pick([1, 2, 3]);
+          if (a === c) return generateQuestion("c1_abs_ineq", diff);
+          const b = randNZ(-6, 6), d = randNZ(-6, 6);
+          const r1 = new Frac(d - b, a - c), r2 = new Frac(-b - d, a + c);
+          if (r1.eq(r2)) return generateQuestion("c1_abs_ineq", diff);
+          const lo = endCmp(r1, r2) < 0 ? r1 : r2;
+          const hi = endCmp(r1, r2) < 0 ? r2 : r1;
+          const op = pick(["<", "<=", ">", ">="]);
+          const leadPos = (a * a - c * c) > 0;
+          const closed = op === "<=" || op === ">=";
+          const wantPos = op === ">" || op === ">=";
+          // Between lo and hi, sign is -sgn(L). Outside, sign is +sgn(L).
+          const outside = (leadPos && wantPos) || (!leadPos && !wantPos);
+          const iv = outside
+            ? [{ lb: "(", lo: -Infinity, hi: lo, rb: closed ? "]" : ")" }, { lb: closed ? "[" : "(", lo: hi, hi: Infinity, rb: ")" }]
+            : [{ lb: closed ? "[" : "(", lo, hi, rb: closed ? "]" : ")" }];
+          const res = formatIntvResult(iv);
+          const eqTex = `|${formatPolyTex([a, b])}| ${opToTex(op)} |${formatPolyTex([c, d])}|`;
+          return base({
+            variant,
+            prompt: `Solve the double absolute value inequality in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a) U (b, inf)", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Since both sides are non-negative, square both sides and factor $(u - v)(u + v) ${opToTex(op)} 0$, then use a sign chart.`,
+            solution: `Squaring gives $(${formatPolyTex([a - c, b - d])})(${formatPolyTex([a + c, b + d])}) ${opToTex(op)} 0$ with critical points $${lo.tex()}$ and $${hi.tex()}$. Sign analysis yields $${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `|${formatPolyStr([a, b])}| ${op} |${formatPolyStr([c, d])}|` } }
+          });
+        }
+        if (variant === "annulus_shifted") {
+          // m op1 p|ax + b| + q op2 n (p can be positive or negative!)
+          const p = pick([2, 3, -2]), a = pick([2, 3]), b = randNZ(-5, 5), q = randNZ(-6, 6);
+          const c1 = randInt(1, 3), c2 = c1 + randInt(2, 5);
+          const op1 = pick(["<", "<="]), op2 = pick(["<", "<="]);
+          let loVal, hiVal, iv;
+          if (p > 0) {
+            loVal = p * c1 + q; hiVal = p * c2 + q;
+            iv = intersectIntvLists(solveAbsIneqExact(a, b, flipIneqOp(op1), c1), solveAbsIneqExact(a, b, op2, c2));
+          } else {
+            // p < 0: p*c2 + q op1 p|u| + q op2 p*c1 + q => dividing by p flips: c2 flip(op1) |u| flip(op2) c1 => c1 op2 |u| op1 c2
+            loVal = p * c2 + q; hiVal = p * c1 + q;
+            iv = intersectIntvLists(solveAbsIneqExact(a, b, flipIneqOp(op2), c1), solveAbsIneqExact(a, b, op1, c2));
+          }
+          const res = formatIntvResult(iv);
+          const qPart = q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`;
+          const eqTex = `${loVal} ${opToTex(op1)} ${p}|${formatPolyTex([a, b])}| ${qPart} ${opToTex(op2)} ${hiVal}`;
+          return base({
+            variant,
+            prompt: `Isolate the absolute value and solve in interval notation: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Interval notation (use U)", placeholder: "Interval notation, e.g. [a, b) U (c, d]", fmt: "interval", expected: res.str }],
+            answerTex: res.tex,
+            hint: `Subtract $${q}$ from all three parts, divide by $${p}$${p < 0 ? " (flipping BOTH signs!)" : ""}, then solve the double-bounded absolute value inequality.`,
+            solution: `Isolating gives $${c1} ${opToTex(p > 0 ? op1 : op2)} |${formatPolyTex([a, b])}| ${opToTex(p > 0 ? op2 : op1)} ${c2} \\implies ${res.tex}$.`,
+            docKey: "alg-inequalities",
+            workspaceLink: { mode: "algebra", state: { raw: `${loVal} ${op1} ${p}*|${formatPolyStr([a, b])}| ${qPart} ${op2} ${hiVal}` } }
+          });
+        }
+        // neg_frac_abs: k - p|(ax + b)/d| op r
+        const k = randInt(2, 9), p = pick([2, 3]), d = pick([2, 3, 4]), a = pick([2, 3]), b = randNZ(-6, 6);
+        const c = randInt(1, 5), r = k - p * c;
         const op = pick(["<", "<=", ">", ">="]);
-        const res = analyzeAlgebra("abs_ineq", { a, b, c, op });
-        if (res.status === "Single point") return generateQuestion("c1_abs_ineq", diff);
+        // k - p|u| op r <=> -p|u| op r - k = -p*c <=> |u| flip(op) c
+        const effOp = flipIneqOp(op);
+        const iv = solveAbsIneqExact(new Frac(a, d), new Frac(b, d), effOp, c);
+        const res = formatIntvResult(iv);
+        const eqTex = `${k} - ${p}\\left|\\frac{${formatPolyTex([a, b])}}{${d}}\\right| ${opToTex(op)} ${r}`;
         return base({
-          prompt: `Solve the absolute value inequality and express the solution in interval notation: $$${res.eqTex}$$`,
-          promptClean: `Solve $${res.eqTex}$ in interval notation.`,
+          variant,
+          prompt: `Solve the absolute value inequality in interval notation: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$ in interval notation.`,
           inputType: "interval",
-          fields: [{ key: "ans", label: "Interval notation (use inf, U, or 'no solution')", placeholder: "e.g. (-inf, -1] U [4, inf)", fmt: "interval", expected: res.solStr }],
-          answerTex: res.solTex,
-          hint: op.startsWith("<") ? "For $|u| \\le c$ ($c>0$), rewrite as $-c \\le u \\le c$. Watch negative $a$ sign flips and $c \\le 0$ edge cases." : "For $|u| \\ge c$ ($c>0$), split into $u \\le -c$ OR $u \\ge c$. Watch $c \\le 0$ edge cases.",
-          solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → ") + ` ⇒ $${res.solTex}$.`,
+          fields: [{ key: "ans", label: "Interval notation", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: res.str }],
+          answerTex: res.tex,
+          hint: `Subtract $${k}$, divide by $-${p}$ (flipping the inequality), then multiply by $${d}$.`,
+          solution: `Isolating gives $\\left|\\frac{${formatPolyTex([a, b])}}{${d}}\\right| ${opToTex(effOp)} ${c} \\implies |${formatPolyTex([a, b])}| ${opToTex(effOp)} ${c * d} \\implies ${res.tex}$.`,
           docKey: "alg-inequalities",
-          workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c, op } }
+          workspaceLink: { mode: "algebra", state: { kind: "abs_ineq", a, b, c: c * d, op: effOp } }
         });
       }
 
@@ -2524,9 +4359,9 @@
           promptClean: `Find the center $(h, k)$ and radius $r$ of $${res.genTex}$.`,
           inputType: "number",
           fields: [
-            { key: "h", label: "Center h", placeholder: "e.g. -5", fmt: "number", expected: h },
-            { key: "k", label: "Center k", placeholder: "e.g. 3", fmt: "number", expected: k },
-            { key: "r", label: "Radius r", placeholder: "e.g. 3", fmt: "number", expected: r }
+            { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+            { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+            { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
           ],
           answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}${r === 0 ? " \\text{ (degenerate point)}" : ""}`,
           hint: A > 1 ? `Divide by ${A} first, then complete the square in both $x$ and $y$.` : `Group $x$ and $y$ terms and add $(D/2)^2$ and $(E/2)^2$ to both sides.`,
@@ -2556,8 +4391,8 @@
           promptClean: `Find $m$ and $b$ for the line $y = mx + b$ through $(${x1}, ${y1})$ ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
           inputType: "number",
           fields: [
-            { key: "m", label: "Slope m", placeholder: "e.g. -2/3", fmt: "number", expected: mTarget.val() },
-            { key: "b", label: "y-intercept b", placeholder: "e.g. 5/3", fmt: "number", expected: bTarget.val() }
+            { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: mTarget.val() },
+            { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bTarget.val() }
           ],
           answerTex: `m = ${mTarget.tex()}, \\quad b = ${bTarget.tex()}`,
           hint: isPerp ? `Extract $m_1 = ${mOrig.tex()}$, take the negative reciprocal $m_2 = -1/m_1$, then solve $b = y_1 - m_2 x_1$.` : `Parallel lines share equal slope $m = ${mOrig.tex()}$.`,
@@ -2574,7 +4409,7 @@
             prompt: `Write the domain of $f(x) = \\sqrt{x ${c < 0 ? "+" : "-"} ${Math.abs(c)}}$ in interval notation.`,
             promptClean: `Find the domain of $f(x) = \\sqrt{x ${c < 0 ? "+" : "-"} ${Math.abs(c)}}$.`,
             inputType: "interval",
-            fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "e.g. [3, inf)", fmt: "interval", expected: `[${c}, inf)` }],
+            fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, inf)", fmt: "interval", expected: `[${c}, inf)` }],
             answerTex: `[${c}, \\infty)`,
             hint: `An even-index radical requires radicand $\\ge 0$.`,
             solution: `Require $x ${c < 0 ? "+" : "-"} ${Math.abs(c)} \\ge 0 \\implies x \\ge ${c}$, so domain is $[${c}, \\infty)$.`,
@@ -2591,7 +4426,7 @@
           prompt: `Given $${comp.fTex}$ and $${comp.gTex}$, find the exact domain of the composite function $(f \\circ g)(x)$ in interval notation.`,
           promptClean: `For $${comp.fTex}$ and $${comp.gTex}$, write the domain of $(f \\circ g)(x)$ in interval notation.`,
           inputType: "interval",
-          fields: [{ key: "ans", label: "Domain of (f o g)(x)", placeholder: "e.g. [2, 11) U (11, inf)", fmt: "interval", expected: comp.domainStr }],
+          fields: [{ key: "ans", label: "Domain of (f o g)(x)", placeholder: "Interval notation, e.g. [a, b) U (b, inf)", fmt: "interval", expected: comp.domainStr }],
           answerTex: comp.domainTex,
           hint: `Two-stage domain rule: $x$ must be in $\\text{Dom}(g)$ AND $g(x)$ must be in $\\text{Dom}(f)$ (never drop inner poles after simplifying!).`,
           solution: comp.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → ") + ` ⇒ $${comp.domainTex}$.`,
@@ -2632,7 +4467,7 @@
           prompt: `Given $f(x) = ${formatPolyTex([A, B, C])}$, compute the exact value of the difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0.tex()}$.`,
           promptClean: `For $f(x) = ${formatPolyTex([A, B, C])}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0.tex()}$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Difference quotient", placeholder: "e.g. -5/2", fmt: "number", expected: dqVal.val() }],
+          fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dqVal.val() }],
           answerTex: dqVal.tex(),
           hint: `First simplify $\\frac{f(x+h)-f(x)}{h} = ${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$, then substitute $x$ and $h$.`,
           solution: `Expanding $f(x+h)-f(x)$ and canceling $h$ yields $${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$. At $x=${x0}, h=${h0.tex()}$, this equals $${dqVal.tex()}$.`,
@@ -2652,8 +4487,8 @@
           promptClean: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a, b, c])}$.`,
           inputType: "number",
           fields: [
-            { key: "h", label: "Vertex h", placeholder: "e.g. -2", fmt: "number", expected: h.val() },
-            { key: "k", label: "Vertex k", placeholder: "e.g. 5", fmt: "number", expected: k }
+            { key: "h", label: "Vertex h", placeholder: "Exact integer or fraction", fmt: "number", expected: h.val() },
+            { key: "k", label: "Vertex k", placeholder: "Exact integer or fraction", fmt: "number", expected: k }
           ],
           answerTex: `\\left(${h.tex()},\\; ${k}\\right)`,
           hint: `Use $h = -\\frac{b}{2a}$ and $k = f(h)$, or complete the square.`,
@@ -2676,7 +4511,7 @@
             prompt: `Find the value of $k$ such that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ is a factor of $f(x) = x^3${aTerm} + kx${bTerm}$.`,
             promptClean: `Determine $k$ so that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ divides $f(x) = x^3${aTerm} + kx${bTerm}$.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Value of k", placeholder: "e.g. -5", fmt: "number", expected: kVal }],
+            fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kVal }],
             answerTex: `k = ${kVal}`,
             hint: `By the Factor Theorem, $(x - c)$ is a factor iff $f(c) = 0$.`,
             solution: `Set $f(${c}) = (${c})^3 + (${a})(${c})^2 + k(${c}) + (${b}) = 0 \\implies ${c}k = ${c * kVal} \\implies k = ${kVal}$.`,
@@ -2693,7 +4528,7 @@
           prompt: `Use the Remainder Theorem (or synthetic division) to find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$.`,
           promptClean: `Find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Remainder f(c)", placeholder: "e.g. -14", fmt: "number", expected: rem.val() }],
+          fields: [{ key: "ans", label: "Remainder f(c)", placeholder: "Exact integer or fraction", fmt: "number", expected: rem.val() }],
           answerTex: rem.tex(),
           hint: `Watch for missing powers of $x$ (insert $0$ in synthetic division), or evaluate $f(${c})$ directly.`,
           solution: `By the Remainder Theorem, $R = f(${c}) = ${rem.tex()}$.`,
@@ -2721,7 +4556,7 @@
           prompt: `Find all distinct real zeros of $f(x) = ${formatPolyTex(P)}$.`,
           promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "e.g. -2, 1/2, 3", fmt: "set", expected: roots }],
+          fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: roots }],
           answerTex: `\\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}`,
           hint: `Use the Rational Zero Theorem ($\\pm p/q$), test a root via synthetic division, then factor the remaining quadratic.`,
           solution: `Testing rational zeros and depressing to a quadratic yields zeros $\\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}$.`,
@@ -2744,7 +4579,7 @@
             prompt: `Using the discriminant method ($f(x) = a \\implies \\Delta \\ge 0$), find the exact **maximum value** $f_{\\max}$ of $$${res.origTex}$$`,
             promptClean: `Find the exact maximum value $f_{\\max}$ of $${res.origTex}$.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Exact maximum value (e.g. (-3+sqrt(58))/2)", placeholder: "e.g. (-3+sqrt(58))/2", fmt: "number", expected: res.discExtrema.fMaxVal }],
+            fields: [{ key: "ans", label: "Exact maximum value (use sqrt)", placeholder: "Exact radical expression, e.g. (a+sqrt(b))/c", fmt: "number", expected: res.discExtrema.fMaxVal }],
             answerTex: res.discExtrema.fMaxTex,
             hint: `Set $f(x) = a$, multiply by $x^2 + 1 > 0$, collect as a quadratic in $x$, and require $\\Delta(a) \\ge 0$.`,
             solution: `Requiring $\\Delta(a) = ${res.discExtrema.deltaPolyTex} \\ge 0$ bounds $a \\in [${res.discExtrema.fMinTex},\\; ${res.discExtrema.fMaxTex}]$, so $f_{\\max} = ${res.discExtrema.fMaxTex}$.`,
@@ -2769,8 +4604,8 @@
           promptClean: `Find the vertical asymptote $x = v$ and horizontal asymptote $y = h$ of $${res.origTex}$.`,
           inputType: "number",
           fields: [
-            { key: "va", label: "Vertical asymptote x =", placeholder: "e.g. 3", fmt: "number", expected: va },
-            { key: "ha", label: "Horizontal asymptote y =", placeholder: "e.g. 2", fmt: "number", expected: aLead }
+            { key: "va", label: "Vertical asymptote x =", placeholder: "Exact integer or fraction", fmt: "number", expected: va },
+            { key: "ha", label: "Horizontal asymptote y =", placeholder: "Exact integer or fraction", fmt: "number", expected: aLead }
           ],
           answerTex: `\\text{VA: } x = ${va}, \\quad \\text{HA: } y = ${aLead}${diff !== "easy" ? ` \\text{ (hole at } x = ${hole}\\text{)}` : ""}`,
           hint: `Factor numerator and denominator first! Common factors produce **holes**, not vertical asymptotes.`,
@@ -2801,7 +4636,7 @@
           prompt: `Solve the ${denStr === "1" ? "polynomial" : "rational"} inequality using a sign chart (interval notation): $$${exprT}$$`,
           promptClean: `Solve $${exprT}$ in interval notation.`,
           inputType: "interval",
-          fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "e.g. (-inf, -2] U (3, inf)", fmt: "interval", expected: solStr }],
+          fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U (b, inf)", fmt: "interval", expected: solStr }],
           answerTex: res.ineqSolTex,
           hint: `Find all zeros (numerator) and poles (denominator). Never include a denominator pole with a closed bracket!`,
           solution: `Sign chart test across critical points $${res.crits.map((c) => c.tex).join(", ")}$ yields $${res.ineqSolTex}$.`,
@@ -2822,7 +4657,7 @@
           prompt: `For the one-to-one function $${res.fTex}$, find $f^{-1}(${xTest})$.`,
           promptClean: `Given $${res.fTex}$, compute $f^{-1}(${xTest})$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: `Exact value of f⁻¹(${xTest})`, placeholder: "e.g. -7/3", fmt: "number", expected: ansF.val() }],
+          fields: [{ key: "ans", label: `Exact value of f⁻¹(${xTest})`, placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
           answerTex: ansF.tex(),
           hint: `Either find the formula $${res.invTex}$ first, or solve $f(y) = ${xTest}$ directly for $y$.`,
           solution: `Solving $f(y) = ${xTest}$ (or substituting into $${res.invTex}$) gives $f^{-1}(${xTest}) = ${ansF.tex()}$.`,
@@ -2840,7 +4675,7 @@
             prompt: `Evaluate the exact logarithm without a calculator: $$\\log_{${b}}\\left(${arg.tex()}\\right)$$`,
             promptClean: `Evaluate $\\log_{${b}}\\left(${arg.tex()}\\right)$.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Exact value", placeholder: "e.g. -2", fmt: "number", expected: k }],
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
             answerTex: String(k),
             hint: `Ask: what power of ${b} equals $${arg.tex()}$?`,
             solution: `Since $${b}^{${k}} = ${arg.tex()}$, $\\log_{${b}}\\left(${arg.tex()}\\right) = ${k}$.`,
@@ -2856,7 +4691,7 @@
             prompt: `Evaluate exactly using the Change-of-Base formula: $$(\\log_{${b1}} ${mid})(\\log_{${mid}} ${top})$$`,
             promptClean: `Compute $(\\log_{${b1}} ${mid})(\\log_{${mid}} ${top})$.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Exact value", placeholder: "e.g. 3", fmt: "number", expected: k }],
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
             answerTex: String(k),
             hint: `Rewrite both factors with $\\ln$: $\\frac{\\ln ${mid}}{\\ln ${b1}} \\cdot \\frac{\\ln ${top}}{\\ln ${mid}}$.`,
             solution: `$\\frac{\\ln ${mid}}{\\ln ${b1}} \\cdot \\frac{\\ln ${top}}{\\ln ${mid}} = \\log_{${b1}}(${top}) = \\log_{${b1}}(${b1}^{${k}}) = ${k}$.`,
@@ -2872,7 +4707,7 @@
           prompt: `Condense into a single logarithm and evaluate exactly: $$\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$$`,
           promptClean: `Evaluate $\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact value", placeholder: "e.g. 4", fmt: "number", expected: k }],
+          fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
           answerTex: String(k),
           hint: `Apply the Quotient Property: $\\log_b A - \\log_b B - \\log_b C = \\log_b\\left(\\frac{A}{BC}\\right)$.`,
           solution: `$\\log_{${b}}\\left(\\frac{${big}}{${d1}\\cdot ${d2}}\\right) = \\log_{${b}}(${Math.pow(b, k)}) = ${k}$.`,
@@ -2892,7 +4727,7 @@
           prompt: `Solve the exact exponential equation: $$${b}^{${formatPolyTex([p, q])}} = ${rhs.tex()}$$`,
           promptClean: `Solve $${b}^{${formatPolyTex([p, q])}} = ${rhs.tex()}$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact solution x", placeholder: "e.g. 5/2", fmt: "number", expected: ans.val() }],
+          fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
           answerTex: ans.tex(),
           hint: `Express $${rhs.tex()}$ as a power of $${b}$ and equate exponents.`,
           solution: `$${b}^{${formatPolyTex([p, q])}} = ${b}^{${k}} \\implies ${formatPolyTex([p, q])} = ${k} \\implies x = ${ans.tex()}$.`,
@@ -2915,7 +4750,7 @@
           prompt: `Solve the logarithmic equation and eliminate any extraneous roots: $$${res.eqTex}$$`,
           promptClean: `Solve $${res.eqTex}$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "e.g. 4", fmt: "set", expected: [item.valid] }],
+          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values", fmt: "set", expected: [item.valid] }],
           answerTex: `\\{${item.valid}\\}`,
           hint: `Condense using $\\log_b u + \\log_b v = \\log_b(uv)$, solve the quadratic, and reject any root making an original log argument $\\le 0$.`,
           solution: `Condensing gives $(${formatPolyTex([1, item.s1])})(${formatPolyTex([1, item.s2])}) = ${Math.pow(item.b, item.rhs)}$, with candidates $x = ${item.valid}$ (valid) and $x = ${item.ext}$ (extraneous). Solution: $\\{${item.valid}\\}$.`,
@@ -2935,7 +4770,7 @@
               : `Convert $\\theta = ${deg}^\\circ$ to exact **radians**.`,
             promptClean: askRef ? `Find the reference angle $\\theta'$ in radians for $\\theta = ${u.radTex}$.` : `Convert $${deg}^\\circ$ to exact radians.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Radians (use pi)", placeholder: "e.g. pi/6 or 5pi/6", fmt: "number", expected: askRef ? (u.refDeg * Math.PI) / 180 : u.rad }],
+            fields: [{ key: "ans", label: "Radians (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: askRef ? (u.refDeg * Math.PI) / 180 : u.rad }],
             answerTex: askRef ? u.refRadTex : u.radTex,
             hint: askRef ? `Find the acute angle between the terminal side of $${u.radTex}$ and the $x$-axis.` : `Multiply degrees by $\\frac{\\pi}{180^\\circ}$.`,
             solution: askRef ? `Coterminal angle is $${u.cotermRadTex}$ (${u.quadrant}), so reference angle $\\theta' = ${u.refRadTex}$.` : `$${deg}^\\circ \\cdot \\frac{\\pi}{180^\\circ} = ${u.radTex}$.`,
@@ -2954,7 +4789,7 @@
           prompt: `A sector of a circle of radius $r = ${r}$ has central angle $\\theta = ${deg}^\\circ$. Find the exact **${askArea ? "sector area $A$" : "arc length $s$"}**.`,
           promptClean: `Find the exact ${askArea ? "area" : "arc length"} of a sector with $r = ${r}$ and $\\theta = ${deg}^\\circ$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: askArea ? "Exact area (use pi)" : "Exact arc length (use pi)", placeholder: "e.g. 4pi/3", fmt: "number", expected: coeffPi.val() * Math.PI }],
+          fields: [{ key: "ans", label: askArea ? "Exact area (use pi)" : "Exact arc length (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: coeffPi.val() * Math.PI }],
           answerTex: ansTex,
           hint: `First convert $\\theta = ${deg}^\\circ$ to radians ($${formatPiFracTex(deg, 180)}$), then apply $${askArea ? "A = \\frac{1}{2}r^2\\theta" : "s = r\\theta"}$.`,
           solution: `$\\theta = ${formatPiFracTex(deg, 180)}$ rad $\\implies ${askArea ? `A = \\frac{1}{2}(${r})^2(${formatPiFracTex(deg, 180)})` : `s = ${r}(${formatPiFracTex(deg, 180)})`} = ${ansTex}$.`,
@@ -2982,7 +4817,7 @@
           promptClean: `Evaluate $\\${fn}\\left(${u.radTex}\\right)$ exactly.`,
           inputType: "number",
           allowUndefined: true,
-          fields: [{ key: "ans", label: "Exact value (e.g. -sqrt(3)/2 or undefined)", placeholder: "e.g. -sqrt(3)/2", fmt: "number", expected: numVal }],
+          fields: [{ key: "ans", label: "Exact value (or 'undefined')", placeholder: "Exact radical/fraction or 'undefined'", fmt: "number", expected: numVal }],
           answerTex: ansT,
           hint: `Reduce to coterminal angle $${u.cotermRadTex}$ (${u.quadrant}), find reference angle $${u.refRadTex}$, and apply ASTC sign.`,
           solution: `Coterminal angle is $${u.cotermRadTex}$ (${u.quadrant}, ref $${u.refRadTex}$), giving $\\${fn}(${u.radTex}) = ${ansT}$.`,
@@ -3003,8 +4838,8 @@
           promptClean: `Identify the amplitude and period of $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$.`,
           inputType: "number",
           fields: [
-            { key: "amp", label: "Amplitude |A|", placeholder: "e.g. 4", fmt: "number", expected: Math.abs(A) },
-            { key: "per", label: "Period (use pi)", placeholder: "e.g. 2pi/3", fmt: "number", expected: per.val() * Math.PI }
+            { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
+            { key: "per", label: "Period (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: per.val() * Math.PI }
           ],
           answerTex: `\\text{Amplitude} = ${Math.abs(A)}, \\quad T = ${perTex}`,
           hint: `Amplitude is always positive ($|A|$), and period is $T = \\frac{2\\pi}{|B|}$.`,
@@ -3033,7 +4868,7 @@
           promptClean: `Evaluate $${fnTex}\\left(${item.xT}\\right)$ in radians (or write undefined).`,
           inputType: "number",
           allowUndefined: true,
-          fields: [{ key: "ans", label: "Exact angle in radians (or undefined)", placeholder: "e.g. -pi/6 or undefined", fmt: "number", expected: item.ans }],
+          fields: [{ key: "ans", label: "Exact angle in radians (or 'undefined')", placeholder: "Exact multiple of pi, or 'undefined'", fmt: "number", expected: item.ans }],
           answerTex: item.ansT,
           hint: `Check domain $[-1,1]$ for $\\sin^{-1}/\\cos^{-1}$, and obey restricted ranges: $\\sin^{-1} \\in [-\\frac{\\pi}{2},\\frac{\\pi}{2}]$, $\\cos^{-1} \\in [0,\\pi]$, $\\tan^{-1} \\in (-\\frac{\\pi}{2},\\frac{\\pi}{2})$.`,
           solution: item.ans === "undefined"
@@ -3055,7 +4890,7 @@
           prompt: `Use a sum or difference identity to find the exact value of $$\\${fn}\\left(${diff === "hard" || diff === "extreme" ? res.radTex : `${angleDeg}^\\circ`}\\right)$$`,
           promptClean: `Find the exact value of $\\${fn}(${diff === "hard" || diff === "extreme" ? res.radTex : `${angleDeg}^\\circ`})$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "e.g. (sqrt(6)+sqrt(2))/4", fmt: "number", expected: expVal }],
+          fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: expVal }],
           answerTex: res.ansTex,
           hint: `Split $${angleDeg}^\\circ$ into two special angles (e.g. $45^\\circ \\pm 30^\\circ$ or $210^\\circ + 45^\\circ$).`,
           solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → "),
@@ -3075,8 +4910,8 @@
             promptClean: `Rewrite $${res.exprTex}$ as $k\\sin(x + \\alpha)$ ($k > 0$) and give $k$ and $\\cos\\alpha$.`,
             inputType: "number",
             fields: [
-              { key: "k", label: "Amplitude k", placeholder: "e.g. 13", fmt: "number", expected: t[2] },
-              { key: "ca", label: "cos(α) = A/k", placeholder: "e.g. 5/13", fmt: "number", expected: t[0] / t[2] }
+              { key: "k", label: "Amplitude k", placeholder: "Exact positive value", fmt: "number", expected: t[2] },
+              { key: "ca", label: "cos(α) = A/k", placeholder: "Exact fraction", fmt: "number", expected: t[0] / t[2] }
             ],
             answerTex: `k = ${t[2]}, \\quad \\cos\\alpha = ${new Frac(t[0], t[2]).tex()}`,
             hint: `Use $k = \\sqrt{A^2 + B^2}$, $\\cos\\alpha = A/k$, and $\\sin\\alpha = B/k$.`,
@@ -3097,8 +4932,8 @@
           promptClean: `Given $\\sin\\theta = ${res.sinTex}$ in Quadrant ${pyth[2]}, compute $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
           inputType: "number",
           fields: [
-            { key: "s2", label: "sin(2θ)", placeholder: "e.g. -24/25", fmt: "number", expected: 2 * sVal * cVal },
-            { key: "c2", label: "cos(2θ)", placeholder: "e.g. 7/25", fmt: "number", expected: 1 - 2 * sVal * sVal }
+            { key: "s2", label: "sin(2θ)", placeholder: "Exact fraction", fmt: "number", expected: 2 * sVal * cVal },
+            { key: "c2", label: "cos(2θ)", placeholder: "Exact fraction", fmt: "number", expected: 1 - 2 * sVal * sVal }
           ],
           answerTex: `\\sin 2\\theta = ${res.sin2Tex}, \\quad \\cos 2\\theta = ${res.cos2Tex}`,
           hint: `First determine the sign of $\\cos\\theta$ in Quadrant ${pyth[2]}, then apply $\\sin 2\\theta = 2\\sin\\theta\\cos\\theta$ and $\\cos 2\\theta = 1 - 2\\sin^2\\theta$.`,
@@ -3132,7 +4967,7 @@
           prompt: `Solve the trigonometric equation over the interval $[0, 2\\pi)$: $$${item.eq}$$`,
           promptClean: `Solve $${item.eq}$ on $[0, 2\\pi)$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Solutions in [0, 2π) (comma-separated, use pi or 'no solution')", placeholder: "e.g. pi/6, 5pi/6", fmt: "set", expected: item.ans }],
+          fields: [{ key: "ans", label: "Solutions in [0, 2π) (comma-separated, use pi or 'no solution')", placeholder: "Comma-separated multiples of pi, or 'no solution'", fmt: "set", expected: item.ans }],
           answerTex: item.ansT,
           hint: `For multiple angles $kx$, divide the general $+2n\\pi$ term by $k$ too. Never divide out a trig factor that could be $0$, and check domain exclusions for $\\tan x$.`,
           solution: `On $[0, 2\\pi)$, the exact solution set is $${item.ansT}$.`,
@@ -3156,11 +4991,27 @@
     if (!pool.length) pool = DRILL_TOPICS.map((t) => t.id);
 
     const qs = [];
+    const usedPrompts = new Set();
+    const usedVariants = new Set();
     // Shuffle pool order so topics spread evenly
     const shuffled = pool.slice().sort(() => Math.random() - 0.5);
     for (let i = 0; i < safeCount; i++) {
       const subId = shuffled[i % shuffled.length];
-      qs.push(generateQuestion(subId, diff));
+      let chosen = null;
+      // Prefer an unseen (subId, variant) and unseen prompt to guarantee variety
+      for (let attempt = 0; attempt < 18; attempt++) {
+        const cand = generateQuestion(subId, diff);
+        const vKey = cand.variant ? `${subId}:${cand.variant}` : null;
+        if (!usedPrompts.has(cand.prompt) && (!vKey || !usedVariants.has(vKey))) {
+          chosen = cand;
+          break;
+        }
+        if (!chosen && !usedPrompts.has(cand.prompt)) chosen = cand;
+      }
+      if (!chosen) chosen = generateQuestion(subId, diff);
+      usedPrompts.add(chosen.prompt);
+      if (chosen.variant) usedVariants.add(`${subId}:${chosen.variant}`);
+      qs.push(chosen);
     }
     return qs;
   }

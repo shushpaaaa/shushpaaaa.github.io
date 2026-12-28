@@ -1,4 +1,4 @@
-const CACHE_NAME = "calculuslab-v1.7.13";
+const CACHE_NAME = "calculuslab-v1.7.14";
 const CORE_ASSETS = [
   "./",
   "./index.html",
