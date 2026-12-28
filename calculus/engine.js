@@ -2143,10 +2143,13 @@
     const chunks = s.split(/\s*(?:U|u|or)\s*/);
     const out = [];
     for (const ch of chunks) {
-      const m = ch.trim().match(/^(\[|\()\s*([^,]+)\s*,\s*([^)\]]+)\s*(\]|\))$/);
+      const m = ch.trim().match(/^(\[|\()([\s\S]+)(\]|\))$/);
       if (!m) return null;
-      const lb = m[1], rb = m[4];
-      const loS = m[2].trim().toLowerCase(), hiS = m[3].trim().toLowerCase();
+      const lb = m[1], rb = m[3];
+      const parts = m[2].split(",");
+      if (parts.length !== 2) return null;
+      const loS = parts[0].trim().toLowerCase(), hiS = parts[1].trim().toLowerCase();
+      if (!loS || !hiS) return null;
       const lo = (loS === "-inf" || loS === "-infinity") ? -Infinity : parseMathValue(loS);
       const hi = (hiS === "inf" || hiS === "+inf" || hiS === "infinity" || hiS === "+infinity") ? Infinity : parseMathValue(hiS);
       if (lo === null || hi === null) return null;
