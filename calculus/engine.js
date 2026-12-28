@@ -2489,9 +2489,10 @@
     {
       id: "ch6_atrig", title: "Analytic trigonometry", section: "§6.1–6.5",
       subtypes: [
-        { id: "c6_sumdiff", label: "Sum & difference exact values", section: "§6.2", keywords: "sum difference 15 75 105 255 cos alpha minus beta" },
-        { id: "c6_aux_double", label: "k·sin(x+α), double & half-angle", section: "§6.2–6.3", keywords: "auxiliary angle double angle half angle power reducing quadrant" },
-        { id: "c6_trigeq", label: "Trigonometric equations on [0, 2π)", section: "§6.5", keywords: "trig equation solve interval multiple angle factoring root loss" }
+        { id: "c6_sumdiff", label: "Sum & difference identities", section: "§6.2", keywords: "sum difference 15 75 105 255 cos alpha minus beta quadrant" },
+        { id: "c6_aux_double", label: "k·sin(x+α), double & half-angle", section: "§6.2–6.3", keywords: "auxiliary angle double angle half angle triple quadruple power reducing quadrant" },
+        { id: "c6_prodsum", label: "Product-to-sum & sum-to-product", section: "§6.4", keywords: "product to sum sum to product trig identity evaluate solve" },
+        { id: "c6_trigeq", label: "Trigonometric equations on [0, 2π)", section: "§6.5", keywords: "trig equation solve interval multiple angle factoring root loss squaring extraneous" }
       ]
     }
   ];
@@ -4351,565 +4352,4768 @@
         });
       }
 
+      // ---------------------------------------------------------------------
+      // MODULE 2 (§2.1–2.8): LINES, CIRCLES & FUNCTIONS — OVERHAULED
+      // ---------------------------------------------------------------------
       case "c2_circle": {
-        const h = randNZ(-6, 6), k = randNZ(-6, 6);
-        const r = diff === "extreme" ? 0 : randInt(2, 7);
-        const A = (diff === "hard" || diff === "extreme") ? pick([2, 3]) : 1;
-        const D = -2 * A * h, E = -2 * A * k, F = A * (h * h + k * k - r * r);
-        const res = analyzeLinesCircles("circle", { A, D, E, F });
+        if (diff === "easy") {
+          const variant = pick(["circ_std_read", "dist_midpoint", "circ_gen_monic"]);
+          if (variant === "circ_std_read") {
+            const h = randNZ(-7, 7), k = randNZ(-7, 7), r = randInt(2, 8);
+            const eqTex = `(${formatLinFactorTex(h, "x")})^2 + (${formatLinFactorTex(k, "y")})^2 = ${r * r}`;
+            return base({
+              variant,
+              prompt: `Identify the center $(h, k)$ and radius $r$ of the circle: $$${eqTex}$$`,
+              promptClean: `Find the center $(h, k)$ and radius $r$ of $${eqTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+                { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+                { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+              ],
+              answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}`,
+              hint: `Match $(x - h)^2 + (y - k)^2 = r^2$ — watch the signs on $h$ and $k$, and take $\\sqrt{${r * r}}$.`,
+              solution: `Comparing with $(x - h)^2 + (y - k)^2 = r^2$ gives $(h, k) = (${h}, ${k})$ and $r = \\sqrt{${r * r}} = ${r}$.`,
+              docKey: "geo-circles",
+              workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D: -2 * h, E: -2 * k, F: h * h + k * k - r * r } }
+            });
+          }
+          if (variant === "dist_midpoint") {
+            // Pythagorean triple distance + exact midpoint
+            const [dx0, dy0, dist] = pick([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 6, 10], [4, 3, 5]]);
+            const sx = pick([-1, 1]), sy = pick([-1, 1]);
+            const x1 = randInt(-5, 5), y1 = randInt(-5, 5);
+            const x2 = x1 + sx * dx0, y2 = y1 + sy * dy0;
+            const mx = new Frac(x1 + x2, 2), my = new Frac(y1 + y2, 2);
+            return base({
+              variant,
+              prompt: `For the segment joining $A(${x1}, ${y1})$ and $B(${x2}, ${y2})$, find the exact **distance** $d$ and midpoint $(x_m, y_m)$.`,
+              promptClean: `Find the distance $d$ and midpoint $(x_m, y_m)$ between $(${x1}, ${y1})$ and $(${x2}, ${y2})$.`,
+              inputType: "number",
+              fields: [
+                { key: "d", label: "Distance d", placeholder: "Positive number", fmt: "number", expected: dist },
+                { key: "mx", label: "Midpoint x_m", placeholder: "Exact integer or fraction", fmt: "number", expected: mx.val() },
+                { key: "my", label: "Midpoint y_m", placeholder: "Exact integer or fraction", fmt: "number", expected: my.val() }
+              ],
+              answerTex: `d = ${dist}, \\quad M = \\left(${mx.tex()},\\; ${my.tex()}\\right)`,
+              hint: `Use $d = \\sqrt{(x_2-x_1)^2 + (y_2-y_1)^2}$ and $M = \\left(\\frac{x_1+x_2}{2}, \\frac{y_1+y_2}{2}\\right)$.`,
+              solution: `$d = \\sqrt{(${x2 - x1})^2 + (${y2 - y1})^2} = \\sqrt{${dist * dist}} = ${dist}$, and $M = \\left(${mx.tex()}, ${my.tex()}\\right)$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2, y2 } }
+            });
+          }
+          const h = randNZ(-6, 6), k = randNZ(-6, 6), r = randInt(2, 7);
+          const D = -2 * h, E = -2 * k, F = h * h + k * k - r * r;
+          const res = analyzeLinesCircles("circle", { A: 1, D, E, F });
+          return base({
+            variant,
+            prompt: `Complete the square on the circle equation to find its center $(h, k)$ and radius $r$: $$${res.genTex}$$`,
+            promptClean: `Find the center $(h, k)$ and radius $r$ of $${res.genTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+              { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+              { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+            ],
+            answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}`,
+            hint: `Group $x$ and $y$ terms and add $(D/2)^2$ and $(E/2)^2$ to both sides.`,
+            solution: `Standard form: $${res.stdTex}$, giving center $(${h}, ${k})$ and $r = ${r}$.`,
+            docKey: "geo-circles",
+            workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D, E, F } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["circ_diameter", "circ_nonmonic", "right_tri_x"]);
+          if (variant === "circ_diameter") {
+            // Slide 12 Ex 2: circle from diameter endpoints (x1, y1) and (x2, y2)
+            const [rx, ry, r] = pick([[3, 4, 5], [4, 3, 5], [5, 12, 13], [6, 8, 10], [0, 4, 4], [5, 0, 5]]);
+            const h = randInt(-4, 4), k = randInt(-4, 4);
+            const sx = pick([-1, 1]), sy = pick([-1, 1]);
+            const x1 = h - sx * rx, y1 = k - sy * ry;
+            const x2 = h + sx * rx, y2 = k + sy * ry;
+            return base({
+              variant,
+              prompt: `A circle has diameter endpoints $A(${x1}, ${y1})$ and $B(${x2}, ${y2})$. Find its center $(h, k)$ and radius $r$.`,
+              promptClean: `Find the center $(h, k)$ and radius $r$ of the circle with diameter endpoints $(${x1}, ${y1})$ and $(${x2}, ${y2})$.`,
+              inputType: "number",
+              fields: [
+                { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+                { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+                { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+              ],
+              answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}`,
+              hint: `The center is the midpoint of $AB$, and the radius is half the diameter length $\\frac{1}{2}|AB|$.`,
+              solution: `Midpoint gives $(h, k) = (${h}, ${k})$, and $r = \\sqrt{(${x2 - h})^2 + (${y2 - k})^2} = ${r}$.`,
+              docKey: "geo-circles",
+              workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D: -2 * h, E: -2 * k, F: h * h + k * k - r * r } }
+            });
+          }
+          if (variant === "right_tri_x") {
+            // Slide 6 Skill Practice: M(x1,y1), P(x2,y2), Q(x,y3) forms a right angle at P!
+            // (P - M) · (Q - P) = 0 => (x2-x1)(x-x2) + (y2-y1)(y3-y2) = 0
+            const x1 = randInt(-4, 2), y1 = randInt(-4, 2);
+            const dx = pick([2, 3, 4, -2, -3]), dy = pick([2, 3, 4, -2, -3]);
+            const x2 = x1 + dx, y2 = y1 + dy;
+            const t = randNZ(-2, 2);
+            const x3 = x2 - dy * t, y3 = y2 + dx * t;
+            return base({
+              variant,
+              prompt: `Find the value of $x$ so that the triangle with vertices $M(${x1}, ${y1})$, $P(${x2}, ${y2})$, and $Q(x, ${y3})$ has a **right angle at $P$**.`,
+              promptClean: `Find $x$ such that $\\angle MPQ = 90^\\circ$ for $M(${x1}, ${y1})$, $P(${x2}, ${y2})$, and $Q(x, ${y3})$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Value of x", placeholder: "Exact integer or fraction", fmt: "number", expected: x3 }],
+              answerTex: `x = ${x3}`,
+              hint: `Use perpendicular slopes $m_{MP} \\cdot m_{PQ} = -1$ (or Pythagoras $|MP|^2 + |PQ|^2 = |MQ|^2$).`,
+              solution: `$m_{MP} = \\frac{${dy}}{${dx}}$, so $m_{PQ} = \\frac{${y3 - y2}}{x - (${x2})} = -\\frac{${dx}}{${dy}} \\implies x = ${x3}$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2, y2, x3, y3 } }
+            });
+          }
+          const h = randNZ(-5, 5), k = randNZ(-5, 5), r = randInt(2, 6);
+          const A = pick([2, 3]);
+          const D = -2 * A * h, E = -2 * A * k, F = A * (h * h + k * k - r * r);
+          const res = analyzeLinesCircles("circle", { A, D, E, F });
+          return base({
+            variant,
+            prompt: `Divide out the leading coefficient and complete the square to find $(h, k)$ and $r$: $$${res.genTex}$$`,
+            promptClean: `Find the center $(h, k)$ and radius $r$ of $${res.genTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+              { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+              { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+            ],
+            answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}`,
+            hint: `Divide every term by $${A}$ first, then complete the square in $x$ and $y$.`,
+            solution: `Dividing by $${A}$ and completing the square gives $${res.stdTex}$, so center $(${h}, ${k})$ and $r = ${r}$.`,
+            docKey: "geo-circles",
+            workspaceLink: { mode: "geometry", state: { kind: "circle", A, D, E, F } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["circ_origin_dist", "circ_factored_slide15", "circ_frac_center"]);
+          if (variant === "circ_origin_dist") {
+            // Slide 14 Ex 5: shortest or longest distance from origin to circle!
+            const [h0, k0, oc] = pick([[3, 4, 5], [4, 3, 5], [6, 8, 10], [5, 12, 13], [8, 6, 10]]);
+            const h = h0 * pick([-1, 1]), k = k0 * pick([-1, 1]);
+            const r = randInt(1, oc - 2); // Origin strictly outside circle!
+            const askMax = Math.random() < 0.5;
+            const ans = askMax ? oc + r : oc - r;
+            const D = -2 * h, E = -2 * k, F = h * h + k * k - r * r;
+            const res = analyzeLinesCircles("circle", { A: 1, D, E, F });
+            return base({
+              variant,
+              prompt: `Find the **${askMax ? "longest" : "shortest"} distance** from the origin $(0, 0)$ to a point on the circle: $$${res.genTex}$$`,
+              promptClean: `Find the ${askMax ? "longest" : "shortest"} distance from $(0, 0)$ to the circle $${res.genTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: askMax ? "Longest distance" : "Shortest distance", placeholder: "Exact non-negative value", fmt: "number", expected: ans }],
+              answerTex: String(ans),
+              hint: `Complete the square to find center $C(h, k)$ and radius $r$, compute $d(O, C) = \\sqrt{h^2 + k^2}$, then ${askMax ? "add" : "subtract"} $r$.`,
+              solution: `Center is $C(${h}, ${k})$ and $r = ${r}$. Since $d(O, C) = \\sqrt{(${h})^2+(${k})^2} = ${oc}$, the ${askMax ? "longest" : "shortest"} distance is $${oc} ${askMax ? "+" : "-"} ${r} = ${ans}$.`,
+              docKey: "geo-circles",
+              workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D, E, F } }
+            });
+          }
+          if (variant === "circ_factored_slide15") {
+            // Slide 15 Ex 6: (x - x1)(x - x2) + (y - y1)(y - y2) = 0 -> diameter endpoints (x1, y1) and (x2, y2)!
+            const [rx, ry, r] = pick([[3, 4, 5], [4, 3, 5], [6, 8, 10], [5, 12, 13]]);
+            const h = randInt(-3, 4), k = randInt(-3, 4);
+            const x1 = h - rx, x2 = h + rx, y1 = k - ry, y2 = k + ry;
+            const eqTex = `(${formatLinFactorTex(x1, "x")})(${formatLinFactorTex(x2, "x")}) + (${formatLinFactorTex(y1, "y")})(${formatLinFactorTex(y2, "y")}) = 0`;
+            return base({
+              variant,
+              prompt: `Expand and complete the square to find the center $(h, k)$ and radius $r$ of the circle: $$${eqTex}$$`,
+              promptClean: `Find the center $(h, k)$ and radius $r$ of $${eqTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+                { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
+                { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+              ],
+              answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}`,
+              hint: `Expand both products into general form (or note that $(x-x_1)(x-x_2)+(y-y_1)(y-y_2)=0$ has diameter endpoints $(${x1}, ${y1})$ and $(${x2}, ${y2})$).`,
+              solution: `Expanding gives $(x - (${h}))^2 + (y - (${k}))^2 = ${r * r}$, so center $(${h}, ${k})$ and $r = ${r}$.`,
+              docKey: "geo-circles",
+              workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D: -2 * h, E: -2 * k, F: h * h + k * k - r * r } }
+            });
+          }
+          // Fractional center (h/2, k/2) from 2x^2 + 2y^2 + Dx + Ey + F = 0
+          const hn = pick([-5, -3, -1, 1, 3, 5]), kn = pick([-5, -3, -1, 1, 3, 5]);
+          const hF = new Frac(hn, 2), kF = new Frac(kn, 2);
+          const r = pick([2, 3, 4, 5]);
+          // 4(x - hn/2)^2 + 4(y - kn/2)^2 = 4 r^2 => 4x^2 + 4y^2 - 4*hn x - 4*kn y + (hn^2 + kn^2 - 4r^2) = 0
+          const A = 4, D = -4 * hn, E = -4 * kn, F = hn * hn + kn * kn - 4 * r * r;
+          const res = analyzeLinesCircles("circle", { A, D, E, F });
+          return base({
+            variant,
+            prompt: `Complete the square to find the exact center $(h, k)$ and radius $r$: $$${res.genTex}$$`,
+            promptClean: `Find $(h, k)$ and $r$ of $${res.genTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: hF.val() },
+              { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: kF.val() },
+              { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
+            ],
+            answerTex: `\\text{Center } \\left(${hF.tex()},\\; ${kF.tex()}\\right),\\; r = ${r}`,
+            hint: `Divide by $${A}$ first so the coefficients of $x^2$ and $y^2$ are $1$, then complete the square.`,
+            solution: `Dividing by $${A}$ yields $${res.stdTex}$, giving center $\\left(${hF.tex()}, ${kF.tex()}\\right)$ and $r = ${r}$.`,
+            docKey: "geo-circles",
+            workspaceLink: { mode: "geometry", state: { kind: "circle", A, D, E, F } }
+          });
+        }
+
+        // EXTREME: factored circle + shortest/longest origin dist (Slide 15 Ex 6!), parameter k for target radius/degeneracy, or radical origin distance
+        const variant = pick(["circ_factored_origin", "circ_param_k", "circ_origin_rad"]);
+        if (variant === "circ_factored_origin") {
+          const [h0, k0, oc] = pick([[3, 4, 5], [4, 3, 5], [5, 12, 13], [6, 8, 10]]);
+          const h = h0 * pick([-1, 1]), k = k0 * pick([-1, 1]);
+          const [rx, ry, r] = pick([[3, 4, 5], [1, 0, 1], [0, 3, 3], [2, 0, 2]]).map((v) => v);
+          if (r >= oc) return generateQuestion("c2_circle", diff);
+          const x1 = h - rx, x2 = h + rx, y1 = k - ry, y2 = k + ry;
+          if (rx === 0 || ry === 0) {
+            // Use genuine distinct factors: pick h, k with r = sqrt(rx^2+ry^2) < oc
+            const h2 = 3, k2 = 4, rx2 = 2, ry2 = 2; // oc = 5, r = 2*sqrt(2)
+            const askMax = Math.random() < 0.5;
+            const eqTex = `(${formatLinFactorTex(h2 - rx2, "x")})(${formatLinFactorTex(h2 + rx2, "x")}) + (${formatLinFactorTex(k2 - ry2, "y")})(${formatLinFactorTex(k2 + ry2, "y")}) = 0`;
+            const ansVal = askMax ? 5 + 2 * Math.SQRT2 : 5 - 2 * Math.SQRT2;
+            const ansTex = askMax ? `5 + 2\\sqrt{2}` : `5 - 2\\sqrt{2}`;
+            return base({
+              variant,
+              prompt: `Find the exact **${askMax ? "longest" : "shortest"} distance** from the origin $(0, 0)$ to the circle: $$${eqTex}$$`,
+              promptClean: `Find the exact ${askMax ? "longest" : "shortest"} distance from $(0, 0)$ to $${eqTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact distance (use sqrt)", placeholder: "Exact value using sqrt(...)", fmt: "number", expected: ansVal }],
+              answerTex: ansTex,
+              hint: `Find center $(h, k)$ and radius $r$, compute $d(O, C) = \\sqrt{h^2 + k^2}$, then ${askMax ? "add" : "subtract"} $r$.`,
+              solution: `Center is $(3, 4)$ so $d(O, C) = 5$, and $r = \\sqrt{2^2 + 2^2} = 2\\sqrt{2}$. Distance is $${ansTex}$.`,
+              docKey: "geo-circles",
+              workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D: -6, E: -8, F: 17 } }
+            });
+          }
+          const askMax = Math.random() < 0.5;
+          const ans = askMax ? oc + r : oc - r;
+          const eqTex = `(${formatLinFactorTex(x1, "x")})(${formatLinFactorTex(x2, "x")}) + (${formatLinFactorTex(y1, "y")})(${formatLinFactorTex(y2, "y")}) = 0`;
+          return base({
+            variant,
+            prompt: `Find the exact **${askMax ? "longest" : "shortest"} distance** from the origin $(0, 0)$ to the circle: $$${eqTex}$$`,
+            promptClean: `Find the exact ${askMax ? "longest" : "shortest"} distance from $(0, 0)$ to $${eqTex}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact distance", placeholder: "Exact non-negative value", fmt: "number", expected: ans }],
+            answerTex: String(ans),
+            hint: `Expand and complete the square to get center $C(${h}, ${k})$ and $r = ${r}$, then compute $|d(O, C) ${askMax ? "+" : "-"} r|$.`,
+            solution: `Center $C(${h}, ${k})$ has $d(O, C) = ${oc}$ and $r = ${r}$, so ${askMax ? "longest" : "shortest"} distance is $${oc} ${askMax ? "+" : "-"} ${r} = ${ans}$.`,
+            docKey: "geo-circles",
+            workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D: -2 * h, E: -2 * k, F: h * h + k * k - r * r } }
+          });
+        }
+        if (variant === "circ_param_k") {
+          const A = pick([1, 2, 3]), h = randNZ(-5, 5), k = randNZ(-5, 5);
+          const targetR = pick([0, 3, 4, 5]);
+          const cAns = A * (h * h + k * k - targetR * targetR);
+          const D = -2 * A * h, E = -2 * A * k;
+          const aStr = A === 1 ? "" : String(A);
+          const dStr = D < 0 ? `- ${Math.abs(D)}x` : `+ ${D}x`;
+          const eStr = E < 0 ? `- ${Math.abs(E)}y` : `+ ${E}y`;
+          const eqTex = `${aStr}x^2 + ${aStr}y^2 ${dStr} ${eStr} + c = 0`;
+          return base({
+            variant,
+            prompt: targetR === 0
+              ? `Find the constant $c$ so that $${eqTex}$ represents a **degenerate single point** ($r = 0$).`
+              : `Find the constant $c$ so that $${eqTex}$ is a circle of radius $r = ${targetR}$.`,
+            promptClean: targetR === 0 ? `Find $c$ so $${eqTex}$ is a single point.` : `Find $c$ so $${eqTex}$ has radius $r = ${targetR}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Constant c", placeholder: "Exact integer or fraction", fmt: "number", expected: cAns }],
+            answerTex: `c = ${cAns}`,
+            hint: `${A > 1 ? `Divide by $${A}$ first, then complete ` : "Complete "}the square and set the right-hand side equal to $r^2 = ${targetR * targetR}$.`,
+            solution: `Completing the square gives $(x - (${h}))^2 + (y - (${k}))^2 = ${h * h + k * k} - \\frac{c}{${A}} = ${targetR * targetR} \\implies c = ${cAns}$.`,
+            docKey: "geo-circles",
+            workspaceLink: { mode: "geometry", state: { kind: "circle", A, D, E, F: cAns } }
+          });
+        }
+        // circ_origin_rad: exact radical shortest/longest distance from origin (Slide 14 Ex 5 exact radical style!)
+        const h = randNZ(-5, 5), k = randNZ(-5, 5);
+        const ocSq = h * h + k * k;
+        if (Number.isInteger(Math.sqrt(ocSq)) || ocSq <= 9) return generateQuestion("c2_circle", diff);
+        const r = randInt(1, Math.floor(Math.sqrt(ocSq)) - 1);
+        const askMax = Math.random() < 0.5;
+        const { out, rem } = simplifyRadParts(ocSq);
+        const radTex = out === 1 ? `\\sqrt{${rem}}` : `${out}\\sqrt{${rem}}`;
+        const ansVal = askMax ? Math.sqrt(ocSq) + r : Math.sqrt(ocSq) - r;
+        const ansTex = askMax ? `${radTex} + ${r}` : `${radTex} - ${r}`;
+        const D = -2 * h, E = -2 * k, F = ocSq - r * r;
+        const res = analyzeLinesCircles("circle", { A: 1, D, E, F });
         return base({
-          prompt: `Complete the square on the circle equation to find its center $(h, k)$ and radius $r$: $$${res.genTex}$$`,
-          promptClean: `Find the center $(h, k)$ and radius $r$ of $${res.genTex}$.`,
+          variant,
+          prompt: `Find the exact **${askMax ? "longest" : "shortest"} distance** from the origin $(0, 0)$ to a point on: $$${res.genTex}$$`,
+          promptClean: `Find the exact ${askMax ? "longest" : "shortest"} distance from $(0, 0)$ to $${res.genTex}$.`,
           inputType: "number",
-          fields: [
-            { key: "h", label: "Center h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
-            { key: "k", label: "Center k", placeholder: "Exact integer or fraction", fmt: "number", expected: k },
-            { key: "r", label: "Radius r", placeholder: "Non-negative number", fmt: "number", expected: r }
-          ],
-          answerTex: `\\text{Center } (${h}, ${k}),\\; r = ${r}${r === 0 ? " \\text{ (degenerate point)}" : ""}`,
-          hint: A > 1 ? `Divide by ${A} first, then complete the square in both $x$ and $y$.` : `Group $x$ and $y$ terms and add $(D/2)^2$ and $(E/2)^2$ to both sides.`,
-          solution: `Standard form: $${res.stdTex}$, giving center $(${h}, ${k})$ and $r = ${r}$.`,
+          fields: [{ key: "ans", label: "Exact distance (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: ansVal }],
+          answerTex: ansTex,
+          hint: `Find center $C(h, k)$ and $r$, compute $d(O, C) = \\sqrt{h^2 + k^2}$, then take $d(O, C) ${askMax ? "+" : "-"} r$.`,
+          solution: `Center is $(${h}, ${k})$ with $r = ${r}$, so $d(O, C) = \\sqrt{${ocSq}} = ${radTex}$ and distance $= ${ansTex}$.`,
           docKey: "geo-circles",
-          workspaceLink: { mode: "geometry", state: { kind: "circle", A, D, E, F } }
+          workspaceLink: { mode: "geometry", state: { kind: "circle", A: 1, D, E, F } }
         });
       }
 
       case "c2_lines": {
-        const x1 = randInt(-4, 4), y1 = randInt(-5, 5);
-        const mNum = randNZ(-4, 4), mDen = diff === "easy" ? 1 : pick([2, 3, 4]);
-        const mOrig = new Frac(mNum, mDen);
-        const isPerp = diff !== "easy" && Math.random() < 0.6;
-        const mTarget = isPerp ? mOrig.inv().neg() : mOrig;
-        const bTarget = Frac.of(y1).sub(mTarget.mul(x1));
-        const bRand = randInt(-5, 5);
-        const stdA = mOrig.n < 0n ? -mOrig.n : mOrig.n;
-        const stdB = mOrig.n < 0n ? mOrig.d : -mOrig.d;
-        const stdAT = stdA === 1n ? "x" : `${stdA}x`;
-        const stdBT = `${stdB < 0n ? "-" : "+"} ${stdB < 0n ? (-stdB === 1n ? "" : -stdB) : (stdB === 1n ? "" : stdB)}y`;
-        const refEq = diff === "hard" || diff === "extreme"
-          ? `${stdAT} ${stdBT} = ${randInt(2, 9)}`
-          : `y = ${formatPolyTex([mOrig, bRand])}`;
+        if (diff === "easy") {
+          const variant = pick(["line_std_read", "line_pt_slope", "aroc_quad"]);
+          if (variant === "line_std_read") {
+            const A = randNZ(-6, 6), B = pick([2, 3, 4, -2, -3, -4]), C = randNZ(-12, 12);
+            const m = new Frac(-A, B), b = new Frac(C, B);
+            const eqTex = `${formatPolyTex([A, 0])} ${B < 0 ? `- ${Math.abs(B)}y` : `+ ${B}y`} = ${C}`;
+            return base({
+              variant,
+              prompt: `Rewrite $${eqTex}$ in slope-intercept form $y = mx + b$ and identify $m$ and $b$.`,
+              promptClean: `Find the slope $m$ and $y$-intercept $b$ of $${eqTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m.val() },
+                { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: b.val() }
+              ],
+              answerTex: `m = ${m.tex()}, \\quad b = ${b.tex()}`,
+              hint: `Solve for $y$: isolate $${B}y$ and divide every term by $${B}$.`,
+              solution: `$${B}y = ${formatPolyTex([-A, C])} \\implies y = ${formatPolyTex([m, b])}$, so $m = ${m.tex()}$ and $b = ${b.tex()}$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry", state: { raw: `${A}x + ${B}y = ${C}` } }
+            });
+          }
+          if (variant === "aroc_quad") {
+            // Slide 19 Ex 6: Average rate of change of f(x) = a x^2 + b x + c on [x1, x2]
+            const a = pick([1, 2, -1, -2]), b = randInt(-4, 4), c = randInt(-5, 5);
+            const x1 = randInt(-3, 2), x2 = x1 + randInt(1, 4);
+            const y1 = a * x1 * x1 + b * x1 + c, y2 = a * x2 * x2 + b * x2 + c;
+            const aroc = new Frac(y2 - y1, x2 - x1);
+            return base({
+              variant,
+              prompt: `Compute the **average rate of change** of $f(x) = ${formatPolyTex([a, b, c])}$ over the interval $[${x1},\\; ${x2}]$.`,
+              promptClean: `Find the average rate of change of $f(x) = ${formatPolyTex([a, b, c])}$ on $[${x1}, ${x2}]$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Average rate of change", placeholder: "Exact integer or fraction", fmt: "number", expected: aroc.val() }],
+              answerTex: aroc.tex(),
+              hint: `Evaluate $\\frac{f(${x2}) - f(${x1})}{${x2} - (${x1})}$.`,
+              solution: `$f(${x2}) = ${y2}$, $f(${x1}) = ${y1}$, so $\\frac{${y2} - (${y1})}{${x2 - x1}} = ${aroc.tex()}$.`,
+              docKey: "func-dq",
+              workspaceLink: { mode: "functions", state: { family: "quad", a, b: 1, h: 0, k: c } }
+            });
+          }
+          // Point-slope to slope-intercept
+          const x1 = randNZ(-5, 5), y1 = randNZ(-6, 6), m = randNZ(-5, 5);
+          const b = y1 - m * x1;
+          return base({
+            variant,
+            prompt: `Find the slope-intercept equation $y = mx + b$ of the line passing through $(${x1}, ${y1})$ with slope $m = ${m}$.`,
+            promptClean: `Find $m$ and $b$ for the line through $(${x1}, ${y1})$ with slope $${m}$.`,
+            inputType: "number",
+            fields: [
+              { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m },
+              { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: b }
+            ],
+            answerTex: `y = ${formatPolyTex([m, b])}`,
+            hint: `Use $y - y_1 = m(x - x_1)$ and solve for $y$.`,
+            solution: `$y - (${y1}) = ${m}(x - (${x1})) \\implies y = ${formatPolyTex([m, b])}$.`,
+            docKey: "geo-lines",
+            workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2: x1 + 1, y2: y1 + m } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["line_two_pts", "line_par_perp_si", "aroc_rat"]);
+          if (variant === "line_two_pts") {
+            const x1 = randInt(-5, 3), x2 = x1 + randNZ(2, 6);
+            const y1 = randInt(-6, 6), y2 = randInt(-6, 6);
+            const m = new Frac(y2 - y1, x2 - x1);
+            const b = Frac.of(y1).sub(m.mul(x1));
+            return base({
+              variant,
+              prompt: `Find the slope $m$ and $y$-intercept $b$ of the line passing through $(${x1}, ${y1})$ and $(${x2}, ${y2})$.`,
+              promptClean: `Find $m$ and $b$ for the line through $(${x1}, ${y1})$ and $(${x2}, ${y2})$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m.val() },
+                { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: b.val() }
+              ],
+              answerTex: `m = ${m.tex()}, \\quad b = ${b.tex()}`,
+              hint: `Compute $m = \\frac{y_2 - y_1}{x_2 - x_1}$ first, then $b = y_1 - m x_1$.`,
+              solution: `$m = \\frac{${y2} - (${y1})}{${x2} - (${x1})} = ${m.tex()}$, and $b = ${y1} - (${m.tex()})(${x1}) = ${b.tex()}$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2, y2 } }
+            });
+          }
+          if (variant === "aroc_rat") {
+            const k = randNZ(-6, 6), c = randInt(-3, 3);
+            let x1 = randInt(-2, 4), x2 = x1 + randInt(1, 4);
+            while (x1 + c === 0 || x2 + c === 0) { x1++; x2++; }
+            const y1 = new Frac(k, x1 + c), y2 = new Frac(k, x2 + c);
+            const aroc = y2.sub(y1).div(x2 - x1);
+            const fTex = `f(x) = \\frac{${k}}{${formatPolyTex([1, c])}}`;
+            return base({
+              variant,
+              prompt: `Find the exact **average rate of change** of $${fTex}$ over $[${x1},\\; ${x2}]$.`,
+              promptClean: `Compute the average rate of change of $${fTex}$ on $[${x1}, ${x2}]$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Average rate of change", placeholder: "Exact integer or fraction", fmt: "number", expected: aroc.val() }],
+              answerTex: aroc.tex(),
+              hint: `Compute $\\frac{f(${x2}) - f(${x1})}{${x2} - (${x1})}$ using exact fractions.`,
+              solution: `$f(${x2}) = ${y2.tex()}$, $f(${x1}) = ${y1.tex()}$, so $\\frac{${y2.tex()} - (${y1.tex()})}{${x2 - x1}} = ${aroc.tex()}$.`,
+              docKey: "func-dq",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          // Parallel / perpendicular to y = mx + b
+          const x1 = randInt(-4, 4), y1 = randInt(-5, 5);
+          const mOrig = new Frac(randNZ(-4, 4), pick([2, 3, 4]));
+          const isPerp = Math.random() < 0.6;
+          const mTarget = isPerp ? mOrig.inv().neg() : mOrig;
+          const bTarget = Frac.of(y1).sub(mTarget.mul(x1));
+          const refEq = `y = ${formatPolyTex([mOrig, randInt(-5, 5)])}`;
+          return base({
+            variant,
+            prompt: `Find $m$ and $b$ for the line through $(${x1}, ${y1})$ that is **${isPerp ? "perpendicular" : "parallel"}** to $${refEq}$.`,
+            promptClean: `Find $m$ and $b$ for $y = mx + b$ through $(${x1}, ${y1})$ ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
+            inputType: "number",
+            fields: [
+              { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: mTarget.val() },
+              { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bTarget.val() }
+            ],
+            answerTex: `m = ${mTarget.tex()}, \\quad b = ${bTarget.tex()}`,
+            hint: isPerp ? `Take the negative reciprocal of $${mOrig.tex()}$, then solve $b = y_1 - m x_1$.` : `Parallel lines share slope $m = ${mOrig.tex()}$.`,
+            solution: `Target slope is $m = ${mTarget.tex()}$ and $b = ${y1} - (${mTarget.tex()})(${x1}) = ${bTarget.tex()}$.`,
+            docKey: "geo-lines",
+            workspaceLink: { mode: "geometry", state: { kind: "points", x1: 0, y1: 0, x2: Number(mOrig.d), y2: Number(mOrig.n), x3: x1, y3: y1 } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["line_par_perp_std", "perp_bisector", "line_param_k"]);
+          if (variant === "perp_bisector") {
+            const x1 = randInt(-4, 2), y1 = randInt(-4, 3);
+            const dx = pick([2, 4, 6]), dy = pick([-4, -2, 2, 4]);
+            const x2 = x1 + dx, y2 = y1 + dy;
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            const mSeg = new Frac(dy, dx);
+            const mBis = mSeg.inv().neg();
+            const bBis = Frac.of(my).sub(mBis.mul(mx));
+            return base({
+              variant,
+              prompt: `Find the slope $m$ and $y$-intercept $b$ of the **perpendicular bisector** of the segment joining $A(${x1}, ${y1})$ and $B(${x2}, ${y2})$.`,
+              promptClean: `Find $m$ and $b$ for the perpendicular bisector of segment $A(${x1}, ${y1})$ to $B(${x2}, ${y2})$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: mBis.val() },
+                { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bBis.val() }
+              ],
+              answerTex: `m = ${mBis.tex()}, \\quad b = ${bBis.tex()}`,
+              hint: `Find the midpoint $M(${mx}, ${my})$ of $AB$ and take the negative reciprocal of slope $m_{AB} = ${mSeg.tex()}$.`,
+              solution: `Midpoint is $M(${mx}, ${my})$ and $m_{AB} = ${mSeg.tex()} \\implies m_\\perp = ${mBis.tex()} \\implies b = ${bBis.tex()}$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2, y2 } }
+            });
+          }
+          if (variant === "line_param_k") {
+            const A = pick([2, 3, 4, 5]), B = randNZ(-5, 5), C = randInt(2, 11);
+            const isPerp = Math.random() < 0.6;
+            const mRef = new Frac(-A, B);
+            const mNeed = isPerp ? mRef.inv().neg() : mRef;
+            const x1 = randInt(-3, 3), y1 = randInt(-4, 4), y2 = y1 + randNZ(-5, 5);
+            // (y2 - y1)/(k - x1) = mNeed => k = x1 + (y2 - y1)/mNeed
+            const kAns = Frac.of(x1).add(Frac.of(y2 - y1).div(mNeed));
+            const refEq = `${A}x ${B < 0 ? `- ${Math.abs(B)}y` : `+ ${B}y`} = ${C}`;
+            return base({
+              variant,
+              prompt: `Find the value of $k$ so that the line through $(${x1}, ${y1})$ and $(k, ${y2})$ is **${isPerp ? "perpendicular" : "parallel"}** to $${refEq}$.`,
+              promptClean: `Find $k$ so the line through $(${x1}, ${y1})$ and $(k, ${y2})$ is ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kAns.val() }],
+              answerTex: `k = ${kAns.tex()}`,
+              hint: `Read the slope $m_1 = ${mRef.tex()}$ from $${refEq}$, set $\\frac{${y2} - (${y1})}{k - (${x1})} = ${mNeed.tex()}$, and solve for $k$.`,
+              solution: `Required slope is $${mNeed.tex()}$, so $\\frac{${y2 - y1}}{k - (${x1})} = ${mNeed.tex()} \\implies k = ${kAns.tex()}$.`,
+              docKey: "geo-lines",
+              workspaceLink: { mode: "geometry" }
+            });
+          }
+          // Parallel/perpendicular to standard form Ax + By = C
+          const x1 = randInt(-5, 5), y1 = randInt(-5, 5);
+          const A = pick([2, 3, 4, 5]), B = randNZ(-5, 5), C = randInt(1, 11);
+          const mOrig = new Frac(-A, B);
+          const isPerp = Math.random() < 0.6;
+          const mTarget = isPerp ? mOrig.inv().neg() : mOrig;
+          const bTarget = Frac.of(y1).sub(mTarget.mul(x1));
+          const refEq = `${A}x ${B < 0 ? `- ${Math.abs(B)}y` : `+ ${B}y`} = ${C}`;
+          return base({
+            variant,
+            prompt: `Find $m$ and $b$ for the line passing through $(${x1}, ${y1})$ that is **${isPerp ? "perpendicular" : "parallel"}** to $${refEq}$.`,
+            promptClean: `Find $m$ and $b$ for $y = mx + b$ through $(${x1}, ${y1})$ ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
+            inputType: "number",
+            fields: [
+              { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: mTarget.val() },
+              { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bTarget.val() }
+            ],
+            answerTex: `m = ${mTarget.tex()}, \\quad b = ${bTarget.tex()}`,
+            hint: `Solve $${refEq}$ for $y$ to get $m_1 = ${mOrig.tex()}$, then find $m$ and $b$.`,
+            solution: `Slope of $${refEq}$ is $${mOrig.tex()}$, so $m = ${mTarget.tex()}$ and $b = ${bTarget.tex()}$.`,
+            docKey: "geo-lines",
+            workspaceLink: { mode: "geometry" }
+          });
+        }
+
+        // EXTREME: Foot of the perpendicular (projection of point onto line), AROC of radical function, or intersection of perpendicular bisector + axis
+        const variant = pick(["foot_perp", "aroc_sqrt", "collinear_k"]);
+        if (variant === "foot_perp") {
+          // Foot of perpendicular from P(px, py) to line Ax + By = C
+          const A = pick([1, 2, 3]), B = pick([-3, -2, -1, 1, 2, 3]);
+          const fx = randInt(-3, 3), fy = randInt(-3, 3);
+          const C = A * fx + B * fy;
+          const t = randNZ(-2, 2);
+          const px = fx + A * t, py = fy + B * t;
+          const lineTex = `${formatPolyTex([A, 0])} ${B < 0 ? `- ${Math.abs(B) === 1 ? "" : Math.abs(B)}y` : `+ ${B === 1 ? "" : B}y`} = ${C}`;
+          return base({
+            variant,
+            prompt: `Find the **foot of the perpendicular** $(x_0, y_0)$ dropped from the point $P(${px}, ${py})$ onto the line $${lineTex}$.`,
+            promptClean: `Find the intersection $(x_0, y_0)$ of $${lineTex}$ with the line through $P(${px}, ${py})$ perpendicular to it.`,
+            inputType: "number",
+            fields: [
+              { key: "x0", label: "x_0", placeholder: "Exact integer or fraction", fmt: "number", expected: fx },
+              { key: "y0", label: "y_0", placeholder: "Exact integer or fraction", fmt: "number", expected: fy }
+            ],
+            answerTex: `(${fx},\\; ${fy})`,
+            hint: `Write the equation of the perpendicular line through $P(${px}, ${py})$ (slope $${new Frac(B, A).tex()}$) and intersect it with $${lineTex}$.`,
+            solution: `Perpendicular line through $P(${px}, ${py})$ has slope $${new Frac(B, A).tex()}$. Solving the $2\\times 2$ linear system with $${lineTex}$ gives $(${fx}, ${fy})$.`,
+            docKey: "geo-lines",
+            workspaceLink: { mode: "geometry" }
+          });
+        }
+        if (variant === "aroc_sqrt") {
+          const a = pick([2, 3, 4]);
+          const u1 = pick([1, 2, 3]), u2 = u1 + pick([2, 3, 4]);
+          const x1 = randInt(-2, 3);
+          const b = u1 * u1 - a * x1;
+          const dxF = new Frac(u2 * u2 - u1 * u1, a);
+          const x2F = Frac.of(x1).add(dxF);
+          const aroc = Frac.of(u2 - u1).div(dxF);
+          return base({
+            variant,
+            prompt: `Compute the exact **average rate of change** of $f(x) = \\sqrt{${formatPolyTex([a, b])}}$ on $\\left[${x1},\\; ${x2F.tex()}\\right]$.`,
+            promptClean: `Find the average rate of change of $f(x) = \\sqrt{${formatPolyTex([a, b])}}$ on $\\left[${x1}, ${x2F.tex()}\\right]$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Average rate of change", placeholder: "Exact integer or fraction", fmt: "number", expected: aroc.val() }],
+            answerTex: aroc.tex(),
+            hint: `Evaluate $f(${x1}) = ${u1}$ and $f(${x2F.tex()}) = ${u2}$, then divide by $\\Delta x = ${dxF.tex()}$.`,
+            solution: `$\\frac{${u2} - ${u1}}{${x2F.tex()} - (${x1})} = \\frac{${u2 - u1}}{${dxF.tex()}} = ${aroc.tex()}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+        // collinear_k: 3 points (x1,y1), (x2,y2), (k, y3) collinear with fractional slope
+        const x1 = randInt(-4, 2), y1 = randInt(-4, 4);
+        const dx = pick([2, 3, 4, 5]), dy = randNZ(-5, 5);
+        const x2 = x1 + dx, y2 = y1 + dy;
+        const y3 = y1 + randNZ(-6, 6);
+        if (y3 === y2) return generateQuestion("c2_lines", diff);
+        const kAns = Frac.of(x1).add(new Frac((y3 - y1) * dx, dy));
         return base({
-          prompt: `Find the slope $m$ and $y$-intercept $b$ of the line passing through $(${x1}, ${y1})$ that is **${isPerp ? "perpendicular" : "parallel"}** to $${refEq}$.`,
-          promptClean: `Find $m$ and $b$ for the line $y = mx + b$ through $(${x1}, ${y1})$ ${isPerp ? "perpendicular" : "parallel"} to $${refEq}$.`,
+          variant,
+          prompt: `Find the exact value of $k$ so that the three points $(${x1}, ${y1})$, $(${x2}, ${y2})$, and $(k, ${y3})$ are **collinear**.`,
+          promptClean: `Find $k$ so $(${x1}, ${y1})$, $(${x2}, ${y2})$, and $(k, ${y3})$ lie on the same line.`,
           inputType: "number",
-          fields: [
-            { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: mTarget.val() },
-            { key: "b", label: "y-intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bTarget.val() }
-          ],
-          answerTex: `m = ${mTarget.tex()}, \\quad b = ${bTarget.tex()}`,
-          hint: isPerp ? `Extract $m_1 = ${mOrig.tex()}$, take the negative reciprocal $m_2 = -1/m_1$, then solve $b = y_1 - m_2 x_1$.` : `Parallel lines share equal slope $m = ${mOrig.tex()}$.`,
-          solution: `Given slope $m_1 = ${mOrig.tex()}$, target slope is $m = ${mTarget.tex()}$. Plugging $(${x1}, ${y1})$ gives $b = ${y1} - (${mTarget.tex()})(${x1}) = ${bTarget.tex()}$.`,
+          fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kAns.val() }],
+          answerTex: `k = ${kAns.tex()}`,
+          hint: `Equate the slope between the first two points with the slope to $(k, ${y3})$.`,
+          solution: `$\\frac{${dy}}{${dx}} = \\frac{${y3} - (${y1})}{k - (${x1})} \\implies k = ${kAns.tex()}$.`,
           docKey: "geo-lines",
-          workspaceLink: { mode: "geometry", state: { kind: "points", x1: 0, y1: 0, x2: Number(mOrig.d), y2: Number(mOrig.n), x3: x1, y3: y1 } }
+          workspaceLink: { mode: "geometry", state: { kind: "points", x1, y1, x2, y2 } }
         });
       }
 
       case "c2_domain": {
         if (diff === "easy") {
-          const c = randNZ(-6, 6);
+          const variant = pick(["dom_rad_signed", "dom_rat_quad", "piecewise_eval"]);
+          if (variant === "dom_rad_signed") {
+            const a = pick([1, 2, -1, -2]), b = randNZ(-7, 7);
+            const iv = solveLinIneqExact(a, b, ">=", 0);
+            const res = formatIntvResult(iv);
+            return base({
+              variant,
+              prompt: `Write the domain of $f(x) = \\sqrt{${formatPolyTex([a, b])}}$ in interval notation.`,
+              promptClean: `Find the domain of $f(x) = \\sqrt{${formatPolyTex([a, b])}}$.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Require the radicand $${formatPolyTex([a, b])} \\ge 0$${a < 0 ? " (flip the inequality when dividing by a negative!)" : ""}.`,
+              solution: `$${formatPolyTex([a, b])} \\ge 0 \\implies ${res.tex}$.`,
+              docKey: "func-domain",
+              workspaceLink: { mode: "functions", state: { family: "sqrt", a: 1, b: a, h: -b / a, k: 0 } }
+            });
+          }
+          if (variant === "dom_rat_quad") {
+            // Slide 12 Ex 8b: x / (x^2 - k^2)
+            const k = pick([2, 3, 4, 5]);
+            const solStr = `(-inf, -${k}) U (-${k}, ${k}) U (${k}, inf)`;
+            const solTex = `(-\\infty, -${k}) \\cup (-${k}, ${k}) \\cup (${k}, \\infty)`;
+            return base({
+              variant,
+              prompt: `Write the domain of $g(x) = \\dfrac{x + ${randInt(1, 5)}}{x^2 - ${k * k}}$ in interval notation.`,
+              promptClean: `Find the domain of $g(x) = \\dfrac{x + 1}{x^2 - ${k * k}}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (use U)", placeholder: "Interval notation, e.g. (-inf, a) U (a, b) U (b, inf)", fmt: "interval", expected: solStr }],
+              answerTex: solTex,
+              hint: `Exclude all zeros of the denominator $x^2 - ${k * k} = (x + ${k})(x - ${k}) = 0$.`,
+              solution: `Denominator vanishes at $x = \\pm ${k}$, so domain is $${solTex}$.`,
+              docKey: "func-domain",
+              workspaceLink: { mode: "rationals", state: { num: "1, 1", den: `1, 0, ${-k * k}` } }
+            });
+          }
+          // Piecewise evaluation
+          const cut = randInt(-2, 3);
+          const a1 = pick([2, 3, -2]), b1 = randNZ(-5, 5);
+          const c2 = randNZ(-4, 4);
+          const xA = cut - randInt(1, 3), xB = cut + randInt(0, 3);
+          const valA = a1 * xA + b1, valB = xB * xB + c2;
+          const totalV = valA + valB;
+          const pwTex = `f(x) = \\begin{cases} ${formatPolyTex([a1, b1])}, & x < ${cut} \\\\ ${formatPolyTex([1, 0, c2])}, & x \\ge ${cut} \\end{cases}`;
           return base({
-            prompt: `Write the domain of $f(x) = \\sqrt{x ${c < 0 ? "+" : "-"} ${Math.abs(c)}}$ in interval notation.`,
-            promptClean: `Find the domain of $f(x) = \\sqrt{x ${c < 0 ? "+" : "-"} ${Math.abs(c)}}$.`,
-            inputType: "interval",
-            fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, inf)", fmt: "interval", expected: `[${c}, inf)` }],
-            answerTex: `[${c}, \\infty)`,
-            hint: `An even-index radical requires radicand $\\ge 0$.`,
-            solution: `Require $x ${c < 0 ? "+" : "-"} ${Math.abs(c)} \\ge 0 \\implies x \\ge ${c}$, so domain is $[${c}, \\infty)$.`,
+            variant,
+            prompt: `For the piecewise function $$${pwTex}$$ compute the exact value of $f(${xA}) + f(${xB})$.`,
+            promptClean: `Given $${pwTex}$, evaluate $f(${xA}) + f(${xB})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: `Value of f(${xA}) + f(${xB})`, placeholder: "Exact integer or fraction", fmt: "number", expected: totalV }],
+            answerTex: String(totalV),
+            hint: `Check which branch each input belongs to: $${xA} < ${cut}$ uses the top rule, $${xB} \\ge ${cut}$ uses the bottom rule.`,
+            solution: `$f(${xA}) = ${valA}$ and $f(${xB}) = ${valB}$, so $f(${xA}) + f(${xB}) = ${totalV}$.`,
             docKey: "func-domain",
-            workspaceLink: { mode: "functions", state: { family: "sqrt", a: 1, b: 1, h: c, k: 0 } }
+            workspaceLink: { mode: "functions" }
           });
         }
-        const fKind = "recip";
-        const gKind = (diff === "hard" || diff === "extreme") ? "recip" : "sqrt";
-        const fC = randInt(1, 4);
-        const gC = randInt(-3, 4);
-        const comp = analyzeCompositeDomain({ fKind, fC, gKind, gC });
+
+        if (diff === "normal") {
+          const variant = pick(["comp_eval", "dom_rad_over_lin", "transform_pt"]);
+          if (variant === "comp_eval") {
+            // Suggested Ex 19: (f o g)(a) and (g o f)(b)
+            const c1 = randNZ(-3, 4), c2 = randNZ(-4, 4), k2 = randInt(1, 5);
+            const x0 = randInt(-2, 4);
+            const gx = 2 * x0 + c2;
+            const fgx = gx * gx + c1 * gx;
+            const fx = x0 * x0 + c1 * x0;
+            const gfx = 2 * fx + c2;
+            return base({
+              variant,
+              prompt: `Given $f(x) = ${formatPolyTex([1, c1, 0])}$ and $g(x) = ${formatPolyTex([2, c2])}$, evaluate $(f \\circ g)(${x0})$ and $(g \\circ f)(${x0})$.`,
+              promptClean: `For $f(x) = ${formatPolyTex([1, c1, 0])}$ and $g(x) = ${formatPolyTex([2, c2])}$, find $(f \\circ g)(${x0})$ and $(g \\circ f)(${x0})$.`,
+              inputType: "number",
+              fields: [
+                { key: "fg", label: `(f o g)(${x0})`, placeholder: "Exact integer", fmt: "number", expected: fgx },
+                { key: "gf", label: `(g o f)(${x0})`, placeholder: "Exact integer", fmt: "number", expected: gfx }
+              ],
+              answerTex: `(f\\circ g)(${x0}) = ${fgx}, \\quad (g\\circ f)(${x0}) = ${gfx}`,
+              hint: `Compute $(f \\circ g)(${x0}) = f(g(${x0}))$ from the inside out, and $(g \\circ f)(${x0}) = g(f(${x0}))$.`,
+              solution: `$g(${x0}) = ${gx} \\implies f(${gx}) = ${fgx}$; $f(${x0}) = ${fx} \\implies g(${fx}) = ${gfx}$.`,
+              docKey: "func-composition",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          if (variant === "dom_rad_over_lin") {
+            // sqrt(x - a) / (x - b) with b > a (punctured ray!) or 1 / sqrt(a - b x) (strictly open!)
+            const a = randInt(-4, 2), b = a + randInt(1, 5);
+            const solStr = `[${a}, ${b}) U (${b}, inf)`;
+            const solTex = `[${a}, ${b}) \\cup (${b}, \\infty)`;
+            return base({
+              variant,
+              prompt: `Write the domain of $f(x) = \\dfrac{\\sqrt{${formatLinFactorTex(a)}}}{${formatLinFactorTex(b)}}$ in interval notation.`,
+              promptClean: `Find the domain of $f(x) = \\dfrac{\\sqrt{${formatLinFactorTex(a)}}}{${formatLinFactorTex(b)}}$.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, b) U (b, inf)", fmt: "interval", expected: solStr }],
+              answerTex: solTex,
+              hint: `Enforce BOTH $${formatLinFactorTex(a)} \\ge 0$ (closed at $${a}$) and $${formatLinFactorTex(b)} \\ne 0$ (open hole at $${b}$).`,
+              solution: `We need $x \\ge ${a}$ and $x \\ne ${b}$, giving $${solTex}$.`,
+              docKey: "func-domain",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          // Transformation point tracking: Slide 14 Ex 7: y = a f(b x - c) + k
+          const x0 = pick([-4, -2, 2, 4, 6]), y0 = randNZ(-4, 4);
+          const a = pick([-2, -1, 2, 3]), b = pick([2, -1, 1]), h = randNZ(-4, 4), k = randNZ(-5, 5);
+          // For y = a f(b(x - h)) + k, point (x0, y0) maps to (x0/b + h, a*y0 + k)
+          const xNew = new Frac(x0, b).add(h), yNew = a * y0 + k;
+          const insideT = b === 1 ? formatLinFactorTex(h) : b === -1 ? `-(${formatLinFactorTex(h)})` : `${b}(${formatLinFactorTex(h)})`;
+          const kPart = k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`;
+          const aPart = a === -1 ? "-" : String(a);
+          const trTex = `g(x) = ${aPart}f\\!\\left(${insideT}\\right) ${kPart}`;
+          return base({
+            variant,
+            prompt: `Suppose the point $(${x0}, ${y0})$ lies on the graph of $y = f(x)$. Find the corresponding image point $(x', y')$ on the graph of $${trTex}$.`,
+            promptClean: `If $(${x0}, ${y0})$ is on $y = f(x)$, find its image $(x', y')$ on $${trTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "xn", label: "Image x'", placeholder: "Exact integer or fraction", fmt: "number", expected: xNew.val() },
+              { key: "yn", label: "Image y'", placeholder: "Exact integer or fraction", fmt: "number", expected: yNew }
+            ],
+            answerTex: `\\left(${xNew.tex()},\\; ${yNew}\\right)`,
+            hint: `Solve $${insideT} = ${x0}$ for $x'$, and compute $y' = ${a}(${y0}) ${kPart}$.`,
+            solution: `Setting $${insideT} = ${x0}$ gives $x' = ${xNew.tex()}$, and $y' = ${a}(${y0}) ${kPart} = ${yNew}$.`,
+            docKey: "func-transformations",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["comp_recip_sqrt", "comp_recip_recip", "dom_quad_rad"]);
+          if (variant === "dom_quad_rad") {
+            // sqrt(r^2 - x^2) or sqrt(x^2 - r^2) or sqrt((x - r1)(x - r2))
+            const r1 = randInt(-5, -1), r2 = randInt(1, 5);
+            const insideClosed = Math.random() < 0.5;
+            // insideClosed: -(x - r1)(x - r2) >= 0 -> [r1, r2]; else (x-r1)(x-r2) >= 0 -> (-inf, r1] U [r2, inf)
+            const P = insideClosed ? [-1, r1 + r2, -r1 * r2] : [1, -(r1 + r2), r1 * r2];
+            const solStr = insideClosed ? `[${r1}, ${r2}]` : `(-inf, ${r1}] U [${r2}, inf)`;
+            const solTex = insideClosed ? `[${r1},\\; ${r2}]` : `(-\\infty, ${r1}] \\cup [${r2}, \\infty)`;
+            return base({
+              variant,
+              prompt: `Find the exact domain of $f(x) = \\sqrt{${formatPolyTex(P)}}$ in interval notation.`,
+              promptClean: `Write the domain of $f(x) = \\sqrt{${formatPolyTex(P)}}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, b] or (-inf, a] U [b, inf)", fmt: "interval", expected: solStr }],
+              answerTex: solTex,
+              hint: `Factor the quadratic radicand and solve $${formatPolyTex(P)} \\ge 0$ via a sign chart.`,
+              solution: `Factoring gives $${insideClosed ? "-" : ""}(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) \\ge 0 \\implies ${solTex}$.`,
+              docKey: "func-domain",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          const fKind = "recip";
+          const gKind = variant === "comp_recip_recip" ? "recip" : "sqrt";
+          const fC = randInt(1, 4), gC = randInt(-3, 4);
+          const comp = analyzeCompositeDomain({ fKind, fC, gKind, gC });
+          return base({
+            variant,
+            prompt: `Given $${comp.fTex}$ and $${comp.gTex}$, find the exact domain of $(f \\circ g)(x)$ in interval notation.`,
+            promptClean: `For $${comp.fTex}$ and $${comp.gTex}$, write the domain of $(f \\circ g)(x)$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Domain of (f o g)(x)", placeholder: "Interval notation, e.g. [a, b) U (b, inf)", fmt: "interval", expected: comp.domainStr }],
+            answerTex: comp.domainTex,
+            hint: `Two-stage rule: $x \\in \\text{Dom}(g)$ AND $g(x) \\in \\text{Dom}(f)$ (never drop inner poles after simplifying!).`,
+            solution: comp.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → ") + ` ⇒ $${comp.domainTex}$.`,
+            docKey: "func-composition",
+            workspaceLink: { mode: "functions", state: { tab: "composite", fKind, fC, gKind, gC } }
+          });
+        }
+
+        // EXTREME: sqrt o recip composite domain (rational inequality!), quotient domain (f/g), or reflected-shifted radical domain/range
+        const variant = pick(["comp_sqrt_recip", "quot_domain", "reflected_rad_dom_rng"]);
+        if (variant === "comp_sqrt_recip") {
+          // f(x) = sqrt(x - c), g(x) = a/(x - d) => a/(x - d) - c >= 0 => (-c x + (a + c d))/(x - d) >= 0
+          const a = pick([2, 3, 4, 6]), c = pick([1, 2]), d = randInt(-3, 3);
+          // Critical points: x = d (open pole) and x = d + a/c (closed zero, > d since a,c > 0)
+          // Sign for large x: -c/1 < 0, so >= 0 holds strictly on (d, d + a/c]!
+          const hiF = Frac.of(d).add(new Frac(a, c));
+          const solStr = `(${d}, ${hiF.str()}]`;
+          const solTex = `\\left(${d},\\; ${hiF.tex()}\\right]`;
+          const fTex = `f(x) = \\sqrt{${formatLinFactorTex(c)}}`, gTex = `g(x) = \\frac{${a}}{${formatLinFactorTex(d)}}`;
+          return base({
+            variant,
+            prompt: `Given $${fTex}$ and $${gTex}$, find the exact domain of $(f \\circ g)(x)$ in interval notation.`,
+            promptClean: `For $${fTex}$ and $${gTex}$, find the domain of $(f \\circ g)(x)$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Domain of (f o g)(x)", placeholder: "Interval notation, e.g. (a, b]", fmt: "interval", expected: solStr }],
+            answerTex: solTex,
+            hint: `Require $x \\ne ${d}$ AND $\\frac{${a}}{${formatLinFactorTex(d)}} - ${c} \\ge 0$. Combine into a single fraction and use a sign chart!`,
+            solution: `$\\frac{${a} - ${c}(${formatLinFactorTex(d)})}{${formatLinFactorTex(d)}} \\ge 0$ has zero $${hiF.tex()}$ (closed) and pole $${d}$ (open), yielding $${solTex}$.`,
+            docKey: "func-composition",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+        if (variant === "quot_domain") {
+          // Domain of (f/g)(x) where f(x) = sqrt(x - a), g(x) = sqrt(b - x) with a < b -> [a, b) (b is excluded because g(b)=0!)
+          const a = randInt(-5, 1), b = a + randInt(3, 8);
+          const solStr = `[${a}, ${b})`;
+          const solTex = `[${a},\\; ${b})`;
+          return base({
+            variant,
+            prompt: `Given $f(x) = \\sqrt{${formatLinFactorTex(a)}}$ and $g(x) = \\sqrt{${b} - x}$, find the exact domain of $\\left(\\dfrac{f}{g}\\right)(x)$ in interval notation.`,
+            promptClean: `For $f(x) = \\sqrt{${formatLinFactorTex(a)}}$ and $g(x) = \\sqrt{${b} - x}$, find the domain of $(f/g)(x)$.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Domain of (f/g)(x)", placeholder: "Interval notation, e.g. [a, b)", fmt: "interval", expected: solStr }],
+            answerTex: solTex,
+            hint: `You need $\\text{Dom}(f) \\cap \\text{Dom}(g)$ AND $g(x) \\ne 0$ (watch the bracket at $x = ${b}$!).`,
+            solution: `$x \\ge ${a}$ and $${b} - x > 0 \\implies x < ${b}$, giving $${solTex}$.`,
+            docKey: "func-domain",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+        // Reflected radical domain & range (Slide 15 Ex 8: n(x) = -sqrt(-x + c) + k)
+        const c = randNZ(-5, 6), b = pick([-1, -2]), k = randNZ(-5, 5), a = pick([-1, -2]);
+        // Domain: b x + c >= 0 => x <= -c/b; Range: a < 0 => (-inf, k]
+        const domBound = new Frac(-c, b);
+        const domStr = `(-inf, ${domBound.str()}]`, rngStr = `(-inf, ${k}]`;
+        const aPart = a === -1 ? "-" : String(a);
+        const kPart = k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`;
+        const fTex = `n(x) = ${aPart}\\sqrt{${formatPolyTex([b, c])}} ${kPart}`;
         return base({
-          prompt: `Given $${comp.fTex}$ and $${comp.gTex}$, find the exact domain of the composite function $(f \\circ g)(x)$ in interval notation.`,
-          promptClean: `For $${comp.fTex}$ and $${comp.gTex}$, write the domain of $(f \\circ g)(x)$ in interval notation.`,
+          variant,
+          prompt: `Find the **domain** and **range** of the reflected radical function $${fTex}$ in interval notation.`,
+          promptClean: `Write the domain and range of $${fTex}$ in interval notation.`,
           inputType: "interval",
-          fields: [{ key: "ans", label: "Domain of (f o g)(x)", placeholder: "Interval notation, e.g. [a, b) U (b, inf)", fmt: "interval", expected: comp.domainStr }],
-          answerTex: comp.domainTex,
-          hint: `Two-stage domain rule: $x$ must be in $\\text{Dom}(g)$ AND $g(x)$ must be in $\\text{Dom}(f)$ (never drop inner poles after simplifying!).`,
-          solution: comp.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → ") + ` ⇒ $${comp.domainTex}$.`,
-          docKey: "func-composition",
-          workspaceLink: { mode: "functions", state: { tab: "composite", fKind, fC, gKind, gC } }
+          fields: [
+            { key: "dom", label: "Domain", placeholder: "Interval notation, e.g. (-inf, a]", fmt: "interval", expected: domStr },
+            { key: "rng", label: "Range", placeholder: "Interval notation, e.g. (-inf, b]", fmt: "interval", expected: rngStr }
+          ],
+          answerTex: `\\text{Dom: } (-\\infty, ${domBound.tex()}], \\quad \\text{Rng: } (-\\infty, ${k}]`,
+          hint: `For domain, require $${formatPolyTex([b, c])} \\ge 0$. For range, note $${aPart}\\sqrt{\\cdots} \\le 0$, then add $${k}$.`,
+          solution: `Domain: $${formatPolyTex([b, c])} \\ge 0 \\implies (-\\infty, ${domBound.tex()}]$. Range: since $${aPart}\\sqrt{\\cdots} \\le 0$, $n(x) \\le ${k} \\implies (-\\infty, ${k}]$.`,
+          docKey: "func-transformations",
+          workspaceLink: { mode: "functions" }
         });
       }
 
       case "c2_sym_dq": {
-        if (diff === "easy" || (diff === "normal" && Math.random() < 0.45)) {
-          const bank = [
-            { f: "f(x) = x^4 - 3x^2 + 5", ans: "Even", why: "$f(-x) = (-x)^4 - 3(-x)^2 + 5 = f(x)$." },
-            { f: "g(x) = x^3 - 4x", ans: "Odd", why: "$g(-x) = (-x)^3 - 4(-x) = -x^3 + 4x = -g(x)$." },
-            { f: "h(x) = x^2 + 2x", ans: "Neither", why: "$h(-x) = x^2 - 2x$, neither $h(x)$ nor $-h(x)$." },
-            { f: "p(x) = \\frac{x}{x^2 + 1}", ans: "Odd", why: "$p(-x) = \\frac{-x}{(-x)^2+1} = -p(x)$." },
-            { f: "q(x) = |x| - x^2", ans: "Even", why: "$q(-x) = |-x| - (-x)^2 = q(x)$." }
-          ];
-          const item = pick(bank);
+        if (diff === "easy") {
+          const variant = pick(["sym_basic", "dq_quad_easy", "sym_mixed"]);
+          if (variant === "sym_basic" || variant === "sym_mixed") {
+            const bank = [
+              { f: "f(x) = x^4 - 3x^2 + 5", ans: "Even", why: "$f(-x) = (-x)^4 - 3(-x)^2 + 5 = f(x)$." },
+              { f: "g(x) = x^3 - 4x", ans: "Odd", why: "$g(-x) = (-x)^3 - 4(-x) = -g(x)$." },
+              { f: "h(x) = x^2 + 2x", ans: "Neither", why: "$h(-x) = x^2 - 2x$, neither $h(x)$ nor $-h(x)$." },
+              { f: "p(x) = \\dfrac{x}{x^2 + 1}", ans: "Odd", why: "$p(-x) = \\frac{-x}{x^2+1} = -p(x)$." },
+              { f: "q(x) = |x| - x^2", ans: "Even", why: "$q(-x) = |-x| - (-x)^2 = q(x)$." },
+              { f: "r(x) = x|x|", ans: "Odd", why: "$r(-x) = (-x)|-x| = -x|x| = -r(x)$." },
+              { f: "s(x) = \\sqrt{x^2 + 9}", ans: "Even", why: "$s(-x) = \\sqrt{(-x)^2+9} = s(x)$." },
+              { f: "t(x) = x^3 + 1", ans: "Neither", why: "$t(-x) = -x^3 + 1$, neither $t(x)$ nor $-t(x)$." }
+            ];
+            const item = pick(bank);
+            return base({
+              variant,
+              prompt: `Determine whether $${item.f}$ is **Even**, **Odd**, or **Neither**.`,
+              promptClean: `Classify $${item.f}$ as Even, Odd, or Neither.`,
+              inputType: "choice",
+              choices: ["Even", "Odd", "Neither"],
+              answer: item.ans,
+              answerTex: item.ans,
+              hint: `Substitute $-x$ for $x$ and compare $f(-x)$ to $f(x)$ and $-f(x)$.`,
+              solution: `${item.why} Therefore **${item.ans}**.`,
+              docKey: "func-symmetry",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          const A = pick([1, 2, -1]), B = randNZ(-4, 4), C = randInt(-4, 4);
+          const x0 = randInt(-2, 3), h0 = randInt(1, 3);
+          const dqVal = 2 * A * x0 + B + A * h0;
           return base({
-            prompt: `Determine whether $${item.f}$ is **Even**, **Odd**, or **Neither**.`,
-            promptClean: `Classify $${item.f}$ as Even, Odd, or Neither.`,
-            inputType: "choice",
-            choices: ["Even", "Odd", "Neither"],
-            answer: item.ans,
-            answerTex: item.ans,
-            hint: `Substitute $-x$ for $x$ and compare $f(-x)$ to $f(x)$ and $-f(x)$.`,
-            solution: `${item.why} Therefore **${item.ans}**.`,
+            variant,
+            prompt: `For $f(x) = ${formatPolyTex([A, B, C])}$, evaluate the difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0}$.`,
+            promptClean: `For $f(x) = ${formatPolyTex([A, B, C])}$, compute $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dqVal }],
+            answerTex: String(dqVal),
+            hint: `Simplify $\\frac{f(x+h)-f(x)}{h} = ${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$, then substitute.`,
+            solution: `Canceling $h$ gives $${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h = ${dqVal}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions", state: { family: "quad", a: A, b: 1, h: 0, k: C, evalX: x0, dqH: h0 } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["dq_quad_coeffs", "dq_quad_eval", "sym_tricky"]);
+          if (variant === "dq_quad_coeffs") {
+            const A = randNZ(-4, 4), B = randNZ(-6, 6), C = randNZ(-7, 7);
+            return base({
+              variant,
+              prompt: `For $f(x) = ${formatPolyTex([A, B, C])}$, the simplified difference quotient has the form $\\dfrac{f(x+h)-f(x)}{h} = px + qh + r$. Find $p, q, r$.`,
+              promptClean: `Simplify $\\dfrac{f(x+h)-f(x)}{h} = px + qh + r$ for $f(x) = ${formatPolyTex([A, B, C])}$ and give $p, q, r$.`,
+              inputType: "number",
+              fields: [
+                { key: "p", label: "Coeff p (of x)", placeholder: "Exact integer", fmt: "number", expected: 2 * A },
+                { key: "q", label: "Coeff q (of h)", placeholder: "Exact integer", fmt: "number", expected: A },
+                { key: "r", label: "Constant r", placeholder: "Exact integer", fmt: "number", expected: B }
+              ],
+              answerTex: `p = ${2 * A},\\; q = ${A},\\; r = ${B}`,
+              hint: `Expand $f(x+h) = ${A}(x^2 + 2xh + h^2) ${B < 0 ? "-" : "+"} ${Math.abs(B)}(x+h) ${C < 0 ? "-" : "+"} ${Math.abs(C)}$, subtract $f(x)$, and divide by $h$.`,
+              solution: `$\\frac{f(x+h)-f(x)}{h} = ${2 * A}x ${A < 0 ? "-" : "+"} ${Math.abs(A)}h ${B < 0 ? "-" : "+"} ${Math.abs(B)}$, so $p = ${2 * A}, q = ${A}, r = ${B}$.`,
+              docKey: "func-dq",
+              workspaceLink: { mode: "functions", state: { family: "quad", a: A, b: 1, h: 0, k: C } }
+            });
+          }
+          if (variant === "sym_tricky") {
+            const bank = [
+              { f: "f(x) = \\dfrac{x^3 - 2x}{x^4 + 1}", ans: "Odd", why: "Odd numerator divided by even denominator is Odd." },
+              { f: "g(x) = \\dfrac{x^2 - 1}{x^3 + x}", ans: "Odd", why: "Even numerator divided by odd denominator is Odd." },
+              { f: "h(x) = x^2|x| - 3", ans: "Even", why: "$h(-x) = (-x)^2|-x| - 3 = x^2|x| - 3 = h(x)$." },
+              { f: "m(x) = \\dfrac{x}{x + 1}", ans: "Neither", why: "$m(-x) = \\frac{-x}{-x+1} = \\frac{x}{x-1}$, neither $m(x)$ nor $-m(x)$." },
+              { f: "n(x) = \\dfrac{x^2}{1 + |x|}", ans: "Even", why: "$n(-x) = \\frac{(-x)^2}{1 + |-x|} = n(x)$." }
+            ];
+            const item = pick(bank);
+            return base({
+              variant,
+              prompt: `Classify $${item.f}$ as **Even**, **Odd**, or **Neither**.`,
+              promptClean: `Determine whether $${item.f}$ is Even, Odd, or Neither.`,
+              inputType: "choice",
+              choices: ["Even", "Odd", "Neither"],
+              answer: item.ans,
+              answerTex: item.ans,
+              hint: `Replace every $x$ with $-x$ and simplify signs carefully.`,
+              solution: `${item.why} Therefore **${item.ans}**.`,
+              docKey: "func-symmetry",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          const A = randNZ(-3, 3), B = randNZ(-5, 5), C = randInt(-5, 5);
+          const x0 = randInt(-3, 3), h0 = pick([new Frac(1, 2), new Frac(1, 3), Frac.of(2)]);
+          const dqVal = Frac.of(2 * A * x0 + B).add(h0.mul(A));
+          return base({
+            variant,
+            prompt: `Given $f(x) = ${formatPolyTex([A, B, C])}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0.tex()}$.`,
+            promptClean: `For $f(x) = ${formatPolyTex([A, B, C])}$, compute $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0.tex()}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dqVal.val() }],
+            answerTex: dqVal.tex(),
+            hint: `Simplify to $${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$, then plug in $x$ and $h$.`,
+            solution: `At $x = ${x0}, h = ${h0.tex()}$, the difference quotient equals $${dqVal.tex()}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions", state: { family: "quad", a: A, b: 1, h: 0, k: C, evalX: x0, dqH: h0.val() } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["dq_recip", "dq_cubic", "dq_radical"]);
+          if (variant === "dq_recip") {
+            // f(x) = k/(x + c) => DQ = -k / ((x+h+c)(x+c))
+            const k = randNZ(-6, 6), c = randInt(-3, 4);
+            let x0 = randInt(-2, 4), h0 = randInt(1, 3);
+            while (x0 + c === 0 || x0 + h0 + c === 0) x0++;
+            const dq = new Frac(-k, (x0 + h0 + c) * (x0 + c));
+            const fTex = `f(x) = \\frac{${k}}{${formatPolyTex([1, c])}}`;
+            return base({
+              variant,
+              prompt: `Given $${fTex}$, simplify and evaluate the difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0}$.`,
+              promptClean: `For $${fTex}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dq.val() }],
+              answerTex: dq.tex(),
+              hint: `Combine over common denominator $(x+h ${c < 0 ? "-" : "+"} ${Math.abs(c)})(x ${c < 0 ? "-" : "+"} ${Math.abs(c)})$ and cancel $h$ to get $\\frac{${-k}}{(x+h ${c < 0 ? "-" : "+"} ${Math.abs(c)})(x ${c < 0 ? "-" : "+"} ${Math.abs(c)})}$.`,
+              solution: `$\\frac{f(x+h)-f(x)}{h} = \\frac{${-k}}{(${x0 + h0 + c})(${x0 + c})} = ${dq.tex()}$.`,
+              docKey: "func-dq",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          if (variant === "dq_cubic") {
+            // f(x) = a x^3 + b x -> DQ = a(3x^2 + 3xh + h^2) + b
+            const a = pick([1, -1, 2]), b = randNZ(-4, 4);
+            const x0 = randInt(-2, 2), h0 = pick([1, 2]);
+            const dq = a * (3 * x0 * x0 + 3 * x0 * h0 + h0 * h0) + b;
+            return base({
+              variant,
+              prompt: `For the cubic $f(x) = ${formatPolyTex([a, 0, b, 0])}$, compute $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0}$.`,
+              promptClean: `For $f(x) = ${formatPolyTex([a, 0, b, 0])}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dq }],
+              answerTex: String(dq),
+              hint: `Use $(x+h)^3 = x^3 + 3x^2 h + 3xh^2 + h^3$, cancel $h$ to get $${a}(3x^2 + 3xh + h^2) ${b < 0 ? "-" : "+"} ${Math.abs(b)}$.`,
+              solution: `Simplifying gives $${a}(3(${x0})^2 + 3(${x0})(${h0}) + (${h0})^2) ${b < 0 ? "-" : "+"} ${Math.abs(b)} = ${dq}$.`,
+              docKey: "func-dq",
+              workspaceLink: { mode: "functions" }
+            });
+          }
+          // dq_radical: f(x) = sqrt(x + c) -> 1 / (sqrt(x+h+c) + sqrt(x+c))
+          const u = pick([1, 2, 3]), v = u + pick([1, 2, 3]);
+          const c = randInt(-3, 5);
+          const x0 = u * u - c, h0 = v * v - u * u;
+          const dq = new Frac(1, u + v);
+          return base({
+            variant,
+            prompt: `Rationalize the numerator of $\\dfrac{f(x+h)-f(x)}{h}$ for $f(x) = \\sqrt{${formatPolyTex([1, c])}}$ and evaluate at $x = ${x0}$, $h = ${h0}$.`,
+            promptClean: `For $f(x) = \\sqrt{${formatPolyTex([1, c])}}$, compute $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dq.val() }],
+            answerTex: dq.tex(),
+            hint: `Multiply top and bottom by the conjugate $\\sqrt{x+h+c} + \\sqrt{x+c}$ to obtain $\\frac{1}{\\sqrt{x+h+c} + \\sqrt{x+c}}$.`,
+            solution: `$\\frac{1}{\\sqrt{${v * v}} + \\sqrt{${u * u}}} = \\frac{1}{${v} + ${u}} = ${dq.tex()}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+
+        // EXTREME: linear/linear reciprocal DQ, scaled radical DQ, or symmetry parameter k
+        const variant = pick(["dq_mobius", "dq_rad_scaled", "sym_param_k"]);
+        if (variant === "dq_mobius") {
+          // f(x) = (a x + b)/(x + c) -> DQ = (a c - b) / ((x+h+c)(x+c))
+          const a = pick([2, 3, -2]), b = randNZ(-5, 5), c = randNZ(-3, 4);
+          if (a * c - b === 0) return generateQuestion("c2_sym_dq", diff);
+          let x0 = randInt(-2, 3);
+          const h0 = new Frac(1, 2);
+          while (x0 + c === 0) x0++;
+          const denom = Frac.of(x0 + c).add(h0).mul(x0 + c);
+          const dq = Frac.of(a * c - b).div(denom);
+          const fTex = `f(x) = \\frac{${formatPolyTex([a, b])}}{${formatPolyTex([1, c])}}`;
+          return base({
+            variant,
+            prompt: `Compute the exact difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ for $${fTex}$ at $x = ${x0}$ and $h = ${h0.tex()}$.`,
+            promptClean: `For $${fTex}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0.tex()}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dq.val() }],
+            answerTex: dq.tex(),
+            hint: `Combine $f(x+h)-f(x)$ over $(x+h+c)(x+c)$ and cancel $h$ to get $\\frac{${a * c - b}}{(x+h+c)(x+c)}$.`,
+            solution: `Simplifying gives $\\frac{${a * c - b}}{(${Frac.of(x0 + c).add(h0).tex()})(${x0 + c})} = ${dq.tex()}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+        if (variant === "dq_rad_scaled") {
+          const a = pick([2, 3, 4]), u = pick([1, 2, 3]), v = u + pick([1, 2]);
+          const x0 = randInt(-2, 3), b = u * u - a * x0;
+          const hF = new Frac(v * v - u * u, a);
+          const dq = new Frac(a, u + v);
+          return base({
+            variant,
+            prompt: `Compute the exact difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ for $f(x) = \\sqrt{${formatPolyTex([a, b])}}$ at $x = ${x0}$ and $h = ${hF.tex()}$.`,
+            promptClean: `For $f(x) = \\sqrt{${formatPolyTex([a, b])}}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${hF.tex()}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dq.val() }],
+            answerTex: dq.tex(),
+            hint: `Rationalizing the numerator gives $\\frac{${a}}{\\sqrt{${a}(x+h)+(${b})} + \\sqrt{${a}x+(${b})}}$.`,
+            solution: `$\\frac{${a}}{${v} + ${u}} = ${dq.tex()}$.`,
+            docKey: "func-dq",
+            workspaceLink: { mode: "functions" }
+          });
+        }
+        // sym_param_k: find k so f(x) = (x + k)^2 + (x - m)^2 is Even (requires 2k - 2m = 0 => k = m)
+        const isOdd = Math.random() < 0.5;
+        if (isOdd) {
+          const c = randNZ(-5, 5), m = pick([2, 3]);
+          const kAns = new Frac(c, m);
+          const fTex = `g(x) = x^3 + (${m}k ${c < 0 ? `+ ${Math.abs(c)}` : `- ${c}`})x^2 - 5x`;
+          return base({
+            variant,
+            prompt: `Find the exact value of $k$ so that $${fTex}$ is an **Odd** function.`,
+            promptClean: `Determine $k$ so $${fTex}$ is Odd.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kAns.val() }],
+            answerTex: `k = ${kAns.tex()}`,
+            hint: `An odd polynomial can only contain odd powers of $x$, so the $x^2$ coefficient must be $0$.`,
+            solution: `Setting $${m}k ${c < 0 ? `+ ${Math.abs(c)}` : `- ${c}`} = 0$ yields $k = ${kAns.tex()}$.`,
             docKey: "func-symmetry",
             workspaceLink: { mode: "functions" }
           });
         }
-        // Difference quotient evaluation for quadratic f(x) = A x^2 + B x + C at specific (x, h) or derivative coefficient
-        const A = randNZ(-3, 3), B = randNZ(-5, 5), C = randInt(-4, 4);
-        const x0 = randInt(-2, 3), h0 = diff === "extreme" ? new Frac(1, 2) : Frac.of(randInt(1, 3));
-        // (f(x+h)-f(x))/h = 2 A x + B + A h
-        const dqVal = Frac.of(2 * A * x0 + B).add(h0.mul(A));
+        const m = randNZ(-6, 6);
+        const fTex = `f(x) = (x + k)^2 + (${formatLinFactorTex(m)})^2`;
+        const coeffExpr = m > 0 ? `2k - ${2 * m}` : `2k + ${2 * Math.abs(m)}`;
         return base({
-          prompt: `Given $f(x) = ${formatPolyTex([A, B, C])}$, compute the exact value of the difference quotient $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0}$ and $h = ${h0.tex()}$.`,
-          promptClean: `For $f(x) = ${formatPolyTex([A, B, C])}$, evaluate $\\dfrac{f(x+h)-f(x)}{h}$ at $x = ${x0},\\; h = ${h0.tex()}$.`,
+          variant,
+          prompt: `Find the value of $k$ so that $${fTex}$ is an **Even** function.`,
+          promptClean: `Find $k$ so $${fTex}$ is Even.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Difference quotient", placeholder: "Exact integer or fraction", fmt: "number", expected: dqVal.val() }],
-          answerTex: dqVal.tex(),
-          hint: `First simplify $\\frac{f(x+h)-f(x)}{h} = ${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$, then substitute $x$ and $h$.`,
-          solution: `Expanding $f(x+h)-f(x)$ and canceling $h$ yields $${formatPolyTex([2 * A, B])} ${A < 0 ? "-" : "+"} ${Math.abs(A) === 1 ? "" : Math.abs(A)}h$. At $x=${x0}, h=${h0.tex()}$, this equals $${dqVal.tex()}$.`,
-          docKey: "func-dq",
-          workspaceLink: { mode: "functions", state: { family: "quad", a: A, b: 1, h: 0, k: C, evalX: x0, dqH: h0.val() } }
+          fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: m }],
+          answerTex: `k = ${m}`,
+          hint: `Expand $f(x)$ and require the odd-power ($x^1$) coefficient $${coeffExpr}$ to vanish.`,
+          solution: `Expanding gives $2x^2 + (${coeffExpr})x + (k^2 + ${m * m})$. Requiring $${coeffExpr} = 0$ gives $k = ${m}$.`,
+          docKey: "func-symmetry",
+          workspaceLink: { mode: "functions" }
         });
       }
 
+      // ---------------------------------------------------------------------
+      // MODULE 3 (§3.1–3.6): POLYNOMIALS & RATIONALS — OVERHAULED
+      // ---------------------------------------------------------------------
       case "c3_vertex": {
-        const a = diff === "easy" ? pick([1, -1]) : pick([2, -2, 3, -3]);
-        const h = diff === "extreme" ? new Frac(randNZ(-5, 5), 2) : Frac.of(randNZ(-5, 5));
-        const k = randInt(-7, 7);
-        // a(x-h)^2 + k = a x^2 - 2ah x + (ah^2 + k)
-        const b = h.mul(-2 * a), c = h.mul(h).mul(a).add(k);
+        if (diff === "easy") {
+          const variant = pick(["vert_monic", "vert_range", "vert_from_vform"]);
+          const a = pick([1, -1, 2, -2]), h = randNZ(-6, 6), k = randNZ(-7, 7);
+          if (variant === "vert_range") {
+            const b = -2 * a * h, c = a * h * h + k;
+            const rngStr = a > 0 ? `[${k}, inf)` : `(-inf, ${k}]`;
+            const rngTex = a > 0 ? `[${k}, \\infty)` : `(-\\infty, ${k}]`;
+            return base({
+              variant,
+              prompt: `Find the **range** of the quadratic function $f(x) = ${a === 1 ? "" : a === -1 ? "-" : a}(${formatLinFactorTex(h)})^2 ${k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`}$ in interval notation.`,
+              promptClean: `Write the range of $f(x) = ${a === 1 ? "" : a === -1 ? "-" : a}(${formatLinFactorTex(h)})^2 ${k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Range (interval notation)", placeholder: "Interval notation, e.g. [a, inf) or (-inf, a]", fmt: "interval", expected: rngStr }],
+              answerTex: rngTex,
+              hint: `Since $a = ${a} ${a > 0 ? "> 0$ (opens up)" : "< 0$ (opens down)"}, the vertex $y$-value $k = ${k}$ is the ${a > 0 ? "minimum" : "maximum"}.`,
+              solution: `Parabola opens ${a > 0 ? "upward" : "downward"} from vertex $(${h}, ${k})$, so range is $${rngTex}$.`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `${a}, ${b}, ${c}` } }
+            });
+          }
+          if (variant === "vert_from_vform") {
+            const r = pick([1, 2, 3]), a2 = pick([-1, -2, 2, 3]);
+            const k2 = -a2 * r * r; // Guarantees clean integer x-intercepts h ± r!
+            const sol = formatFracSetTex([h - r, h + r]);
+            const vTex = `${a2 === -1 ? "-" : a2}(${formatLinFactorTex(h)})^2 ${k2 < 0 ? `- ${Math.abs(k2)}` : `+ ${k2}`}`;
+            return base({
+              variant,
+              prompt: `Find all $x$-intercepts ($x$-values) of $f(x) = ${vTex}$.`,
+              promptClean: `Find the $x$-intercepts of $f(x) = ${vTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "x-intercepts", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Set $f(x) = 0$, isolate $(${formatLinFactorTex(h)})^2 = ${r * r}$, and take $\\pm\\sqrt{${r * r}}$.`,
+              solution: `$(${formatLinFactorTex(h)})^2 = ${r * r} \\implies x = ${h} \\pm ${r} \\implies x \\in ${sol.tex}$.`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `${a2}, ${-2 * a2 * h}, ${a2 * h * h + k2}` } }
+            });
+          }
+          const a1 = pick([1, -1]), b = -2 * a1 * h, c = a1 * h * h + k;
+          return base({
+            variant,
+            prompt: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a1, b, c])}$.`,
+            promptClean: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a1, b, c])}$.`,
+            inputType: "number",
+            fields: [
+              { key: "h", label: "Vertex h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+              { key: "k", label: "Vertex k", placeholder: "Exact integer or fraction", fmt: "number", expected: k }
+            ],
+            answerTex: `(${h},\\; ${k})`,
+            hint: `Use $h = -\\frac{b}{2a}$ and $k = f(h)$.`,
+            solution: `$h = ${h}$ and $k = f(${h}) = ${k}$.`,
+            docKey: "poly-vertex",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `${a1}, ${b}, ${c}` } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["vert_nonmonic", "proj_max", "fence_wall"]);
+          if (variant === "proj_max") {
+            // Slide 6 Ex 3: h(t) = -5 t^2 + v0 t + h0 -> max height time and max height
+            const tPeak = randInt(2, 6), v0 = 10 * tPeak, h0 = pick([15, 20, 25, 35, 40]);
+            const hMax = 5 * tPeak * tPeak + h0;
+            return base({
+              variant,
+              prompt: `A stone's height (in meters) after $t$ seconds is $h(t) = -5t^2 + ${v0}t + ${h0}$. Find the time $t_{\\max}$ of maximum height and the maximum height $h_{\\max}$.`,
+              promptClean: `For $h(t) = -5t^2 + ${v0}t + ${h0}$, find $t_{\\max}$ and $h_{\\max}$.`,
+              inputType: "number",
+              fields: [
+                { key: "t", label: "Time t_max (s)", placeholder: "Positive number", fmt: "number", expected: tPeak },
+                { key: "h", label: "Max height h_max (m)", placeholder: "Positive number", fmt: "number", expected: hMax }
+              ],
+              answerTex: `t_{\\max} = ${tPeak}\\text{ s}, \\quad h_{\\max} = ${hMax}\\text{ m}`,
+              hint: `The maximum occurs at the vertex $t = -\\frac{b}{2a} = -\\frac{${v0}}{2(-5)}$.`,
+              solution: `$t_{\\max} = \\frac{${v0}}{10} = ${tPeak}$ s, and $h(${tPeak}) = -5(${tPeak})^2 + ${v0}(${tPeak}) + ${h0} = ${hMax}$ m.`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `-5, ${v0}, ${h0}` } }
+            });
+          }
+          if (variant === "fence_wall") {
+            // Slide 7 Ex 4: fencing L meters against a wall -> A(x) = x(L - 2x), max at x = L/4, A_max = L^2 / 8
+            const L = pick([80, 120, 160, 200, 240, 280]);
+            const wOpt = L / 4, aMax = (L * L) / 8;
+            return base({
+              variant,
+              prompt: `A rectangular lot is enclosed against a solid wall using $${L}\\text{ m}$ of fencing on the three open sides. Find the optimal side width $x$ (perpendicular to the wall) and the **maximum area** $A_{\\max}$.`,
+              promptClean: `With $${L}\\text{ m}$ of fencing on 3 sides against a wall, find the width $x$ maximizing area and $A_{\\max}$.`,
+              inputType: "number",
+              fields: [
+                { key: "x", label: "Optimal width x (m)", placeholder: "Positive number", fmt: "number", expected: wOpt },
+                { key: "A", label: "Max area A_max (m²)", placeholder: "Positive number", fmt: "number", expected: aMax }
+              ],
+              answerTex: `x = ${wOpt}\\text{ m}, \\quad A_{\\max} = ${aMax}\\text{ m}^2`,
+              hint: `Write length $= ${L} - 2x$, so $A(x) = x(${L} - 2x) = -2x^2 + ${L}x$, and find its vertex.`,
+              solution: `$A(x) = -2x^2 + ${L}x$ peaks at $x = \\frac{${L}}{4} = ${wOpt}$ m with $A_{\\max} = ${wOpt}(${L - 2 * wOpt}) = ${aMax}\\text{ m}^2$.`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `-2, ${L}, 0` } }
+            });
+          }
+          const a = pick([2, -2, 3, -3, 4]), h = randNZ(-5, 5), k = randInt(-8, 8);
+          const b = -2 * a * h, c = a * h * h + k;
+          return base({
+            variant,
+            prompt: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a, b, c])}$.`,
+            promptClean: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a, b, c])}$.`,
+            inputType: "number",
+            fields: [
+              { key: "h", label: "Vertex h", placeholder: "Exact integer or fraction", fmt: "number", expected: h },
+              { key: "k", label: "Vertex k", placeholder: "Exact integer or fraction", fmt: "number", expected: k }
+            ],
+            answerTex: `(${h},\\; ${k})`,
+            hint: `Use $h = -\\frac{b}{2a}$ and $k = f(h)$, or complete the square.`,
+            solution: `$h = -\\frac{${b}}{2(${a})} = ${h}$ and $k = f(${h}) = ${k}$.`,
+            docKey: "poly-vertex",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `${a}, ${b}, ${c}` } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["vert_frac_slide5", "proj_impact", "recover_quad"]);
+          if (variant === "vert_frac_slide5") {
+            // Slide 5 Ex 2c: f(x) = (1/p)x^2 + (b/q)x + c
+            const a = new Frac(1, pick([2, 3])), h = new Frac(randNZ(-5, 5), pick([2, 3])), k = new Frac(randNZ(-5, 5), pick([2, 3, 6]));
+            const b = h.mul(a).mul(-2), c = h.mul(h).mul(a).add(k);
+            return base({
+              variant,
+              prompt: `Find the exact vertex $(h, k)$ of the fractional-coefficient quadratic: $$f(x) = ${formatPolyTex([a, b, c])}$$`,
+              promptClean: `Find the exact vertex $(h, k)$ of $f(x) = ${formatPolyTex([a, b, c])}$.`,
+              inputType: "number",
+              fields: [
+                { key: "h", label: "Vertex h", placeholder: "Exact integer or fraction", fmt: "number", expected: h.val() },
+                { key: "k", label: "Vertex k", placeholder: "Exact integer or fraction", fmt: "number", expected: k.val() }
+              ],
+              answerTex: `\\left(${h.tex()},\\; ${k.tex()}\\right)`,
+              hint: `Compute $h = -\\frac{b}{2a}$ carefully with exact fractions, then evaluate $k = f(h)$.`,
+              solution: `$h = -\\frac{${b.tex()}}{2(${a.tex()})} = ${h.tex()}$ and $k = f(${h.tex()}) = ${k.tex()}$.`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `${a.str()}, ${b.str()}, ${c.str()}` } }
+            });
+          }
+          if (variant === "proj_impact") {
+            // Slide 6 Ex 3b: h(t) = -5(t - tPos)(t + tNeg) = -5t^2 + 5(tPos-tNeg)t + 5*tPos*tNeg
+            const tPos = randInt(4, 9), tNeg = randInt(1, 3);
+            const v0 = 5 * (tPos - tNeg), h0 = 5 * tPos * tNeg;
+            return base({
+              variant,
+              prompt: `A projectile's height is $h(t) = -5t^2 + ${v0}t + ${h0}$ (in meters, $t \\ge 0$). Find the exact time $t > 0$ when it hits the ground ($h(t) = 0$).`,
+              promptClean: `Find $t > 0$ when $h(t) = -5t^2 + ${v0}t + ${h0} = 0$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Impact time t (s)", placeholder: "Positive number", fmt: "number", expected: tPos }],
+              answerTex: `t = ${tPos}\\text{ s}`,
+              hint: `Divide $-5t^2 + ${v0}t + ${h0} = 0$ by $-5$, factor, and discard the negative time.`,
+              solution: `$-5(t - ${tPos})(t + ${tNeg}) = 0 \\implies t = ${tPos}$ s (since $t > 0$).`,
+              docKey: "poly-vertex",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `-5, ${v0}, ${h0}` } }
+            });
+          }
+          // recover_quad: vertex (h, k) and passes through (x1, y1) -> find a and f(x2)
+          const h = randNZ(-4, 4), k = randNZ(-6, 6), a = pick([-3, -2, 2, 3]);
+          const dx = pick([1, 2, -2]), x1 = h + dx, y1 = a * dx * dx + k;
+          const x2 = h + (dx === 1 ? -2 : 1), y2 = a * (x2 - h) * (x2 - h) + k;
+          return base({
+            variant,
+            prompt: `A parabola has vertex $(${h}, ${k})$ and passes through $(${x1}, ${y1})$. Find the leading coefficient $a$ and the value $f(${x2})$.`,
+            promptClean: `A quadratic $f(x)$ has vertex $(${h}, ${k})$ and $f(${x1}) = ${y1}$. Find $a$ and $f(${x2})$.`,
+            inputType: "number",
+            fields: [
+              { key: "a", label: "Leading coeff a", placeholder: "Exact integer or fraction", fmt: "number", expected: a },
+              { key: "y2", label: `Value f(${x2})`, placeholder: "Exact integer or fraction", fmt: "number", expected: y2 }
+            ],
+            answerTex: `a = ${a}, \\quad f(${x2}) = ${y2}`,
+            hint: `Write $f(x) = a(${formatLinFactorTex(h)})^2 ${k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`}$, plug in $(${x1}, ${y1})$ to find $a$, then evaluate $f(${x2})$.`,
+            solution: `$${y1} = a(${dx})^2 + (${k}) \\implies a = ${a}$. Thus $f(${x2}) = ${a}(${x2 - h})^2 + (${k}) = ${y2}$.`,
+            docKey: "poly-vertex",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `${a}, ${-2 * a * h}, ${a * h * h + k}` } }
+          });
+        }
+
+        // EXTREME: parameter k for target min/max, divided pen optimization, or open-box volume equation (Slide 20 Ex 10!)
+        const variant = pick(["vert_param_ext", "fence_divided", "open_box_eq"]);
+        if (variant === "vert_param_ext") {
+          const a = pick([2, 3, -2, -3]), h = new Frac(randNZ(-5, 5), 2), targetK = randNZ(-6, 6);
+          const bF = h.mul(-2 * a);
+          if (bF.d !== 1n) return generateQuestion("c3_vertex", diff);
+          const b = Number(bF.n);
+          const cAns = h.mul(h).mul(a).add(targetK);
+          const fTex = `${a}x^2 ${b < 0 ? `- ${Math.abs(b)}x` : `+ ${b}x`} + c`;
+          return base({
+            variant,
+            prompt: `Find the exact constant $c$ so that the **${a > 0 ? "minimum" : "maximum"} value** of $f(x) = ${fTex}$ is $${targetK}$.`,
+            promptClean: `Determine $c$ so the ${a > 0 ? "minimum" : "maximum"} of $f(x) = ${fTex}$ equals $${targetK}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Constant c", placeholder: "Exact integer or fraction", fmt: "number", expected: cAns.val() }],
+            answerTex: `c = ${cAns.tex()}`,
+            hint: `Find $h = -\\frac{b}{2a} = ${h.tex()}$, then solve $f(${h.tex()}) = ${targetK}$ for $c$.`,
+            solution: `Vertex occurs at $h = ${h.tex()}$. Setting $f(${h.tex()}) = ${h.mul(h).mul(-a).tex()} + c = ${targetK}$ gives $c = ${cAns.tex()}$.`,
+            docKey: "poly-vertex",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `${a}, ${b}, ${cAns.str()}` } }
+          });
+        }
+        if (variant === "fence_divided") {
+          // Divided pen: L meters makes 2 sides of length y and (d+2) dividers of width x => 2y + (d+2)x = L
+          const nDiv = pick([1, 2]); // 3 or 4 vertical segments
+          const m = nDiv + 2; // 3 or 4
+          const xOpt = pick([10, 15, 20, 25, 30]);
+          const L = 2 * m * xOpt; // A(x) = x(L - m x)/2 -> max at x = L/(2m) = xOpt, A_max = m * xOpt^2 / 2
+          const aMax = new Frac(m * xOpt * xOpt, 2);
+          return base({
+            variant,
+            prompt: `A rectangular field is enclosed and divided into $${nDiv + 1}$ equal parallel pens using $${nDiv}$ interior divider${nDiv > 1 ? "s" : ""} (total $${m}$ parallel width fences of length $x$ and $2$ outer length fences of length $y$). With $${L}\\text{ m}$ of total fencing, find the **maximum total area**.`,
+            promptClean: `With $${L}\\text{ m}$ of fencing satisfying $${m}x + 2y = ${L}$, find the maximum area $A = xy$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Maximum total area (m²)", placeholder: "Exact positive value", fmt: "number", expected: aMax.val() }],
+            answerTex: `${aMax.tex()}\\text{ m}^2`,
+            hint: `Solve $${m}x + 2y = ${L}$ for $y$, substitute into $A(x) = xy$, and find the vertex.`,
+            solution: `$y = \\frac{${L} - ${m}x}{2} \\implies A(x) = -\\frac{${m}}{2}x^2 + ${L / 2}x$, peaking at $x = ${xOpt}$ with $A_{\\max} = ${aMax.tex()}\\text{ m}^2$.`,
+            docKey: "poly-vertex",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `${-m / 2}, ${L / 2}, 0` } }
+          });
+        }
+        // open_box_eq: Slide 20 Ex 10: V(x) = x(s - 2x)^2 = V0 -> find valid x in (0, s/2)
+        const s = pick([6, 8, 10, 12]), xSol = pick([1, 2]);
+        const v0 = xSol * (s - 2 * xSol) * (s - 2 * xSol);
+        // x(s-2x)^2 - v0 = (x - xSol)(4x^2 - (4s - 4xSol)x + v0/xSol) -> find all valid roots in (0, s/2)!
+        const qa = 4, qb = 4 * xSol - 4 * s, qc = v0 / xSol;
+        const disc = qb * qb - 4 * qa * qc;
+        const validRoots = [xSol];
+        if (disc >= 0) {
+          const rA = (-qb - Math.sqrt(disc)) / (2 * qa), rB = (-qb + Math.sqrt(disc)) / (2 * qa);
+          for (const rv of [rA, rB]) {
+            if (rv > 1e-6 && rv < s / 2 - 1e-6 && !validRoots.some((u) => Math.abs(u - rv) < 1e-6)) validRoots.push(rv);
+          }
+        }
+        validRoots.sort((a, b) => a - b);
+        const ansTex = validRoots.length === 1
+          ? `\\{${xSol}\\}`
+          : `\\left\\{${validRoots.map((v) => Number.isInteger(v) ? String(v) : (Math.abs(v - (-qb - Math.sqrt(disc)) / (2 * qa)) < 1e-6 ? formatQuadIrrationalTex(-qb, disc, 2 * qa).minus : formatQuadIrrationalTex(-qb, disc, 2 * qa).plus)).join(",\\; ")}\\right\\}`;
         return base({
-          prompt: `Find the vertex $(h, k)$ of the quadratic function $f(x) = ${formatPolyTex([a, b, c])}$.`,
-          promptClean: `Find the vertex $(h, k)$ of $f(x) = ${formatPolyTex([a, b, c])}$.`,
-          inputType: "number",
-          fields: [
-            { key: "h", label: "Vertex h", placeholder: "Exact integer or fraction", fmt: "number", expected: h.val() },
-            { key: "k", label: "Vertex k", placeholder: "Exact integer or fraction", fmt: "number", expected: k }
-          ],
-          answerTex: `\\left(${h.tex()},\\; ${k}\\right)`,
-          hint: `Use $h = -\\frac{b}{2a}$ and $k = f(h)$, or complete the square.`,
-          solution: `$h = -\\frac{${b.tex()}}{2(${a})} = ${h.tex()}$, and $k = f(${h.tex()}) = ${k}$.`,
-          docKey: "poly-vertex",
-          workspaceLink: { mode: "polynomials", state: { coeffs: `${a}, ${b.str()}, ${c.str()}` } }
+          variant,
+          prompt: `An open box is formed from a $${s}\\text{ m} \\times ${s}\\text{ m}$ square sheet by cutting squares of side $x$ from each corner, giving volume $V(x) = x(${s} - 2x)^2$ ($0 < x < ${s / 2}$). Find all exact values of $x$ for which $V(x) = ${v0}$.`,
+          promptClean: `Solve $x(${s} - 2x)^2 = ${v0}$ for $0 < x < ${s / 2}$.`,
+          inputType: "set",
+          fields: [{ key: "ans", label: `Valid x in (0, ${s / 2})`, placeholder: "Comma-separated exact values (use sqrt if needed)", fmt: "set", expected: validRoots }],
+          answerTex: ansTex,
+          hint: `Expand $4x^3 - ${4 * s}x^2 + ${s * s}x - ${v0} = 0$, test integer divisors of $${v0}$ via synthetic division, solve the quadratic, and keep only $0 < x < ${s / 2}$.`,
+          solution: `Factoring out $(x - ${xSol})$ leaves $4x^2 ${qb}x + ${qc} = 0$. Keeping roots strictly in $(0, ${s / 2})$ yields $${ansTex}$.`,
+          docKey: "poly-zeros",
+          workspaceLink: { mode: "polynomials", state: { coeffs: `4, ${-4 * s}, ${s * s}, ${-v0}` } }
         });
       }
 
       case "c3_div_rem": {
-        if (diff === "extreme") {
-          // Find unknown parameter k so (x - c) divides x^3 + a x^2 + k x + b
+        if (diff === "easy") {
+          const variant = pick(["rem_basic", "factor_yn", "rem_missing_pow"]);
+          if (variant === "factor_yn") {
+            const isFactor = Math.random() < 0.5;
+            const c = randNZ(-3, 3), r2 = randNZ(-4, 4), r3 = randNZ(-4, 4);
+            const P = polyMul(polyMul([1, -c], [1, -r2]), [1, -r3]);
+            if (!isFactor) P[P.length - 1] = P[P.length - 1].add(randNZ(-5, 5));
+            const rem = evalPolyFrac(P, c);
+            return base({
+              variant,
+              prompt: `Use the Factor Theorem to determine whether $(${formatLinFactorTex(c)})$ is a factor of $f(x) = ${formatPolyTex(P)}$.`,
+              promptClean: `Is $(${formatLinFactorTex(c)})$ a factor of $f(x) = ${formatPolyTex(P)}$?`,
+              inputType: "choice",
+              choices: ["Yes, it is a factor", "No, not a factor"],
+              answer: isFactor ? "Yes, it is a factor" : "No, not a factor",
+              answerTex: isFactor ? "\\text{Yes } (f(" + c + ") = 0)" : `\\text{No } (f(${c}) = ${rem.tex()} \\ne 0)`,
+              hint: `By the Factor Theorem, $(${formatLinFactorTex(c)})$ is a factor iff $f(${c}) = 0$.`,
+              solution: `$f(${c}) = ${rem.tex()}$, so $(${formatLinFactorTex(c)})$ is ${isFactor ? "" : "not "}a factor.`,
+              docKey: "poly-division",
+              workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", "), synC: String(c) } }
+            });
+          }
+          const coeffs = variant === "rem_missing_pow"
+            ? [pick([1, 2]), 0, randNZ(-5, 5), randNZ(-6, 6)]
+            : [1, randNZ(-4, 4), randNZ(-5, 5), randNZ(-6, 6)];
           const c = randNZ(-3, 3);
-          const a = randInt(-4, 4);
-          const kVal = randNZ(-6, 6);
+          const rem = evalPolyFrac(coeffs, c);
+          return base({
+            variant,
+            prompt: `Find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(${formatLinFactorTex(c)})$.`,
+            promptClean: `Find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(${formatLinFactorTex(c)})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Remainder f(c)", placeholder: "Exact integer or fraction", fmt: "number", expected: rem.val() }],
+            answerTex: rem.tex(),
+            hint: `Use the Remainder Theorem $R = f(${c})$ (or synthetic division — insert $0$ for any missing power of $x$!).`,
+            solution: `$R = f(${c}) = ${rem.tex()}$.`,
+            docKey: "poly-division",
+            workspaceLink: { mode: "polynomials", state: { coeffs: coeffs.join(", "), synC: String(c) } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["find_k_factor", "depress_given_zero", "long_div_nonmonic"]);
+          if (variant === "depress_given_zero") {
+            // Slide 9 Ex 9: given c is a zero of cubic, find ALL zeros!
+            const c = randNZ(-5, 5), lead = pick([1, 2, 3]);
+            const q1 = randNZ(-5, 5), r2 = randNZ(-4, 4);
+            const P = polyMul([1, -c], polyMul([lead, -q1], [1, -r2]));
+            const sol = formatFracSetTex([c, new Frac(q1, lead), r2]);
+            return base({
+              variant,
+              prompt: `Given that $x = ${c}$ is a zero of $f(x) = ${formatPolyTex(P)}$, use synthetic division to find **all** zeros of $f(x)$.`,
+              promptClean: `Given $f(${c}) = 0$, find all zeros of $f(x) = ${formatPolyTex(P)}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Divide $f(x)$ by $(${formatLinFactorTex(c)})$ synthetically to get a quadratic, then factor it.`,
+              solution: `Depressing by $x = ${c}$ leaves $${formatPolyTex(polyMul([lead, -q1], [1, -r2]))} = 0$, giving all zeros $${sol.tex}$.`,
+              docKey: "poly-division",
+              workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", "), synC: String(c) } }
+            });
+          }
+          if (variant === "long_div_nonmonic") {
+            // Slide 2 Ex 1: (A x^3 + B x^2 + C x + D) ÷ (p x + q) -> find exact remainder
+            const p = pick([2, 3]), q = randNZ(-3, 3);
+            const c = new Frac(-q, p);
+            const Q = [pick([1, 2]), randNZ(-3, 3), randNZ(-3, 3)];
+            const R = randNZ(-9, 9);
+            const prod = polyMul(Q, [p, q]);
+            prod[prod.length - 1] = prod[prod.length - 1].add(R);
+            return base({
+              variant,
+              prompt: `Use polynomial long division (or the Remainder Theorem) to find the exact remainder when $${formatPolyTex(prod)}$ is divided by $(${formatPolyTex([p, q])})$.`,
+              promptClean: `Find the remainder of $(${formatPolyTex(prod)}) \\div (${formatPolyTex([p, q])})$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Remainder", placeholder: "Exact integer or fraction", fmt: "number", expected: R }],
+              answerTex: String(R),
+              hint: `Divide term-by-term (or evaluate $f\\!\\left(${c.tex()}\\right)$ by the Remainder Theorem).`,
+              solution: `Long division yields quotient $${formatPolyTex(Q)}$ and remainder $R = f\\!\\left(${c.tex()}\\right) = ${R}$.`,
+              docKey: "poly-division",
+              workspaceLink: { mode: "polynomials", state: { coeffs: prod.map((f) => f.str()).join(", "), synC: c.str() } }
+            });
+          }
+          const c = randNZ(-3, 3), a = randNZ(-4, 4), kVal = randNZ(-6, 6);
           const b = -(c * c * c + a * c * c + kVal * c);
-          const aTerm = a === 0 ? "" : a === 1 ? " + x^2" : a === -1 ? " - x^2" : (a < 0 ? ` - ${Math.abs(a)}x^2` : ` + ${a}x^2`);
+          const aTerm = a === 1 ? " + x^2" : a === -1 ? " - x^2" : (a < 0 ? ` - ${Math.abs(a)}x^2` : ` + ${a}x^2`);
           const bTerm = b === 0 ? "" : (b < 0 ? ` - ${Math.abs(b)}` : ` + ${b}`);
           return base({
-            prompt: `Find the value of $k$ such that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ is a factor of $f(x) = x^3${aTerm} + kx${bTerm}$.`,
-            promptClean: `Determine $k$ so that $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$ divides $f(x) = x^3${aTerm} + kx${bTerm}$.`,
+            variant,
+            prompt: `Find $k$ such that $(${formatLinFactorTex(c)})$ is a factor of $f(x) = x^3${aTerm} + kx${bTerm}$.`,
+            promptClean: `Determine $k$ so $(${formatLinFactorTex(c)})$ divides $f(x) = x^3${aTerm} + kx${bTerm}$.`,
             inputType: "number",
             fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kVal }],
             answerTex: `k = ${kVal}`,
-            hint: `By the Factor Theorem, $(x - c)$ is a factor iff $f(c) = 0$.`,
-            solution: `Set $f(${c}) = (${c})^3 + (${a})(${c})^2 + k(${c}) + (${b}) = 0 \\implies ${c}k = ${c * kVal} \\implies k = ${kVal}$.`,
+            hint: `Set $f(${c}) = 0$ and solve for $k$.`,
+            solution: `$f(${c}) = 0 \\implies ${c}k = ${c * kVal} \\implies k = ${kVal}$.`,
             docKey: "poly-division",
             workspaceLink: { mode: "polynomials", state: { coeffs: `1, ${a}, ${kVal}, ${b}`, synC: String(c) } }
           });
         }
-        const coeffs = diff === "easy"
-          ? [1, randNZ(-4, 4), randNZ(-5, 5), randNZ(-6, 6)]
-          : [randNZ(1, 3), 0, randNZ(-5, 5), randNZ(-6, 6)]; // Missing power trap!
-        const c = randNZ(-3, 3);
-        const rem = evalPolyFrac(coeffs, c);
+
+        if (diff === "hard") {
+          const variant = pick(["find_k_nonzero_rem", "quad_div_rem", "rem_complex_eval"]);
+          if (variant === "quad_div_rem") {
+            // Slide 4 Ex 2: (deg 4) ÷ (x^2 + d) -> find linear remainder r(x) = m x + b
+            const d = pick([1, 2, 3, -2]);
+            const Q = [pick([1, 2, 3]), randNZ(-3, 3), randNZ(-3, 3)];
+            const m = randNZ(-5, 5), b = randNZ(-6, 6);
+            const P = polyMul(Q, [1, 0, d]);
+            P[P.length - 2] = P[P.length - 2].add(m);
+            P[P.length - 1] = P[P.length - 1].add(b);
+            return base({
+              variant,
+              prompt: `Use polynomial long division to divide $(${formatPolyTex(P)}) \\div (${formatPolyTex([1, 0, d])})$. Write the linear remainder $r(x) = mx + b$ by entering $m$ and $b$.`,
+              promptClean: `Find $m$ and $b$ in the remainder $r(x) = mx + b$ of $(${formatPolyTex(P)}) \\div (${formatPolyTex([1, 0, d])})$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Remainder slope m", placeholder: "Exact integer", fmt: "number", expected: m },
+                { key: "b", label: "Remainder const b", placeholder: "Exact integer", fmt: "number", expected: b }
+              ],
+              answerTex: `r(x) = ${formatPolyTex([m, b])}`,
+              hint: `Insert $+ 0x$ in the divisor $(x^2 + 0x ${d < 0 ? `- ${Math.abs(d)}` : `+ ${d}`})$ and stop when the remainder degree drops below $2$.`,
+              solution: `Quotient is $${formatPolyTex(Q)}$ and remainder is $r(x) = ${formatPolyTex([m, b])}$, so $m = ${m}, b = ${b}$.`,
+              docKey: "poly-division",
+              workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+            });
+          }
+          if (variant === "rem_complex_eval") {
+            // Slide 7 Ex 7c: evaluate f(a + bi) via Remainder Theorem!
+            const a = pick([1, 2, -1]), b = pick([1, 2, -2]);
+            const c1 = randNZ(-3, 3), c0 = randInt(-6, 10);
+            // f(x) = x^3 + c1*x + c0 at z = a + bi
+            // z^3 = (a^3 - 3ab^2) + (3a^2 b - b^3)i
+            const re = (a * a * a - 3 * a * b * b) + c1 * a + c0;
+            const im = (3 * a * a * b - b * b * b) + c1 * b;
+            return base({
+              variant,
+              prompt: `Evaluate the complex remainder $f(${formatComplexTex(a, b)})$ for $f(x) = ${formatPolyTex([1, 0, c1, c0])}$ in standard form $a + bi$.`,
+              promptClean: `Compute $f(${formatComplexTex(a, b)})$ for $f(x) = ${formatPolyTex([1, 0, c1, c0])}$ in standard form.`,
+              inputType: "complex",
+              fields: [{ key: "ans", label: "Standard form a + bi", placeholder: "Standard form a + bi", fmt: "complex", expected: { re, im } }],
+              answerTex: formatComplexTex(re, im),
+              hint: `Use synthetic division with $c = ${formatComplexTex(a, b)}$ (remember $0$ for $x^2$!) or expand $(${formatComplexTex(a, b)})^3$ directly.`,
+              solution: `$f(${formatComplexTex(a, b)}) = ${formatComplexTex(re, im)}$.`,
+              docKey: "poly-division",
+              workspaceLink: { mode: "polynomials", state: { coeffs: `1, 0, ${c1}, ${c0}` } }
+            });
+          }
+          const c = randNZ(-3, 3), a = randNZ(-4, 4), kVal = randNZ(-6, 6), targetR = randNZ(-8, 8);
+          const b = targetR - (c * c * c + a * c * c + kVal * c);
+          const aTerm = a === 1 ? " + x^2" : a === -1 ? " - x^2" : (a < 0 ? ` - ${Math.abs(a)}x^2` : ` + ${a}x^2`);
+          const bTerm = b === 0 ? "" : (b < 0 ? ` - ${Math.abs(b)}` : ` + ${b}`);
+          return base({
+            variant,
+            prompt: `Find $k$ so that dividing $f(x) = x^3${aTerm} + kx${bTerm}$ by $(${formatLinFactorTex(c)})$ leaves remainder $R = ${targetR}$.`,
+            promptClean: `Find $k$ so $f(x) = x^3${aTerm} + kx${bTerm}$ has remainder $${targetR}$ upon division by $(${formatLinFactorTex(c)})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Value of k", placeholder: "Exact integer or fraction", fmt: "number", expected: kVal }],
+            answerTex: `k = ${kVal}`,
+            hint: `By the Remainder Theorem, set $f(${c}) = ${targetR}$ and solve for $k$.`,
+            solution: `$f(${c}) = ${targetR} \\implies ${c}k = ${c * kVal} \\implies k = ${kVal}$.`,
+            docKey: "poly-division",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `1, ${a}, ${kVal}, ${b}`, synC: String(c) } }
+          });
+        }
+
+        // EXTREME: two-unknown (a, b) system from 2 remainder conditions, leading coeff from g(0) = C (Slide 15 Ex 6b!), or shortcut remainder mod (x-r1)(x-r2)
+        const variant = pick(["two_unknowns_rem", "construct_poly_g0", "shortcut_quad_rem"]);
+        if (variant === "two_unknowns_rem") {
+          // f(x) = x^3 + a x^2 + b x + c0 given f(1) = R1 and f(-2) = R2 -> find (a, b)
+          const c1 = pick([1, 2]), c2 = pick([-1, -2, -3]);
+          const a = randNZ(-5, 5), b = randNZ(-5, 5), c0 = randNZ(-6, 6);
+          const R1 = c1 * c1 * c1 + a * c1 * c1 + b * c1 + c0;
+          const R2 = c2 * c2 * c2 + a * c2 * c2 + b * c2 + c0;
+          const c0Part = c0 < 0 ? `- ${Math.abs(c0)}` : `+ ${c0}`;
+          return base({
+            variant,
+            prompt: `The polynomial $f(x) = x^3 + ax^2 + bx ${c0Part}$ leaves remainder $${R1}$ when divided by $(${formatLinFactorTex(c1)})$ and remainder $${R2}$ when divided by $(${formatLinFactorTex(c2)})$. Find $a$ and $b$.`,
+            promptClean: `For $f(x) = x^3 + ax^2 + bx ${c0Part}$ with $f(${c1}) = ${R1}$ and $f(${c2}) = ${R2}$, find $a$ and $b$.`,
+            inputType: "number",
+            fields: [
+              { key: "a", label: "Coeff a", placeholder: "Exact integer or fraction", fmt: "number", expected: a },
+              { key: "b", label: "Coeff b", placeholder: "Exact integer or fraction", fmt: "number", expected: b }
+            ],
+            answerTex: `a = ${a}, \\quad b = ${b}`,
+            hint: `Use the Remainder Theorem to write a $2\\times 2$ linear system from $f(${c1}) = ${R1}$ and $f(${c2}) = ${R2}$.`,
+            solution: `Solving $${c1 * c1}a + ${c1}b = ${R1 - c1 * c1 * c1 - c0}$ and $${c2 * c2}a ${c2}b = ${R2 - c2 * c2 * c2 - c0}$ yields $a = ${a}, b = ${b}$.`,
+            docKey: "poly-division",
+            workspaceLink: { mode: "polynomials", state: { coeffs: `1, ${a}, ${b}, ${c0}` } }
+          });
+        }
+        if (variant === "construct_poly_g0") {
+          // Slide 15 Ex 6b: g(x) = A (x - r1)^1 (x - r2)^3 given g(0) = C -> find A and g(x0)
+          const r1 = pick([-3, -2, -1, 1, 2]), r2 = pick([2, 3, -2]);
+          if (r1 === r2) return generateQuestion("c3_div_rem", diff);
+          const A = pick([-2, -1, 2, 3]);
+          const g0 = A * (-r1) * (-r2) * (-r2) * (-r2);
+          const xTest = pick([1, -1, 2].filter((v) => v !== r1 && v !== r2));
+          const gx = A * (xTest - r1) * Math.pow(xTest - r2, 3);
+          return base({
+            variant,
+            prompt: `A degree-$4$ polynomial $g(x)$ has zeros $x = ${r1}$ (multiplicity $1$) and $x = ${r2}$ (multiplicity $3$), and satisfies $g(0) = ${g0}$. Find the leading coefficient $a_4$ and $g(${xTest})$.`,
+            promptClean: `Degree-$4$ $g(x)$ has zeros $${r1}$ (mult. $1$) and $${r2}$ (mult. $3$) with $g(0) = ${g0}$. Find $a_4$ and $g(${xTest})$.`,
+            inputType: "number",
+            fields: [
+              { key: "a", label: "Leading coeff a_4", placeholder: "Exact integer or fraction", fmt: "number", expected: A },
+              { key: "gx", label: `Value g(${xTest})`, placeholder: "Exact integer or fraction", fmt: "number", expected: gx }
+            ],
+            answerTex: `a_4 = ${A}, \\quad g(${xTest}) = ${gx}`,
+            hint: `Write $g(x) = a_4(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})^3$, plug in $x = 0$ to solve for $a_4$, then evaluate $g(${xTest})$.`,
+            solution: `$g(0) = a_4(${-r1})(${-r2})^3 = ${g0} \\implies a_4 = ${A}$, giving $g(${xTest}) = ${gx}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials" }
+          });
+        }
+        // shortcut_quad_rem: remainder when f(x) = x^n + a x + b is divided by (x - r1)(x - r2)
+        const n = pick([5, 6, 7]), a = randNZ(-4, 4), b = randNZ(-5, 5);
+        const r1 = 1, r2 = pick([-1, 2]);
+        const f1 = Math.pow(r1, n) + a * r1 + b;
+        const f2 = Math.pow(r2, n) + a * r2 + b;
+        const m = new Frac(f2 - f1, r2 - r1);
+        const d = Frac.of(f1).sub(m.mul(r1));
         return base({
-          prompt: `Use the Remainder Theorem (or synthetic division) to find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$.`,
-          promptClean: `Find the remainder when $f(x) = ${formatPolyTex(coeffs)}$ is divided by $(x ${c < 0 ? "+" : "-"} ${Math.abs(c)})$.`,
+          variant,
+          prompt: `Without full long division, find the linear remainder $r(x) = mx + d$ when $f(x) = x^{${n}} ${a < 0 ? `- ${Math.abs(a)}x` : `+ ${a}x`} ${b < 0 ? `- ${Math.abs(b)}` : `+ ${b}`}$ is divided by $(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})$.`,
+          promptClean: `Find $m$ and $d$ in the remainder $r(x) = mx + d$ of $f(x) = x^{${n}} ${a < 0 ? `- ${Math.abs(a)}x` : `+ ${a}x`} ${b < 0 ? `- ${Math.abs(b)}` : `+ ${b}`}$ divided by $(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Remainder f(c)", placeholder: "Exact integer or fraction", fmt: "number", expected: rem.val() }],
-          answerTex: rem.tex(),
-          hint: `Watch for missing powers of $x$ (insert $0$ in synthetic division), or evaluate $f(${c})$ directly.`,
-          solution: `By the Remainder Theorem, $R = f(${c}) = ${rem.tex()}$.`,
+          fields: [
+            { key: "m", label: "Slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m.val() },
+            { key: "d", label: "Constant d", placeholder: "Exact integer or fraction", fmt: "number", expected: d.val() }
+          ],
+          answerTex: `r(x) = ${formatPolyTex([m, d])}`,
+          hint: `Write $f(x) = (${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})q(x) + mx + d$, then plug in $x = ${r1}$ and $x = ${r2}$!`,
+          solution: `$r(${r1}) = f(${r1}) = ${f1}$ and $r(${r2}) = f(${r2}) = ${f2} \\implies m = ${m.tex()},\\; d = ${d.tex()}$.`,
           docKey: "poly-division",
-          workspaceLink: { mode: "polynomials", state: { coeffs: coeffs.join(", "), synC: String(c) } }
+          workspaceLink: { mode: "polynomials" }
         });
       }
 
       case "c3_zeros": {
-        const r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
-        const r3 = diff === "easy" ? r1 : randNZ(-3, 3);
-        const lead = diff === "hard" || diff === "extreme" ? pick([2, 3]) : 1;
-        // Build (lead*x - 1)(x - r1)(x - r2) for hard/extreme, or (x-r1)(x-r2)(x-r3)
-        let P, roots;
-        if (diff === "easy" || diff === "normal") {
-          P = polyMul(polyMul([1, -r1], [1, -r2]), [1, -r3]);
-          roots = Array.from(new Set([r1, r2, r3])).sort((a, b) => a - b);
-        } else {
-          const p0 = randNZ(-2, 2);
-          P = polyMul(polyMul([lead, -p0], [1, -r1]), [1, -r2]);
-          const fRat = new Frac(p0, lead).val();
-          roots = [fRat, r1, r2].filter((v, i, arr) => arr.findIndex((u) => Math.abs(u - v) < 1e-6) === i).sort((a, b) => a - b);
+        if (diff === "easy") {
+          const variant = pick(["zeros_factored", "touch_or_cross", "cubic_gcf_group"]);
+          if (variant === "touch_or_cross") {
+            const r1 = randNZ(-5, 5), r2 = randNZ(-5, 5);
+            if (r1 === r2) return generateQuestion("c3_zeros", diff);
+            const m1 = pick([1, 2, 3, 4]), m2 = pick([1, 2, 3, 4]);
+            const askFirst = Math.random() < 0.5;
+            const targetR = askFirst ? r1 : r2, targetM = askFirst ? m1 : m2;
+            const isEven = targetM % 2 === 0;
+            const fTex = `f(x) = (${formatLinFactorTex(r1)})${m1 === 1 ? "" : `^{${m1}}`}(${formatLinFactorTex(r2)})${m2 === 1 ? "" : `^{${m2}}`}`;
+            return base({
+              variant,
+              prompt: `At the zero $x = ${targetR}$, does the graph of $${fTex}$ **cross** the $x$-axis or **touch and turn around**?`,
+              promptClean: `Classify the behavior of $${fTex}$ at $x = ${targetR}$.`,
+              inputType: "choice",
+              choices: ["Crosses the x-axis", "Touches and turns around"],
+              answer: isEven ? "Touches and turns around" : "Crosses the x-axis",
+              answerTex: isEven ? `\\text{Touches (even multiplicity } ${targetM}\\text{)}` : `\\text{Crosses (odd multiplicity } ${targetM}\\text{)}`,
+              hint: `Odd multiplicity → crosses the $x$-axis; even multiplicity → touches and turns around.`,
+              solution: `$x = ${targetR}$ has multiplicity $${targetM}$ (${isEven ? "even" : "odd"}), so the graph **${isEven ? "touches and turns around" : "crosses the x-axis"}**.`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials" }
+            });
+          }
+          if (variant === "zeros_factored") {
+            const r1 = randNZ(-5, 5), a = pick([2, 3]), b = randNZ(-5, 5);
+            const sol = formatFracSetTex([0, r1, new Frac(-b, a)]);
+            const fTex = `m(x) = x^2(${formatLinFactorTex(r1)})^3(${formatPolyTex([a, b])})^2`;
+            return base({
+              variant,
+              prompt: `Find all distinct real zeros of the factored polynomial $${fTex}$.`,
+              promptClean: `Find all distinct real zeros of $${fTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Set each distinct factor equal to $0$ (do not forget the $x^2$ factor giving $x = 0$!).`,
+              solution: `The factors give $x = 0, ${r1}, ${new Frac(-b, a).tex()}$, so zeros are $${sol.tex}$.`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials" }
+            });
+          }
+          const r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+          const P = polyMul([1, 0], polyMul([1, -r1], [1, -r2]));
+          const sol = formatFracSetTex([0, r1, r2]);
+          return base({
+            variant,
+            prompt: `Factor out the GCF and find all distinct real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Factor out $x$ first, then factor the remaining quadratic.`,
+            solution: `$f(x) = x(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) \\implies x \\in ${sol.tex}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+          });
         }
+
+        if (diff === "normal") {
+          const variant = pick(["rzt_monic", "end_behavior_factored", "biquad_zeros"]);
+          if (variant === "end_behavior_factored") {
+            // Slide 14 Ex 1b: Leading term test on factored polynomial!
+            const sign = pick([-1, 1]), m1 = pick([1, 2]), m2 = pick([1, 2, 3]), m3 = pick([1, 2]);
+            const deg = m1 + m2 + m3;
+            const isEven = deg % 2 === 0;
+            const ans = isEven
+              ? (sign > 0 ? "Rises left, rises right" : "Falls left, falls right")
+              : (sign > 0 ? "Falls left, rises right" : "Rises left, falls right");
+            const coeff = sign > 0 ? pick(["2", "\\frac{1}{4}", "3"]) : pick(["-2", "-\\frac{1}{3}", "-4"]);
+            const fTex = `g(x) = ${coeff}x${m1 === 1 ? "" : `^{${m1}}`}(2x - 3)${m2 === 1 ? "" : `^{${m2}}`}(x + 4)${m3 === 1 ? "" : `^{${m3}}`}`;
+            return base({
+              variant,
+              prompt: `Use the Leading Term Test to determine the end behavior of $${fTex}$.`,
+              promptClean: `Determine the end behavior of $${fTex}$.`,
+              inputType: "choice",
+              choices: ["Rises left, rises right", "Falls left, falls right", "Falls left, rises right", "Rises left, falls right"],
+              answer: ans,
+              answerTex: `\\text{${ans} (deg } ${deg}\\text{, lead } ${sign > 0 ? "> 0" : "< 0"}\\text{)}`,
+              hint: `Sum the factor exponents ($${m1} + ${m2} + ${m3} = ${deg}$) for degree, and check the sign of the leading coefficient.`,
+              solution: `Leading term has degree $${deg}$ (${isEven ? "even" : "odd"}) and ${sign > 0 ? "positive" : "negative"} coefficient → **${ans}**.`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials" }
+            });
+          }
+          if (variant === "biquad_zeros") {
+            // Slide 12 Skill Practice: x^4 - (u1+u2)x^2 + u1*u2
+            const s1 = pick([1, 2, 3]), s2 = pick([2, 3, 4]);
+            if (s1 === s2) return generateQuestion("c3_zeros", diff);
+            const P = [1, 0, -(s1 * s1 + s2 * s2), 0, s1 * s1 * s2 * s2];
+            const sol = formatFracSetTex([-s2, -s1, s1, s2]);
+            return base({
+              variant,
+              prompt: `Find all real zeros of the quartic polynomial $f(x) = ${formatPolyTex(P)}$.`,
+              promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Factor as $(x^2 - ${s1 * s1})(x^2 - ${s2 * s2})$ and split both differences of squares.`,
+              solution: `$(x^2 - ${s1 * s1})(x^2 - ${s2 * s2}) = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials", state: { coeffs: P.join(", ") } }
+            });
+          }
+          const r1 = randNZ(-4, 4), r2 = randNZ(-4, 4), r3 = randNZ(-3, 3);
+          const P = polyMul(polyMul([1, -r1], [1, -r2]), [1, -r3]);
+          const sol = formatFracSetTex([r1, r2, r3]);
+          return base({
+            variant,
+            prompt: `Find all distinct real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Use the Rational Zero Theorem ($\\pm p/q$), depress via synthetic division, then factor the quadratic.`,
+            solution: `Factoring yields zeros $${sol.tex}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["rzt_nonmonic", "depress_irrat", "descartes_signs"]);
+          if (variant === "depress_irrat") {
+            // Slide 11 Ex 2: (x - r1)(x^2 - 2h x + (h^2 - d)) -> 1 rational + 2 irrational zeros!
+            const r1 = randNZ(-3, 3), h = randNZ(-3, 3), d = pick([2, 3, 5, 6, 7]);
+            const P = polyMul([1, -r1], [1, -2 * h, h * h - d]);
+            const roots = [r1, h - Math.sqrt(d), h + Math.sqrt(d)].sort((a, b) => a - b);
+            return base({
+              variant,
+              prompt: `Find **all** exact real zeros (rational and irrational) of $f(x) = ${formatPolyTex(P)}$.`,
+              promptClean: `Find all exact real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All real zeros (use sqrt, +-)", placeholder: "Comma-separated exact values, e.g. a, b +- sqrt(c)", fmt: "set", expected: roots }],
+              answerTex: `\\left\\{${r1},\\; ${h} - \\sqrt{${d}},\\; ${h} + \\sqrt{${d}}\\right\\}`,
+              hint: `Find the rational zero $x = ${r1}$ via the Rational Zero Theorem, depress to a quadratic, and apply the quadratic formula.`,
+              solution: `$f(x) = (${formatLinFactorTex(r1)})(${formatPolyTex([1, -2 * h, h * h - d])})$, giving $x = ${r1}$ and $x = ${h} \\pm \\sqrt{${d}}$.`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+            });
+          }
+          if (variant === "descartes_signs") {
+            // Slide 17 Ex 7: Descartes' Rule of Signs -> max possible positive & negative real zeros
+            const coeffs = [
+              pick([1, 2]),
+              randNZ(-6, 6),
+              randNZ(-6, 6),
+              randNZ(-6, 6),
+              randNZ(-6, 6),
+              randNZ(-6, 6)
+            ];
+            const countSignChanges = (arr) => {
+              const nz = arr.filter((v) => v !== 0);
+              let ch = 0;
+              for (let i = 1; i < nz.length; i++) if ((nz[i] > 0) !== (nz[i - 1] > 0)) ch++;
+              return ch;
+            };
+            const posMax = countSignChanges(coeffs);
+            const negCoeffs = coeffs.map((v, i) => ((coeffs.length - 1 - i) % 2 === 1 ? -v : v));
+            const negMax = countSignChanges(negCoeffs);
+            return base({
+              variant,
+              prompt: `Using **Descartes' Rule of Signs**, find the **maximum** number of positive real zeros and the **maximum** number of negative real zeros of $$f(x) = ${formatPolyTex(coeffs)}$$`,
+              promptClean: `By Descartes' Rule of Signs, find the max positive and max negative real zeros of $f(x) = ${formatPolyTex(coeffs)}$.`,
+              inputType: "number",
+              fields: [
+                { key: "pos", label: "Max positive zeros", placeholder: "Non-negative integer", fmt: "number", expected: posMax },
+                { key: "neg", label: "Max negative zeros", placeholder: "Non-negative integer", fmt: "number", expected: negMax }
+              ],
+              answerTex: `\\text{Max positive: } ${posMax}, \\quad \\text{Max negative: } ${negMax}`,
+              hint: `Count sign changes in $f(x)$ for max positive zeros, and sign changes in $f(-x)$ (flipping odd-degree signs) for max negative zeros.`,
+              solution: `$f(x)$ has $${posMax}$ sign change(s) and $f(-x) = ${formatPolyTex(negCoeffs)}$ has $${negMax}$ sign change(s).`,
+              docKey: "poly-zeros",
+              workspaceLink: { mode: "polynomials", state: { coeffs: coeffs.join(", ") } }
+            });
+          }
+          const lead = pick([2, 3]), p0 = randNZ(-2, 2), r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+          const P = polyMul(polyMul([lead, -p0], [1, -r1]), [1, -r2]);
+          const sol = formatFracSetTex([new Frac(p0, lead), r1, r2]);
+          return base({
+            variant,
+            prompt: `Find all distinct real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Use the Rational Zero Theorem ($\\pm p/q$ with $q \\mid ${lead}$), depress synthetically, and factor.`,
+            solution: `Factoring yields $f(x) = (${formatPolyTex([lead, -p0])})(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})$, so zeros are $${sol.tex}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+          });
+        }
+
+        // EXTREME: Conjugate Zeros Theorem degree-4 (Slide 15 Ex 5!), degree-4 with 4 real zeros, or minimal integer poly constant term (Slide 15 Ex 6a!)
+        const variant = pick(["conj_zeros_deg4", "deg4_four_real", "conj_build_const"]);
+        if (variant === "conj_zeros_deg4") {
+          // Given a + bi is a zero of degree-4 real poly (x^2 - 2ax + a^2+b^2)(x - r1)(x - r2) -> find the REAL zeros!
+          const a = randNZ(-3, 3), b = pick([1, 2, 3, 4]);
+          const r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+          const Qcomp = [1, -2 * a, a * a + b * b];
+          const Qreal = polyMul([1, -r1], [1, -r2]);
+          const P = polyMul(Qcomp, Qreal);
+          const sol = formatFracSetTex([r1, r2]);
+          return base({
+            variant,
+            prompt: `Given that $${formatComplexTex(a, b)}$ is a zero of the real polynomial $$f(x) = ${formatPolyTex(P)}$$ use the **Conjugate Zeros Theorem** to find all **real** zeros of $f(x)$.`,
+            promptClean: `Given $f(${formatComplexTex(a, b)}) = 0$, find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Its conjugate $${formatComplexTex(a, -b)}$ is also a zero! Multiply $(x - (${formatComplexTex(a, b)}))(x - (${formatComplexTex(a, -b)})) = ${formatPolyTex(Qcomp)}$, then divide $f(x)$ by it.`,
+            solution: `Dividing $f(x)$ by $${formatPolyTex(Qcomp)}$ leaves $${formatPolyTex(Qreal)} = 0$, giving real zeros $${sol.tex}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+          });
+        }
+        if (variant === "conj_build_const") {
+          // Slide 15 Ex 6a: degree-3 poly with integer coeffs, zeros p/q and a+bi -> find constant term & f(1) for minimal positive leading coeff q
+          const q = pick([2, 3]), p = pick([-3, -1, 1, 2, 3].filter((v) => igcd(Math.abs(v), q) === 1));
+          const a = randNZ(-3, 3), b = pick([1, 2, 3]);
+          // f(x) = (q x - p)((x - a)^2 + b^2) = (q x - p)(x^2 - 2ax + (a^2 + b^2))
+          const P = polyMul([q, -p], [1, -2 * a, a * a + b * b]);
+          const constTerm = Number(P[3].n);
+          const f1 = Number(evalPolyFrac(P, 1).n);
+          return base({
+            variant,
+            prompt: `Let $f(x)$ be the degree-$3$ polynomial with **integer coefficients** and smallest positive leading coefficient whose zeros include $\\dfrac{${p}}{${q}}$ and $${formatComplexTex(a, b)}$. Find its constant term $a_0$ and $f(1)$.`,
+            promptClean: `Minimal integer-coefficient cubic $f(x)$ ($a_3 > 0$) has zeros $${new Frac(p, q).tex()}$ and $${formatComplexTex(a, b)}$. Find $f(0)$ and $f(1)$.`,
+            inputType: "number",
+            fields: [
+              { key: "c0", label: "Constant term f(0)", placeholder: "Exact integer", fmt: "number", expected: constTerm },
+              { key: "f1", label: "Value f(1)", placeholder: "Exact integer", fmt: "number", expected: f1 }
+            ],
+            answerTex: `f(0) = ${constTerm}, \\quad f(1) = ${f1}`,
+            hint: `By the Conjugate Zeros Theorem, $f(x) = (${formatPolyTex([q, -p])})((x - (${a}))^2 + ${b * b})$.`,
+            solution: `$f(x) = ${formatPolyTex(P)}$, so $f(0) = ${constTerm}$ and $f(1) = ${f1}$.`,
+            docKey: "poly-zeros",
+            workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
+          });
+        }
+        // deg4_four_real: Slide 12 Ex 3 style (2x - p)(x - r1)(x - r2)(x - r3)
+        const lead = pick([1, 2]), p0 = lead === 1 ? randNZ(-3, 3) : pick([-3, -1, 1, 3]);
+        const r1 = randNZ(-3, 3), r2 = randNZ(-3, 3), r3 = randNZ(-2, 2);
+        const P = polyMul(polyMul([lead, -p0], [1, -r1]), polyMul([1, -r2], [1, -r3]));
+        const sol = formatFracSetTex([new Frac(p0, lead), r1, r2, r3]);
         return base({
-          prompt: `Find all distinct real zeros of $f(x) = ${formatPolyTex(P)}$.`,
+          variant,
+          prompt: `Find all distinct real zeros of the degree-$4$ polynomial: $$f(x) = ${formatPolyTex(P)}$$`,
           promptClean: `Find all real zeros of $f(x) = ${formatPolyTex(P)}$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: roots }],
-          answerTex: `\\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}`,
-          hint: `Use the Rational Zero Theorem ($\\pm p/q$), test a root via synthetic division, then factor the remaining quadratic.`,
-          solution: `Testing rational zeros and depressing to a quadratic yields zeros $\\left\\{${roots.map((v) => Frac.fromNumber(v).tex()).join(", ")}\\right\\}$.`,
+          fields: [{ key: "ans", label: "Distinct real zeros", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Use the Rational Zero Theorem ($\\pm p/q$) twice with synthetic division to depress to a quadratic.`,
+          solution: `Complete factorization gives distinct real zeros $${sol.tex}$.`,
           docKey: "poly-zeros",
           workspaceLink: { mode: "polynomials", state: { coeffs: P.map((f) => f.str()).join(", ") } }
         });
       }
 
       case "c3_rat_asym": {
-        if (diff === "extreme") {
-          // Prof. Zheng §3.5 Slide 13 style: f(x) = (2x^2 - 3x - 5)/(x^2 + 1) -> find f_max
-          const bank = [
-            { num: "2, -3, -5", den: "1, 0, 1" },
-            { num: "1, 4, 1", den: "1, 0, 1" },
-            { num: "3, -2, -1", den: "1, 0, 1" }
-          ];
-          const item = pick(bank);
-          const res = analyzeRational(item.num, item.den);
+        if (diff === "easy") {
+          const variant = pick(["rat_basic_vaha", "rat_ha_degree", "rat_multi_va"]);
+          if (variant === "rat_multi_va") {
+            // Slide 4 Ex 2b-c: factor quadratic denominator -> 2 VAs or NO VA (x^2 + k)
+            const noVa = Math.random() < 0.25;
+            if (noVa) {
+              const k = pick([1, 4, 9, 16]), a = pick([2, 3, 4]);
+              return base({
+                variant,
+                prompt: `Find all vertical asymptotes ($x$-values) of $h(x) = \\dfrac{${a}x^2}{x^2 + ${k}}$.`,
+                promptClean: `Find all vertical asymptotes of $h(x) = \\dfrac{${a}x^2}{x^2 + ${k}}$.`,
+                inputType: "set",
+                fields: [{ key: "ans", label: "Vertical asymptote(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: [] }],
+                answerTex: "\\emptyset \\text{ (no vertical asymptote)}",
+                hint: `Check whether $x^2 + ${k} = 0$ has any real solutions!`,
+                solution: `Since $x^2 + ${k} > 0$ for all real $x$, there are **no** vertical asymptotes ($\\emptyset$).`,
+                docKey: "rat-asymptotes",
+                workspaceLink: { mode: "rationals", state: { num: `${a}, 0, 0`, den: `1, 0, ${k}` } }
+              });
+            }
+            const lead = pick([1, 2, 3]), p0 = randNZ(-3, 3), r2 = randNZ(-4, 4);
+            const Q = polyMul([lead, -p0], [1, -r2]);
+            let numC = randNZ(-5, 5);
+            while (numC === -r2 || new Frac(-numC, 1).eq(new Frac(p0, lead))) numC = randNZ(-5, 5);
+            const sol = formatFracSetTex([new Frac(p0, lead), r2]);
+            return base({
+              variant,
+              prompt: `Find all vertical asymptotes ($x$-values) of $g(x) = \\dfrac{${formatPolyTex([1, numC])}}{${formatPolyTex(Q)}}$.`,
+              promptClean: `Find the vertical asymptotes of $g(x) = \\dfrac{${formatPolyTex([1, numC])}}{${formatPolyTex(Q)}}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Vertical asymptote(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Factor the denominator into $(${formatPolyTex([lead, -p0])})(${formatLinFactorTex(r2)})$ and confirm no factor cancels with the numerator.`,
+              solution: `The irreducible denominator vanishes at $x \\in ${sol.tex}$.`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals", state: { num: `1, ${numC}`, den: Q.map((f) => f.str()).join(", ") } }
+            });
+          }
+          if (variant === "rat_ha_degree") {
+            const kind = pick(["bottom", "equal", "top"]);
+            const a = pick([2, 3, 4, 6]), b = pick([1, 2, 3]);
+            const fTex = kind === "bottom"
+              ? `\\frac{${a}x^2 + 1}{${b === 1 ? "" : b}x^4 + 3}`
+              : kind === "equal"
+                ? `\\frac{${a}x^2 + 5x - 1}{${b === 1 ? "" : b}x^2 + 2}`
+                : `\\frac{${a}x^3 - 4x}{${b === 1 ? "" : b}x^2 + 1}`;
+            const haF = kind === "bottom" ? Frac.of(0) : new Frac(a, b);
+            return base({
+              variant,
+              prompt: `Find the horizontal asymptote $y = h$ of $f(x) = ${fTex}$ (type \`undefined\` if none exists).`,
+              promptClean: `Find the horizontal asymptote $y$ of $f(x) = ${fTex}$ (or write undefined).`,
+              inputType: "number",
+              allowUndefined: true,
+              fields: [{ key: "ans", label: "Horizontal asymptote y =", placeholder: "Exact value or 'undefined'", fmt: "number", expected: kind === "top" ? "undefined" : haF.val() }],
+              answerTex: kind === "top" ? "\\text{None (undefined)}" : `y = ${haF.tex()}`,
+              hint: `Compare degrees $n$ (numerator) and $m$ (denominator): $n < m \\implies y = 0$; $n = m \\implies y = a_n/b_m$; $n > m \\implies$ no HA.`,
+              solution: kind === "bottom" ? `Bottom-heavy ($2 < 4$) $\\implies y = 0$.` : kind === "equal" ? `Equal degrees ($2 = 2$) $\\implies y = ${haF.tex()}$.` : `Top-heavy ($3 > 2$) $\\implies$ no horizontal asymptote.`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals" }
+            });
+          }
+          const va = randNZ(-5, 5), aLead = pick([2, 3, -2, -3]), bNum = randNZ(-6, 6);
+          if (aLead * va + bNum === 0) return generateQuestion("c3_rat_asym", diff);
+          const fTex = `\\frac{${formatPolyTex([aLead, bNum])}}{${formatLinFactorTex(va)}}`;
           return base({
-            prompt: `Using the discriminant method ($f(x) = a \\implies \\Delta \\ge 0$), find the exact **maximum value** $f_{\\max}$ of $$${res.origTex}$$`,
-            promptClean: `Find the exact maximum value $f_{\\max}$ of $${res.origTex}$.`,
+            variant,
+            prompt: `Identify the vertical asymptote $x = v$ and horizontal asymptote $y = h$ of $f(x) = ${fTex}$.`,
+            promptClean: `Find the vertical asymptote $x = v$ and horizontal asymptote $y = h$ of $f(x) = ${fTex}$.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Exact maximum value (use sqrt)", placeholder: "Exact radical expression, e.g. (a+sqrt(b))/c", fmt: "number", expected: res.discExtrema.fMaxVal }],
-            answerTex: res.discExtrema.fMaxTex,
-            hint: `Set $f(x) = a$, multiply by $x^2 + 1 > 0$, collect as a quadratic in $x$, and require $\\Delta(a) \\ge 0$.`,
-            solution: `Requiring $\\Delta(a) = ${res.discExtrema.deltaPolyTex} \\ge 0$ bounds $a \\in [${res.discExtrema.fMinTex},\\; ${res.discExtrema.fMaxTex}]$, so $f_{\\max} = ${res.discExtrema.fMaxTex}$.`,
+            fields: [
+              { key: "va", label: "Vertical asymptote x =", placeholder: "Exact integer or fraction", fmt: "number", expected: va },
+              { key: "ha", label: "Horizontal asymptote y =", placeholder: "Exact integer or fraction", fmt: "number", expected: aLead }
+            ],
+            answerTex: `\\text{VA: } x = ${va}, \\quad \\text{HA: } y = ${aLead}`,
+            hint: `Set denominator $= 0$ for VA, and take the ratio of leading coefficients for HA.`,
+            solution: `VA is $x = ${va}$ and equal degrees give HA $y = ${aLead}$.`,
             docKey: "rat-asymptotes",
-            workspaceLink: { mode: "rationals", state: { num: item.num, den: item.den } }
+            workspaceLink: { mode: "rationals", state: { num: `${aLead}, ${bNum}`, den: `1, ${-va}` } }
           });
         }
-        // Hole vs VA + HA/SA
-        const hole = randNZ(-4, 4);
-        let va = randNZ(-4, 4);
-        while (va === hole) va = randNZ(-4, 4);
-        const aLead = pick([2, 3, -2]);
-        const numP = diff === "easy"
-          ? [aLead, randNZ(-5, 5)]
-          : polyMul([aLead, randNZ(-4, 4)], [1, -hole]);
-        const denQ = diff === "easy"
-          ? [1, -va]
-          : polyMul([1, -va], [1, -hole]);
-        const res = analyzeRational(numP.map((x) => Frac.of(x).str()).join(", "), denQ.map((x) => Frac.of(x).str()).join(", "));
+
+        if (diff === "normal") {
+          const variant = pick(["rat_hole_va", "rat_slant", "rat_ha_cross"]);
+          if (variant === "rat_slant") {
+            // Slide 9 Ex 4: slant asymptote y = m x + b
+            const m = pick([1, 2, 3, -2]), b = randNZ(-5, 5), va = randNZ(-4, 4), rem = randNZ(-7, 7);
+            const P = polyMul([m, b], [1, -va]);
+            P[P.length - 1] = P[P.length - 1].add(rem);
+            const fTex = `\\frac{${formatPolyTex(P)}}{${formatLinFactorTex(va)}}`;
+            return base({
+              variant,
+              prompt: `Find the **slant asymptote** $y = mx + b$ of $f(x) = ${fTex}$.`,
+              promptClean: `Find $m$ and $b$ for the slant asymptote $y = mx + b$ of $f(x) = ${fTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Slant slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m },
+                { key: "b", label: "Slant intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: b }
+              ],
+              answerTex: `y = ${formatPolyTex([m, b])}`,
+              hint: `Divide numerator by $(${formatLinFactorTex(va)})$ via synthetic or long division — the linear quotient is the slant asymptote!`,
+              solution: `Dividing gives $${formatPolyTex([m, b])} + \\frac{${rem}}{${formatLinFactorTex(va)}}$, so slant asymptote is $y = ${formatPolyTex([m, b])}$.`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals", state: { num: P.map((f) => f.str()).join(", "), den: `1, ${-va}` } }
+            });
+          }
+          if (variant === "rat_ha_cross") {
+            // Slide 7 Ex 3d: where h(x) = (a x^2 + b x + c)/(d x^2 + e) crosses its HA y = a/d!
+            const d = pick([1, 2]), a = d * pick([2, 3, 4]), b = randNZ(-9, 9), e = pick([1, 2, 3, 4]);
+            const c = randNZ(-7, 7);
+            const ha = a / d;
+            // (a x^2 + b x + c)/(d x^2 + e) = a/d => b x + c = ha * e => x = (ha*e - c)/b
+            const xCross = new Frac(ha * e - c, b);
+            const fTex = `\\frac{${formatPolyTex([a, b, c])}}{${formatPolyTex([d, 0, e])}}`;
+            return base({
+              variant,
+              prompt: `Find the exact $x$-coordinate where $h(x) = ${fTex}$ crosses its horizontal asymptote $y = ${ha}$.`,
+              promptClean: `Find the $x$-value where $h(x) = ${fTex}$ intersects its horizontal asymptote.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Crossing x-value", placeholder: "Exact integer or fraction", fmt: "number", expected: xCross.val() }],
+              answerTex: `x = ${xCross.tex()}`,
+              hint: `Set $h(x) = ${ha}$, cross-multiply, notice the $x^2$ terms cancel, and solve for $x$.`,
+              solution: `$${formatPolyTex([a, b, c])} = ${ha}(${formatPolyTex([d, 0, e])}) \\implies ${b}x = ${ha * e - c} \\implies x = ${xCross.tex()}$.`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals", state: { num: `${a}, ${b}, ${c}`, den: `${d}, 0, ${e}` } }
+            });
+          }
+          // Hole + VA + HA
+          const hole = randNZ(-4, 4);
+          let va = randNZ(-4, 4);
+          while (va === hole) va = randNZ(-4, 4);
+          const aLead = pick([2, 3, -2]), cNum = randNZ(-4, 4);
+          if (aLead * va + cNum === 0) return generateQuestion("c3_rat_asym", diff);
+          const numP = polyMul([aLead, cNum], [1, -hole]);
+          const denQ = polyMul([1, -va], [1, -hole]);
+          const holeY = new Frac(aLead * hole + cNum, hole - va);
+          const fTex = `\\frac{${formatPolyTex(numP)}}{${formatPolyTex(denQ)}}`;
+          return base({
+            variant,
+            prompt: `Factor and simplify $f(x) = ${fTex}$ to find its **vertical asymptote** $x = v$ and **hole** $(x_h, y_h)$.`,
+            promptClean: `Find the vertical asymptote $x = v$ and hole $(x_h, y_h)$ of $f(x) = ${fTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "va", label: "Vertical asymptote x =", placeholder: "Exact integer or fraction", fmt: "number", expected: va },
+              { key: "hx", label: "Hole x_h", placeholder: "Exact integer or fraction", fmt: "number", expected: hole },
+              { key: "hy", label: "Hole y_h", placeholder: "Exact integer or fraction", fmt: "number", expected: holeY.val() }
+            ],
+            answerTex: `\\text{VA: } x = ${va}, \\quad \\text{Hole: } \\left(${hole},\\; ${holeY.tex()}\\right)`,
+            hint: `Cancel the common factor $(${formatLinFactorTex(hole)})$ first, then plug $x = ${hole}$ into the reduced fraction to find $y_h$.`,
+            solution: `Canceling $(${formatLinFactorTex(hole)})$ gives $\\frac{${formatPolyTex([aLead, cNum])}}{${formatLinFactorTex(va)}}$, so VA is $x = ${va}$ and hole is $\\left(${hole}, ${holeY.tex()}\\right)$.`,
+            docKey: "rat-asymptotes",
+            workspaceLink: { mode: "rationals", state: { num: numP.map((f) => f.str()).join(", "), den: denQ.map((f) => f.str()).join(", ") } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["rat_slant_frac", "rat_ha_cross_full", "rat_hole_va_ha_nonmonic"]);
+          if (variant === "rat_slant_frac") {
+            // Slant asymptote of (a x^2 + b x + c)/(d x + e) with non-monic denominator d > 1
+            const d = pick([2, 3]), e = randNZ(-5, 5);
+            const a = pick([1, 2, 3, 4, 5]), b = randNZ(-6, 6), c = randNZ(-7, 7);
+            const divRes = polyLongDiv([a, b, c], [d, e]);
+            if (divRes.remainder[0].isZero()) return generateQuestion("c3_rat_asym", diff);
+            const m = divRes.quotient[0], bSlant = divRes.quotient[1];
+            const fTex = `\\frac{${formatPolyTex([a, b, c])}}{${formatPolyTex([d, e])}}`;
+            return base({
+              variant,
+              prompt: `Find the exact **slant asymptote** $y = mx + b$ of $f(x) = ${fTex}$.`,
+              promptClean: `Find $m$ and $b$ for the slant asymptote $y = mx + b$ of $f(x) = ${fTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "m", label: "Slant slope m", placeholder: "Exact integer or fraction", fmt: "number", expected: m.val() },
+                { key: "b", label: "Slant intercept b", placeholder: "Exact integer or fraction", fmt: "number", expected: bSlant.val() }
+              ],
+              answerTex: `y = ${formatPolyTex([m, bSlant])}`,
+              hint: `Use polynomial long division by $(${formatPolyTex([d, e])})$ — watch fractional coefficients!`,
+              solution: `Long division yields quotient $y = ${formatPolyTex([m, bSlant])}$ (remainder $${divRes.remainder[0].tex()}$).`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals", state: { num: `${a}, ${b}, ${c}`, den: `${d}, ${e}` } }
+            });
+          }
+          if (variant === "rat_ha_cross_full") {
+            const d = pick([1, 2]), a = d * pick([2, 3, -2]), b = randNZ(-7, 7), e = randNZ(-4, 4);
+            const c = randNZ(-6, 6), f0 = randNZ(-5, 5);
+            const ha = a / d;
+            // (a x^2 + b x + c) = ha(d x^2 + e x + f0) => (b - ha*e)x = ha*f0 - c
+            if (b - ha * e === 0) return generateQuestion("c3_rat_asym", diff);
+            const xCross = new Frac(ha * f0 - c, b - ha * e);
+            if (evalPolyFrac([d, e, f0], xCross).isZero()) return generateQuestion("c3_rat_asym", diff);
+            const fTex = `\\frac{${formatPolyTex([a, b, c])}}{${formatPolyTex([d, e, f0])}}`;
+            return base({
+              variant,
+              prompt: `Find the horizontal asymptote $y = h$ and the exact $x$-coordinate where $f(x) = ${fTex}$ crosses it.`,
+              promptClean: `Find the HA $y = h$ and HA-crossing $x$ of $f(x) = ${fTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "ha", label: "HA y =", placeholder: "Exact integer or fraction", fmt: "number", expected: ha },
+                { key: "xc", label: "Crossing x =", placeholder: "Exact integer or fraction", fmt: "number", expected: xCross.val() }
+              ],
+              answerTex: `y = ${ha}, \\quad x = ${xCross.tex()}`,
+              hint: `HA is $y = ${ha}$. Solve $f(x) = ${ha}$ for $x$.`,
+              solution: `$${formatPolyTex([a, b, c])} = ${ha}(${formatPolyTex([d, e, f0])}) \\implies (${b - ha * e})x = ${ha * f0 - c} \\implies x = ${xCross.tex()}$.`,
+              docKey: "rat-asymptotes",
+              workspaceLink: { mode: "rationals", state: { num: `${a}, ${b}, ${c}`, den: `${d}, ${e}, ${f0}` } }
+            });
+          }
+          const hole = randNZ(-3, 3), d = pick([2, 3]), p0 = randNZ(-4, 4);
+          const vaF = new Frac(p0, d);
+          if (vaF.eq(hole)) return generateQuestion("c3_rat_asym", diff);
+          const a = pick([2, 3, 5, -3]), cNum = randNZ(-4, 4);
+          if (vaF.mul(a).add(cNum).isZero()) return generateQuestion("c3_rat_asym", diff);
+          const numP = polyMul([a, cNum], [1, -hole]);
+          const denQ = polyMul([d, -p0], [1, -hole]);
+          const haF = new Frac(a, d);
+          const fTex = `\\frac{${formatPolyTex(numP)}}{${formatPolyTex(denQ)}}`;
+          return base({
+            variant,
+            prompt: `Identify the **vertical asymptote** $x = v$, **horizontal asymptote** $y = h$, and **hole $x$-coordinate** $x_h$ of $f(x) = ${fTex}$.`,
+            promptClean: `Find VA $x = v$, HA $y = h$, and hole $x_h$ of $f(x) = ${fTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "va", label: "VA x =", placeholder: "Exact integer or fraction", fmt: "number", expected: vaF.val() },
+              { key: "ha", label: "HA y =", placeholder: "Exact integer or fraction", fmt: "number", expected: haF.val() },
+              { key: "hx", label: "Hole x_h =", placeholder: "Exact integer or fraction", fmt: "number", expected: hole }
+            ],
+            answerTex: `\\text{VA: } x = ${vaF.tex()},\\; \\text{HA: } y = ${haF.tex()},\\; \\text{Hole: } x = ${hole}`,
+            hint: `Factor numerator and denominator to cancel $(${formatLinFactorTex(hole)})$ first.`,
+            solution: `Reduced form $\\frac{${formatPolyTex([a, cNum])}}{${formatPolyTex([d, -p0])}}$ gives VA $x = ${vaF.tex()}$, HA $y = ${haF.tex()}$, hole at $x = ${hole}$.`,
+            docKey: "rat-asymptotes",
+            workspaceLink: { mode: "rationals", state: { num: numP.map((f) => f.str()).join(", "), den: denQ.map((f) => f.str()).join(", ") } }
+          });
+        }
+
+        // EXTREME: Discriminant method f_max, f_min, and both [f_min, f_max] across dynamically generated quadratics over x^2 + k!
+        const variant = pick(["disc_fmax", "disc_fmin", "disc_both"]);
+        const a = pick([1, 2, 3]), b = randNZ(-5, 5), c = randNZ(-6, 5), k = pick([1, 2, 4]);
+        const numStr = `${a}, ${b}, ${c}`, denStr = `1, 0, ${k}`;
+        const res = analyzeRational(numStr, denStr);
+        if (!res.discExtrema || !Number.isFinite(res.discExtrema.fMaxVal) || !Number.isFinite(res.discExtrema.fMinVal)) {
+          return generateQuestion("c3_rat_asym", diff);
+        }
+        if (variant === "disc_both") {
+          return base({
+            variant,
+            prompt: `Using the discriminant method ($f(x) = y \\implies \\Delta \\ge 0$), find the exact **minimum** $f_{\\min}$ and **maximum** $f_{\\max}$ of $$${res.origTex}$$`,
+            promptClean: `Find the exact $f_{\\min}$ and $f_{\\max}$ of $${res.origTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "min", label: "Exact f_min (use sqrt)", placeholder: "Exact radical expression", fmt: "number", expected: res.discExtrema.fMinVal },
+              { key: "max", label: "Exact f_max (use sqrt)", placeholder: "Exact radical expression", fmt: "number", expected: res.discExtrema.fMaxVal }
+            ],
+            answerTex: `f_{\\min} = ${res.discExtrema.fMinTex}, \\quad f_{\\max} = ${res.discExtrema.fMaxTex}`,
+            hint: `Set $f(x) = y$, multiply by $x^2 + ${k} > 0$, collect as a quadratic in $x$, and solve $\\Delta(y) \\ge 0$.`,
+            solution: `$\\Delta(y) = ${res.discExtrema.deltaPolyTex} \\ge 0$ gives $y \\in [${res.discExtrema.fMinTex},\\; ${res.discExtrema.fMaxTex}]$.`,
+            docKey: "rat-asymptotes",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr } }
+          });
+        }
+        const isMax = variant === "disc_fmax";
         return base({
-          prompt: `Identify the **vertical asymptote** $x = v$ and **horizontal asymptote** $y = h$ of $$${res.origTex}$$`,
-          promptClean: `Find the vertical asymptote $x = v$ and horizontal asymptote $y = h$ of $${res.origTex}$.`,
+          variant,
+          prompt: `Using the discriminant method ($f(x) = y \\implies \\Delta \\ge 0$), find the exact **${isMax ? "maximum" : "minimum"} value** $${isMax ? "f_{\\max}" : "f_{\\min}"}$ of $$${res.origTex}$$`,
+          promptClean: `Find the exact ${isMax ? "maximum" : "minimum"} value of $${res.origTex}$.`,
           inputType: "number",
-          fields: [
-            { key: "va", label: "Vertical asymptote x =", placeholder: "Exact integer or fraction", fmt: "number", expected: va },
-            { key: "ha", label: "Horizontal asymptote y =", placeholder: "Exact integer or fraction", fmt: "number", expected: aLead }
-          ],
-          answerTex: `\\text{VA: } x = ${va}, \\quad \\text{HA: } y = ${aLead}${diff !== "easy" ? ` \\text{ (hole at } x = ${hole}\\text{)}` : ""}`,
-          hint: `Factor numerator and denominator first! Common factors produce **holes**, not vertical asymptotes.`,
-          solution: `Simplified form is $${res.redTex}$, so VA is $x = ${va}$ and equal degrees give HA $y = ${aLead}$.`,
+          fields: [{ key: "ans", label: `Exact ${isMax ? "f_max" : "f_min"} (use sqrt)`, placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: isMax ? res.discExtrema.fMaxVal : res.discExtrema.fMinVal }],
+          answerTex: isMax ? res.discExtrema.fMaxTex : res.discExtrema.fMinTex,
+          hint: `Set $f(x) = y$, clear $x^2 + ${k} > 0$, and enforce discriminant $\\Delta(y) \\ge 0$.`,
+          solution: `$\\Delta(y) = ${res.discExtrema.deltaPolyTex} \\ge 0$ bounds $y \\in [${res.discExtrema.fMinTex},\\; ${res.discExtrema.fMaxTex}]$, so $${isMax ? `f_{\\max} = ${res.discExtrema.fMaxTex}` : `f_{\\min} = ${res.discExtrema.fMinTex}`}$.`,
           docKey: "rat-asymptotes",
-          workspaceLink: { mode: "rationals", state: { num: numP.map((x) => Frac.of(x).str()).join(", "), den: denQ.map((x) => Frac.of(x).str()).join(", ") } }
+          workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr } }
         });
       }
 
       case "c3_sign_ineq": {
-        const r1 = randInt(-5, -1), r2 = randInt(1, 5);
         const op = pick([">", ">=", "<", "<="]);
-        const opTex = op === ">=" ? "\\ge" : op === "<=" ? "\\le" : op;
-        let numStr, denStr;
+        const opTex = opToTex(op);
         if (diff === "easy") {
+          const variant = pick(["quad_factored", "quad_expanded", "rat_simple_pole"]);
+          const r1 = randInt(-5, -1), r2 = randInt(1, 5);
+          if (variant === "rat_simple_pole") {
+            const numStr = `1, ${-r1}`, denStr = `1, ${-r2}`;
+            const res = analyzeRational(numStr, denStr, op);
+            const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+            const exprT = `\\frac{${formatLinFactorTex(r1)}}{${formatLinFactorTex(r2)}} ${opTex} 0`;
+            return base({
+              variant,
+              prompt: `Solve the rational inequality using a sign chart (interval notation): $$${exprT}$$`,
+              promptClean: `Solve $${exprT}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U (b, inf)", fmt: "interval", expected: solStr }],
+              answerTex: res.ineqSolTex,
+              hint: `Critical points are $x = ${r1}$ (zero) and $x = ${r2}$ (pole — ALWAYS open bracket!).`,
+              solution: `Sign chart across $${r1}, ${r2}$ yields $${res.ineqSolTex}$.`,
+              docKey: "rat-inequalities",
+              workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
+            });
+          }
           const P = polyMul([1, -r1], [1, -r2]);
-          numStr = P.map((f) => f.str()).join(", ");
-          denStr = "1";
-        } else {
-          // Rational inequality (x - r1)/(x - r2) op 0  (r2 is NEVER included even for >= / <=!)
-          numStr = `1, ${-r1}`;
-          denStr = `1, ${-r2}`;
+          const numStr = P.map((f) => f.str()).join(", ");
+          const res = analyzeRational(numStr, "1", op);
+          const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+          const exprT = variant === "quad_factored"
+            ? `(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) ${opTex} 0`
+            : `${formatPolyTex(P)} ${opTex} 0`;
+          return base({
+            variant,
+            prompt: `Solve the quadratic inequality in interval notation: $$${exprT}$$`,
+            promptClean: `Solve $${exprT}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: solStr }],
+            answerTex: res.ineqSolTex,
+            hint: `Find zeros $${r1}$ and $${r2}$ and test signs on the three intervals.`,
+            solution: `Sign chart gives $${res.ineqSolTex}$.`,
+            docKey: "rat-inequalities",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: "1", ineqOp: op, tab: "signchart" } }
+          });
         }
+
+        if (diff === "normal") {
+          const variant = pick(["quad_rearrange_slide16", "cubic_ineq_slide17", "rat_nonzero_rhs_slide19"]);
+          if (variant === "quad_rearrange_slide16") {
+            // Slide 16 Ex 1-2: a x(x - p) op c - b x -> move to LHS -> (a x - q1)(x - r2) op 0
+            const a = pick([2, 3]), q1 = randNZ(-5, 5), r2 = randNZ(-4, 4);
+            if (new Frac(q1, a).eq(r2)) return generateQuestion("c3_sign_ineq", diff);
+            const p = randNZ(-3, 3);
+            const P = polyMul([a, -q1], [1, -r2]);
+            // a x(x - p) = a x^2 - a p x. So a x^2 - a p x op -(P[1] + a*p)x - P[2]
+            const rhsB = -(Number(P[1].n) + a * p), rhsC = -Number(P[2].n);
+            const numStr = P.map((f) => f.str()).join(", ");
+            const res = analyzeRational(numStr, "1", op);
+            const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+            const exprT = `${a}x(${formatLinFactorTex(p)}) ${opTex} ${formatPolyTex([rhsB, rhsC])}`;
+            return base({
+              variant,
+              prompt: `Rearrange to compare with $0$ and solve in interval notation: $$${exprT}$$`,
+              promptClean: `Solve $${exprT}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a) U (b, inf)", fmt: "interval", expected: solStr }],
+              answerTex: res.ineqSolTex,
+              hint: `Move all terms to the left side to get $${formatPolyTex(P)} ${opTex} 0$, factor, and run a sign chart.`,
+              solution: `Collecting terms gives $${formatPolyTex(P)} = (${formatPolyTex([a, -q1])})(${formatLinFactorTex(r2)}) ${opTex} 0 \\implies ${res.ineqSolTex}$.`,
+              docKey: "rat-inequalities",
+              workspaceLink: { mode: "rationals", state: { num: numStr, den: "1", ineqOp: op, tab: "signchart" } }
+            });
+          }
+          if (variant === "cubic_ineq_slide17") {
+            const r1 = randInt(-4, -2), r2 = pick([-1, 0, 1]), r3 = randInt(2, 4);
+            const P = polyMul(polyMul([1, -r1], [1, -r2]), [1, -r3]);
+            const numStr = P.map((f) => f.str()).join(", ");
+            const res = analyzeRational(numStr, "1", op);
+            const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+            const exprT = `${formatPolyTex(P)} ${opTex} 0`;
+            return base({
+              variant,
+              prompt: `Factor and solve the cubic inequality in interval notation: $$${exprT}$$`,
+              promptClean: `Solve $${exprT}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U [b, c]", fmt: "interval", expected: solStr }],
+              answerTex: res.ineqSolTex,
+              hint: `Factor into $(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})(${formatLinFactorTex(r3)}) ${opTex} 0$ and test all 4 intervals.`,
+              solution: `Zeros are $${r1}, ${r2}, ${r3}$; sign chart yields $${res.ineqSolTex}$.`,
+              docKey: "rat-inequalities",
+              workspaceLink: { mode: "rationals", state: { num: numStr, den: "1", ineqOp: op, tab: "signchart" } }
+            });
+          }
+          // Slide 19 Ex 7a: (a x + b)/(x - p) op c (NEVER cross-multiply!)
+          const p = randNZ(-4, 4), c = pick([2, 3, -2]), r0 = randNZ(-5, 5);
+          if (r0 === p) return generateQuestion("c3_sign_ineq", diff);
+          const leadDiff = pick([1, 2, -1]);
+          // (leadDiff*(x - r0))/(x - p) op 0  <=>  ((leadDiff + c)x - (leadDiff*r0 + c*p))/(x - p) op c
+          const a = leadDiff + c, b = -(leadDiff * r0 + c * p);
+          if (a === 0) return generateQuestion("c3_sign_ineq", diff);
+          const numStr = `${leadDiff}, ${-leadDiff * r0}`, denStr = `1, ${-p}`;
+          const res = analyzeRational(numStr, denStr, op);
+          const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+          const exprT = `\\frac{${formatPolyTex([a, b])}}{${formatLinFactorTex(p)}} ${opTex} ${c}`;
+          return base({
+            variant,
+            prompt: `Solve the rational inequality (move $${c}$ to the left — never cross-multiply!): $$${exprT}$$`,
+            promptClean: `Solve $${exprT}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a) U [b, inf)", fmt: "interval", expected: solStr }],
+            answerTex: res.ineqSolTex,
+            hint: `Subtract $${c}$ and combine over $(${formatLinFactorTex(p)})$ to get $\\frac{${formatPolyTex([leadDiff, -leadDiff * r0])}}{${formatLinFactorTex(p)}} ${opTex} 0$.`,
+            solution: `Combining gives $\\frac{${formatPolyTex([leadDiff, -leadDiff * r0])}}{${formatLinFactorTex(p)}} ${opTex} 0 \\implies ${res.ineqSolTex}$.`,
+            docKey: "rat-inequalities",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["rat_two_frac_slide19", "rat_quad_lin_rhs", "poly_even_mult_strict"]);
+          if (variant === "rat_two_frac_slide19") {
+            // Slide 19 Ex 7b: A/(x - p) op B/(x - q)
+            const p = randInt(-4, 0), q = p + randInt(2, 6);
+            const A = pick([1, 2, 3]), B = pick([1, 2, 3]);
+            // (A(x-q) - B(x-p))/((x-p)(x-q)) = ((A-B)x + (Bp - Aq))/((x-p)(x-q))
+            const n1 = A - B, n0 = B * p - A * q;
+            const numStr = n1 === 0 ? String(n0) : `${n1}, ${n0}`;
+            const Q = polyMul([1, -p], [1, -q]);
+            const denStr = Q.map((f) => f.str()).join(", ");
+            const res = analyzeRational(numStr, denStr, op);
+            const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+            const exprT = `\\frac{${A}}{${formatLinFactorTex(p)}} ${opTex} \\frac{${B}}{${formatLinFactorTex(q)}}`;
+            return base({
+              variant,
+              prompt: `Combine over a common denominator and solve in interval notation: $$${exprT}$$`,
+              promptClean: `Solve $${exprT}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (a, b) U (c, inf)", fmt: "interval", expected: solStr }],
+              answerTex: res.ineqSolTex,
+              hint: `Move the right fraction to the left and combine over $(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})$ — never cross-multiply!`,
+              solution: `Combining gives $\\frac{${n1 === 0 ? n0 : formatPolyTex([n1, n0])}}{(${formatLinFactorTex(p)})(${formatLinFactorTex(q)})} ${opTex} 0 \\implies ${res.ineqSolTex}$.`,
+              docKey: "rat-inequalities",
+              workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
+            });
+          }
+          if (variant === "rat_quad_lin_rhs") {
+            // Slide 19 Ex 7c: (x^2 + k)/(x - p) op c -> (x^2 - c x + (k + c p))/(x - p) op 0
+            const r1 = randInt(-4, -1), r2 = randInt(1, 5);
+            let p = randInt(-2, 3);
+            while (p === r1 || p === r2) p++;
+            const c = r1 + r2;
+            if (c === 0) return generateQuestion("c3_sign_ineq", diff);
+            const k = r1 * r2 - c * p;
+            const P = polyMul([1, -r1], [1, -r2]);
+            const numStr = P.map((f) => f.str()).join(", "), denStr = `1, ${-p}`;
+            const res = analyzeRational(numStr, denStr, op);
+            const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+            const exprT = `\\frac{${formatPolyTex([1, 0, k])}}{${formatLinFactorTex(p)}} ${opTex} ${c}`;
+            return base({
+              variant,
+              prompt: `Solve the rational inequality in interval notation: $$${exprT}$$`,
+              promptClean: `Solve $${exprT}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a) U [b, c]", fmt: "interval", expected: solStr }],
+              answerTex: res.ineqSolTex,
+              hint: `Subtract $${c}$ and combine over $(${formatLinFactorTex(p)})$ to get $\\frac{${formatPolyTex(P)}}{${formatLinFactorTex(p)}} ${opTex} 0$.`,
+              solution: `Factoring the numerator gives $\\frac{(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})}{${formatLinFactorTex(p)}} ${opTex} 0 \\implies ${res.ineqSolTex}$.`,
+              docKey: "rat-inequalities",
+              workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
+            });
+          }
+          // Even-multiplicity touch-point trap (strict < or > so no isolated single-point brackets!)
+          const opStrict = pick(["<", ">"]);
+          const r1 = randInt(-4, 0), r2 = r1 + randInt(2, 6);
+          const firstSq = Math.random() < 0.5;
+          const P = firstSq ? polyMul(polyMul([1, -r1], [1, -r1]), [1, -r2]) : polyMul([1, -r1], polyMul([1, -r2], [1, -r2]));
+          const numStr = P.map((f) => f.str()).join(", ");
+          const res = analyzeRational(numStr, "1", opStrict);
+          const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+          const exprT = firstSq
+            ? `(${formatLinFactorTex(r1)})^2(${formatLinFactorTex(r2)}) ${opStrict} 0`
+            : `(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})^2 ${opStrict} 0`;
+          return base({
+            variant,
+            prompt: `Solve the polynomial inequality (watch the even-multiplicity root — sign does NOT flip there!): $$${exprT}$$`,
+            promptClean: `Solve $${exprT}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a) U (a, b)", fmt: "interval", expected: solStr }],
+            answerTex: res.ineqSolTex,
+            hint: `A squared factor $(x - r)^2$ is always $\\ge 0$ and vanishes at $x = r$ (excluded by strict $${opStrict}$!).`,
+            solution: `Sign chart respecting the squared touch point gives $${res.ineqSolTex}$.`,
+            docKey: "rat-inequalities",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: "1", ineqOp: opStrict, tab: "signchart" } }
+          });
+        }
+
+        // EXTREME: Quartic inequality (Slide 18 Ex 6), quadratic/quadratic rational (4 critical pts!), or repeated-pole rational!
+        const variant = pick(["quartic_4root", "rat_quad_over_quad", "rat_repeated_pole"]);
+        if (variant === "quartic_4root") {
+          const s1 = pick([1, 2]), s2 = s1 + pick([1, 2]);
+          const P = [1, 0, -(s1 * s1 + s2 * s2), 0, s1 * s1 * s2 * s2];
+          const numStr = P.join(", ");
+          const res = analyzeRational(numStr, "1", op);
+          const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+          const exprT = `${formatPolyTex(P)} ${opTex} 0`;
+          return base({
+            variant,
+            prompt: `Factor completely and solve the quartic inequality in interval notation: $$${exprT}$$`,
+            promptClean: `Solve $${exprT}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. [a, b] U [c, d]", fmt: "interval", expected: solStr }],
+            answerTex: res.ineqSolTex,
+            hint: `Factor as $(x^2 - ${s1 * s1})(x^2 - ${s2 * s2}) = (x+${s2})(x+${s1})(x-${s1})(x-${s2})$ and test all 5 regions.`,
+            solution: `Sign chart across $-${s2}, -${s1}, ${s1}, ${s2}$ yields $${res.ineqSolTex}$.`,
+            docKey: "rat-inequalities",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: "1", ineqOp: op, tab: "signchart" } }
+          });
+        }
+        if (variant === "rat_repeated_pole") {
+          const r1 = randInt(-4, -1), r2 = randInt(2, 5), p = pick([0, 1]);
+          const P = polyMul([1, -r1], [1, -r2]), Q = polyMul([1, -p], [1, -p]);
+          const numStr = P.map((f) => f.str()).join(", "), denStr = Q.map((f) => f.str()).join(", ");
+          const res = analyzeRational(numStr, denStr, op);
+          const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+          const exprT = `\\frac{${formatPolyTex(P)}}{(${formatLinFactorTex(p)})^2} ${opTex} 0`;
+          return base({
+            variant,
+            prompt: `Solve the rational inequality (watch the squared denominator pole at $x = ${p}$!): $$${exprT}$$`,
+            promptClean: `Solve $${exprT}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. [a, b) U (b, c]", fmt: "interval", expected: solStr }],
+            answerTex: res.ineqSolTex,
+            hint: `$(${formatLinFactorTex(p)})^2 > 0$ everywhere except $x = ${p}$, where the fraction is undefined (always split open at $x = ${p}$!).`,
+            solution: `Sign depends on $(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})$ while excluding $x = ${p}$, giving $${res.ineqSolTex}$.`,
+            docKey: "rat-inequalities",
+            workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
+          });
+        }
+        // rat_quad_over_quad: (x - r1)(x - r2) / (x^2 - p^2) op 0
+        const p = pick([2, 3]);
+        const r1 = pick([-5, -4, -1]), r2 = pick([1, 4, 5]);
+        if (Math.abs(r1) === p || Math.abs(r2) === p) return generateQuestion("c3_sign_ineq", diff);
+        const P = polyMul([1, -r1], [1, -r2]), Q = [1, 0, -p * p];
+        const numStr = P.map((f) => f.str()).join(", "), denStr = Q.join(", ");
         const res = analyzeRational(numStr, denStr, op);
-        const exprT = denStr === "1" ? `${formatPolyTex(res.P)} ${opTex} 0` : `\\frac{${formatPolyTex(res.P)}}{${formatPolyTex(res.Q)}} ${opTex} 0`;
         const solStr = res.intervals.filter((iv) => iv.ok).map((iv) => iv.labelStr).join(" U ") || "no solution";
+        const exprT = `\\frac{${formatPolyTex(P)}}{x^2 - ${p * p}} ${opTex} 0`;
         return base({
-          prompt: `Solve the ${denStr === "1" ? "polynomial" : "rational"} inequality using a sign chart (interval notation): $$${exprT}$$`,
+          variant,
+          prompt: `Solve the rational inequality with $4$ critical points in interval notation: $$${exprT}$$`,
           promptClean: `Solve $${exprT}$ in interval notation.`,
           inputType: "interval",
-          fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U (b, inf)", fmt: "interval", expected: solStr }],
+          fields: [{ key: "ans", label: "Solution interval(s)", placeholder: "Interval notation, e.g. (-inf, a] U (b, c] U (d, inf)", fmt: "interval", expected: solStr }],
           answerTex: res.ineqSolTex,
-          hint: `Find all zeros (numerator) and poles (denominator). Never include a denominator pole with a closed bracket!`,
-          solution: `Sign chart test across critical points $${res.crits.map((c) => c.tex).join(", ")}$ yields $${res.ineqSolTex}$.`,
+          hint: `Factor numerator $(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)})$ and denominator $(x+${p})(x-${p})$. Keep poles $\\pm ${p}$ strictly open.`,
+          solution: `Sign chart across all 4 critical points yields $${res.ineqSolTex}$.`,
           docKey: "rat-inequalities",
           workspaceLink: { mode: "rationals", state: { num: numStr, den: denStr, ineqOp: op, tab: "signchart" } }
         });
       }
 
+      // ---------------------------------------------------------------------
+      // MODULE 4 (§4.1–4.5): EXP & LOGARITHMS — OVERHAULED
+      // ---------------------------------------------------------------------
       case "c4_inverse": {
-        const a = randNZ(1, 4), b = randNZ(-5, 5), c = diff === "easy" ? 0 : randNZ(1, 2), d = randNZ(1, 5);
-        if (a * d - b * c === 0) return generateQuestion("c4_inverse", diff);
-        const res = analyzeExpLog("inverse", { a, b, c, d });
-        const xTest = randInt(1, 3);
-        const invNum = (-d * xTest + b), invDen = (c * xTest - a);
-        if (invDen === 0) return generateQuestion("c4_inverse", diff);
-        const ansF = c === 0 ? new Frac(d * xTest - b, a) : new Frac(invNum, invDen);
+        if (diff === "easy") {
+          const variant = pick(["inv_linear", "one_to_one_choice", "exp_asym_range"]);
+          if (variant === "one_to_one_choice") {
+            const bank = [
+              { f: "f(x) = 3x - 7", ans: "One-to-one", why: "Non-horizontal linear functions pass the Horizontal Line Test." },
+              { f: "g(x) = x^2 + 4", ans: "Not one-to-one", why: "$g(2) = g(-2) = 8$, failing the Horizontal Line Test." },
+              { f: "h(x) = x^3 - 2", ans: "One-to-one", why: "$h(x)$ is strictly increasing everywhere." },
+              { f: "p(x) = |x - 3|", ans: "Not one-to-one", why: "$p(4) = p(2) = 1$, failing the Horizontal Line Test." },
+              { f: "q(x) = 2^x + 1", ans: "One-to-one", why: "Exponential functions are strictly monotonic." },
+              { f: "r(x) = \\{(1,4),\\; (2,3),\\; (-2,4)\\}", ans: "Not one-to-one", why: "Two different inputs $1$ and $-2$ share output $4$." },
+              { f: "s(x) = \\sqrt{x - 5}", ans: "One-to-one", why: "Square-root functions are strictly increasing on $[5, \\infty)$." }
+            ];
+            const item = pick(bank);
+            return base({
+              variant,
+              prompt: `Determine whether $${item.f}$ is **One-to-one** or **Not one-to-one**.`,
+              promptClean: `Is $${item.f}$ One-to-one or Not one-to-one?`,
+              inputType: "choice",
+              choices: ["One-to-one", "Not one-to-one"],
+              answer: item.ans,
+              answerTex: item.ans,
+              hint: `Apply the Horizontal Line Test: can two distinct inputs produce the same output?`,
+              solution: `${item.why} Hence **${item.ans}**.`,
+              docKey: "exp-inverse",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "exp_asym_range") {
+            // Slide 18 Skill Practice 2: f(x) = a * b^(x + h) + k -> range in interval notation
+            const a = pick([2, 3, -1, -2, -3]), b = pick(["2", "3", "\\frac{1}{2}", "\\frac{1}{3}"]);
+            const h = randNZ(-4, 4), k = randNZ(-6, 6);
+            const rngStr = a > 0 ? `(${k}, inf)` : `(-inf, ${k})`;
+            const rngTex = a > 0 ? `(${k}, \\infty)` : `(-\\infty, ${k})`;
+            const aPart = a === -1 ? "-" : `${a}\\cdot `;
+            const kPart = k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`;
+            const fTex = `f(x) = ${aPart}\\left(${b}\\right)^{${formatPolyTex([1, h])}} ${kPart}`;
+            return base({
+              variant,
+              prompt: `Find the **range** of the transformed exponential function $${fTex}$ in interval notation.`,
+              promptClean: `Write the range of $${fTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Range (interval notation)", placeholder: "Interval notation, e.g. (a, inf) or (-inf, a)", fmt: "interval", expected: rngStr }],
+              answerTex: rngTex,
+              hint: `Since $\\left(${b}\\right)^{u} > 0$ strictly, multiplying by $${a}$ makes it ${a > 0 ? "$> 0$" : "$< 0$"}, then shift by $${k}$ (open at the horizontal asymptote $y = ${k}$!).`,
+              solution: `Horizontal asymptote is $y = ${k}$ and $a = ${a} ${a > 0 ? "> 0" : "< 0"}$, so range is $${rngTex}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const a = randNZ(-5, 5), b = randNZ(-7, 7), xTest = randInt(-4, 5);
+          const ansF = new Frac(xTest - b, a);
+          return base({
+            variant,
+            prompt: `For the one-to-one function $f(x) = ${formatPolyTex([a, b])}$, find $f^{-1}(${xTest})$.`,
+            promptClean: `Given $f(x) = ${formatPolyTex([a, b])}$, compute $f^{-1}(${xTest})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: `Exact value of f⁻¹(${xTest})`, placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
+            answerTex: ansF.tex(),
+            hint: `Solve $f(y) = ${xTest}$, i.e., $${formatPolyTex([a, b], "y")} = ${xTest}$.`,
+            solution: `$${formatPolyTex([a, b], "y")} = ${xTest} \\implies y = ${ansF.tex()}$.`,
+            docKey: "exp-inverse",
+            workspaceLink: { mode: "explog", state: { kind: "inverse", a, b, c: 0, d: 1 } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["inv_rational", "inv_restricted_quad", "log_domain_lin"]);
+          if (variant === "inv_restricted_quad") {
+            // Slide 8 Ex 5a: f(x) = a(x - h)^2 + k for x >= h or x <= h -> find f^{-1}(y0)
+            const h = randNZ(-4, 4), k = randNZ(-5, 5), a = pick([1, 2]), rightSide = Math.random() < 0.5;
+            const d = pick([1, 2, 3, 4]);
+            const y0 = a * d * d + k;
+            const ans = rightSide ? h + d : h - d;
+            const fTex = `f(x) = ${a === 1 ? "" : a}(${formatLinFactorTex(h)})^2 ${k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`}`;
+            const domNote = rightSide ? `x \\ge ${h}` : `x \\le ${h}`;
+            return base({
+              variant,
+              prompt: `For the restricted one-to-one function $${fTex}$ with domain $${domNote}$, find $f^{-1}(${y0})$.`,
+              promptClean: `Given $${fTex}$ ($${domNote}$), compute $f^{-1}(${y0})$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: `Exact value of f⁻¹(${y0})`, placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+              answerTex: String(ans),
+              hint: `Solve $f(y) = ${y0}$ and select the branch matching $${rightSide ? `y \\ge ${h}` : `y \\le ${h}`}$!`,
+              solution: `$(${formatLinFactorTex(h, "y")})^2 = ${d * d} \\implies y = ${h} \\pm ${d}$. Choosing $${rightSide ? `y \\ge ${h}` : `y \\le ${h}`}$ gives $f^{-1}(${y0}) = ${ans}$.`,
+              docKey: "exp-inverse",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_domain_lin") {
+            // Slide 17 Ex 9a: domain of log_b(a x + c) (strictly open!)
+            const a = pick([-3, -2, -1, 2, 3]), c = randNZ(-7, 7), b = pick([2, 3, 5, 10]);
+            const iv = solveLinIneqExact(a, c, ">", 0);
+            const res = formatIntvResult(iv);
+            const logFn = b === 10 ? "\\log" : `\\log_{${b}}`;
+            return base({
+              variant,
+              prompt: `Find the domain of $f(x) = ${logFn}(${formatPolyTex([a, c])})$ in interval notation.`,
+              promptClean: `Write the domain of $f(x) = ${logFn}(${formatPolyTex([a, c])})$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. (-inf, a) or (a, inf)", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `Logarithm arguments must be **strictly positive** ($${formatPolyTex([a, c])} > 0$, open parenthesis!).`,
+              solution: `Solving $${formatPolyTex([a, c])} > 0$ gives $${res.tex}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const a = randNZ(1, 4), b = randNZ(-5, 5), c = randNZ(1, 3), d = randNZ(-5, 5);
+          if (a * d - b * c === 0) return generateQuestion("c4_inverse", diff);
+          const xTest = randInt(-2, 4);
+          const invDen = c * xTest - a;
+          if (invDen === 0) return generateQuestion("c4_inverse", diff);
+          const ansF = new Frac(-d * xTest + b, invDen);
+          const res = analyzeExpLog("inverse", { a, b, c, d });
+          return base({
+            variant,
+            prompt: `For the one-to-one rational function $${res.fTex}$, find $f^{-1}(${xTest})$.`,
+            promptClean: `Given $${res.fTex}$, compute $f^{-1}(${xTest})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: `Exact value of f⁻¹(${xTest})`, placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
+            answerTex: ansF.tex(),
+            hint: `Solve $f(y) = ${xTest}$ directly for $y$ (or find $${res.invTex}$ first).`,
+            solution: `Solving $f(y) = ${xTest}$ yields $f^{-1}(${xTest}) = ${ansF.tex()}$.`,
+            docKey: "exp-inverse",
+            workspaceLink: { mode: "explog", state: { kind: "inverse", a, b, c, d } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["log_domain_quad", "inv_domain_swap", "inv_cubic_exp"]);
+          if (variant === "log_domain_quad") {
+            // Slide 17 Ex 9b-c: domain of log_b(-x^2 + bx + c) -> open bounded interval (r1, r2)!
+            const r1 = randInt(-6, -1), r2 = randInt(1, 6);
+            const P = [-1, r1 + r2, -r1 * r2];
+            const solStr = `(${r1}, ${r2})`, solTex = `(${r1},\\; ${r2})`;
+            const logFn = pick(["\\ln", "\\log", "\\log_2"]);
+            return base({
+              variant,
+              prompt: `Find the domain of $h(x) = ${logFn}(${formatPolyTex(P)})$ in interval notation.`,
+              promptClean: `Write the domain of $h(x) = ${logFn}(${formatPolyTex(P)})$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. (a, b)", fmt: "interval", expected: solStr }],
+              answerTex: solTex,
+              hint: `Require $${formatPolyTex(P)} > 0$, factor as $-(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) > 0$, and keep endpoints open.`,
+              solution: `$-(${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) > 0$ holds strictly on $${solTex}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "inv_domain_swap") {
+            // Domain of f^{-1} = Range of f!
+            const a = pick([2, 3, -2, -3]), h = randNZ(-5, 5), k = randNZ(-6, 6);
+            const domInvStr = a > 0 ? `[${k}, inf)` : `(-inf, ${k}]`;
+            const domInvTex = a > 0 ? `[${k}, \\infty)` : `(-\\infty, ${k}]`;
+            const kPart = k < 0 ? `- ${Math.abs(k)}` : `+ ${k}`;
+            const fTex = `f(x) = ${a}\\sqrt{${formatLinFactorTex(h)}} ${kPart}`;
+            return base({
+              variant,
+              prompt: `Without computing the formula for $f^{-1}$, find the **domain of $f^{-1}$** for $${fTex}$ in interval notation.`,
+              promptClean: `Write the domain of $f^{-1}$ for $${fTex}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain of f⁻¹", placeholder: "Interval notation, e.g. [a, inf) or (-inf, a]", fmt: "interval", expected: domInvStr }],
+              answerTex: domInvTex,
+              hint: `Remember: $\\text{Dom}(f^{-1}) = \\text{Range}(f)$!`,
+              solution: `Since $\\sqrt{${formatLinFactorTex(h)}} \\ge 0$ and $a = ${a}$, $\\text{Range}(f) = ${domInvTex} = \\text{Dom}(f^{-1})$.`,
+              docKey: "exp-inverse",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          // Slide 18 Skill Practice 1c: cubic inverse a(x - b)^3 + c -> f^{-1}(y0)
+          const a = pick([2, 3, -2]), b = randNZ(-4, 4), c = randNZ(-5, 5), d = randNZ(-3, 3);
+          const y0 = a * d * d * d + c, xAns = b + d;
+          const cPart = c < 0 ? `- ${Math.abs(c)}` : `+ ${c}`;
+          const fTex = `h(x) = ${a}(${formatLinFactorTex(b)})^3 ${cPart}`;
+          return base({
+            variant,
+            prompt: `For the one-to-one cubic $${fTex}$, find the exact value of $h^{-1}(${y0})$.`,
+            promptClean: `Given $${fTex}$, compute $h^{-1}(${y0})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: `Exact value of h⁻¹(${y0})`, placeholder: "Exact integer or fraction", fmt: "number", expected: xAns }],
+            answerTex: String(xAns),
+            hint: `Solve $${a}(${formatLinFactorTex(b, "y")})^3 ${cPart} = ${y0}$ for $y$ using the cube root.`,
+            solution: `$(${formatLinFactorTex(b, "y")})^3 = ${d * d * d} \\implies y - (${b}) = ${d} \\implies y = ${xAns}$.`,
+            docKey: "exp-inverse",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+
+        // EXTREME: rational log domain ln((x-a)/(x-b)), nested f^{-1}(f^{-1}(y0)), or Slide 17 Ex 5c (a x^2 e^x + b x e^x + c e^x = 0)
+        const variant = pick(["log_domain_rat", "inv_nested", "exp_factor_zero"]);
+        if (variant === "log_domain_rat") {
+          const a = randInt(-5, 0), b = a + randInt(2, 6);
+          const flipSign = Math.random() < 0.45;
+          const solStr = flipSign ? `(${a}, ${b})` : `(-inf, ${a}) U (${b}, inf)`;
+          const solTex = flipSign ? `(${a},\\; ${b})` : `(-\\infty, ${a}) \\cup (${b}, \\infty)`;
+          const argTex = flipSign
+            ? `\\frac{${b} - x}{${formatLinFactorTex(a)}}`
+            : `\\frac{${formatLinFactorTex(a)}}{${formatLinFactorTex(b)}}`;
+          return base({
+            variant,
+            prompt: `Find the exact domain of $f(x) = \\ln\\!\\left(${argTex}\\right)$ in interval notation.`,
+            promptClean: `Write the domain of $f(x) = \\ln\\!\\left(${argTex}\\right)$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. (-inf, a) U (b, inf)", fmt: "interval", expected: solStr }],
+            answerTex: solTex,
+            hint: `Require $${argTex} > 0$ using a sign chart — both numerator zero and denominator pole stay strictly open!`,
+            solution: `Sign chart for $${argTex} > 0$ across $${a}$ and $${b}$ yields $${solTex}$.`,
+            docKey: "exp-logs",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        if (variant === "exp_factor_zero") {
+          // Slide 17 Ex 5c: (a x^2 + b x + c) e^x = 0 -> e^x > 0 always, factor quadratic!
+          const a = pick([2, 3]), q1 = randNZ(-5, 5), r2 = randNZ(-4, 4);
+          const P = polyMul([a, -q1], [1, -r2]);
+          const sol = formatFracSetTex([new Frac(q1, a), r2]);
+          const b = Number(P[1].n), c = Number(P[2].n);
+          const bPart = b === 0 ? "" : (b < 0 ? `- ${Math.abs(b)}xe^x` : `+ ${b}xe^x`);
+          const cPart = c < 0 ? `- ${Math.abs(c)}e^x` : `+ ${c}e^x`;
+          const eqTex = `${a}x^2 e^x ${bPart} ${cPart} = 0`;
+          return base({
+            variant,
+            prompt: `Factor and find all real solutions: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Factor out $e^x$! Since $e^x > 0$ for all real $x$, only the polynomial factor can equal $0$.`,
+            solution: `$e^x(${formatPolyTex(P)}) = e^x(${formatPolyTex([a, -q1])})(${formatLinFactorTex(r2)}) = 0 \\implies x \\in ${sol.tex}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "algebra", state: { kind: "quad", a, b, c } }
+          });
+        }
+        // inv_nested: given f(x) = (ax + b)/(x + d), compute f^{-1}(f^{-1}(y0))
+        const a = pick([2, 3, -2]), b = randNZ(-4, 4), d = randNZ(-4, 4);
+        if (a * d - b === 0) return generateQuestion("c4_inverse", diff);
+        const x0 = randInt(-3, 4);
+        if (x0 + d === 0) return generateQuestion("c4_inverse", diff);
+        const y1 = new Frac(a * x0 + b, x0 + d);
+        if (y1.add(d).isZero()) return generateQuestion("c4_inverse", diff);
+        const y0 = y1.mul(a).add(b).div(y1.add(d)); // So f(f(x0)) = y0 => f^{-1}(f^{-1}(y0)) = x0!
+        if (y0.d > 6n) return generateQuestion("c4_inverse", diff);
+        const fTex = `f(x) = \\frac{${formatPolyTex([a, b])}}{${formatPolyTex([1, d])}}`;
         return base({
-          prompt: `For the one-to-one function $${res.fTex}$, find $f^{-1}(${xTest})$.`,
-          promptClean: `Given $${res.fTex}$, compute $f^{-1}(${xTest})$.`,
+          variant,
+          prompt: `For the one-to-one function $${fTex}$, find the exact value of $f^{-1}\\!\\left(f^{-1}\\!\\left(${y0.tex()}\\right)\\right)$.`,
+          promptClean: `Given $${fTex}$, compute $f^{-1}\\!\\left(f^{-1}\\!\\left(${y0.tex()}\\right)\\right)$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: `Exact value of f⁻¹(${xTest})`, placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
-          answerTex: ansF.tex(),
-          hint: `Either find the formula $${res.invTex}$ first, or solve $f(y) = ${xTest}$ directly for $y$.`,
-          solution: `Solving $f(y) = ${xTest}$ (or substituting into $${res.invTex}$) gives $f^{-1}(${xTest}) = ${ansF.tex()}$.`,
+          fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: x0 }],
+          answerTex: String(x0),
+          hint: `Apply $f^{-1}$ twice: first solve $f(u) = ${y0.tex()}$ to get $u = ${y1.tex()}$, then solve $f(x) = u$.`,
+          solution: `$f^{-1}\\!\\left(${y0.tex()}\\right) = ${y1.tex()}$, and $f^{-1}\\!\\left(${y1.tex()}\\right) = ${x0}$.`,
           docKey: "exp-inverse",
-          workspaceLink: { mode: "explog", state: { kind: "inverse", a, b, c, d } }
+          workspaceLink: { mode: "explog", state: { kind: "inverse", a, b, c: 1, d } }
         });
       }
 
       case "c4_log_eval": {
         if (diff === "easy") {
-          const b = pick([2, 3, 4, 5]);
-          const k = pick([-2, -1, 0, 1, 2, 3]);
+          const variant = pick(["log_basic_pow", "log_frac_base", "log_inv_id"]);
+          if (variant === "log_frac_base") {
+            // Slide 6 Ex 3: log_9(3) = 1/2, log_{1/2}(8) = -3, log_{1/3}(9) = -2
+            const bank = [
+              { expr: "\\log_9(3)", val: 0.5, tex: "\\frac{1}{2}", why: "$9^{1/2} = 3$" },
+              { expr: "\\log_{16}(2)", val: 0.25, tex: "\\frac{1}{4}", why: "$16^{1/4} = 2$" },
+              { expr: "\\log_{1/2}(8)", val: -3, tex: "-3", why: "$(1/2)^{-3} = 8$" },
+              { expr: "\\log_{1/3}(9)", val: -2, tex: "-2", why: "$(1/3)^{-2} = 9$" },
+              { expr: "\\log_{25}(5)", val: 0.5, tex: "\\frac{1}{2}", why: "$25^{1/2} = 5$" },
+              { expr: "\\log_{1/4}(64)", val: -3, tex: "-3", why: "$(1/4)^{-3} = 64$" }
+            ];
+            const item = pick(bank);
+            return base({
+              variant,
+              prompt: `Evaluate the exact logarithm without a calculator: $$${item.expr}$$`,
+              promptClean: `Evaluate $${item.expr}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: item.val }],
+              answerTex: item.tex,
+              hint: `Set the logarithm equal to $y$, rewrite in exponential form, and match common bases.`,
+              solution: `Since ${item.why}, $${item.expr} = ${item.tex}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_inv_id") {
+            // Slide 11 Ex 6: b^(log_b(N)) or ln(e^k) + log(10^m)
+            const b = pick([2, 3, 5, 7]), N = randInt(3, 19), k = randNZ(-5, 6);
+            const ans = N + k;
+            const expr = `${b}^{\\log_{${b}}(${N})} + \\ln(e^{${k}})`;
+            return base({
+              variant,
+              prompt: `Simplify using inverse logarithm properties: $$${expr}$$`,
+              promptClean: `Evaluate $${expr}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+              answerTex: String(ans),
+              hint: `Use $b^{\\log_b u} = u$ and $\\ln(e^k) = k$.`,
+              solution: `$${b}^{\\log_{${b}}(${N})} = ${N}$ and $\\ln(e^{${k}}) = ${k}$, so sum $= ${ans}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const b = pick([2, 3, 4, 5]), k = pick([-3, -2, -1, 0, 1, 2, 3]);
           const arg = Frac.of(b).pow(k);
           return base({
+            variant,
             prompt: `Evaluate the exact logarithm without a calculator: $$\\log_{${b}}\\left(${arg.tex()}\\right)$$`,
             promptClean: `Evaluate $\\log_{${b}}\\left(${arg.tex()}\\right)$.`,
             inputType: "number",
             fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
             answerTex: String(k),
-            hint: `Ask: what power of ${b} equals $${arg.tex()}$?`,
-            solution: `Since $${b}^{${k}} = ${arg.tex()}$, $\\log_{${b}}\\left(${arg.tex()}\\right) = ${k}$.`,
+            hint: `Ask: what power of $${b}$ equals $${arg.tex()}$?`,
+            solution: `Since $${b}^{${k}} = ${arg.tex()}$, the value is $${k}$.`,
             docKey: "exp-logs",
             workspaceLink: { mode: "explog", state: { kind: "log_eval", base: b, arg: arg.str() } }
           });
         }
-        if (diff === "extreme") {
-          // Prof. Zheng §4.4 Example 6: (log_2 12)(log_12 8) telescoping change of base!
+
+        if (diff === "normal") {
+          const variant = pick(["log_condense_quot", "log_rad_e10", "log_power_sum"]);
+          if (variant === "log_rad_e10") {
+            // Slide 9 Ex 5: ln(e^a / root_n(e^b)) or log(10^a * root_n(10^b))
+            const isLn = Math.random() < 0.5;
+            const a = pick([1, 2, 3]), b = pick([1, 2, 3, 4]), n = pick([2, 3, 4]);
+            const isDiv = Math.random() < 0.5;
+            const ans = isDiv ? Frac.of(a).sub(new Frac(b, n)) : Frac.of(a).add(new Frac(b, n));
+            const baseSym = isLn ? "e" : "10", logSym = isLn ? "\\ln" : "\\log";
+            const radSym = n === 2 ? `\\sqrt{${baseSym}${b === 1 ? "" : `^{${b}}`}}` : `\\sqrt[${n}]{${baseSym}${b === 1 ? "" : `^{${b}}`}}`;
+            const topSym = a === 1 ? baseSym : `${baseSym}^{${a}}`;
+            const expr = isDiv ? `${logSym}\\!\\left(\\frac{${topSym}}{${radSym}}\\right)` : `${logSym}\\!\\left(${topSym}\\cdot ${radSym}\\right)`;
+            return base({
+              variant,
+              prompt: `Evaluate the exact logarithm using exponent laws: $$${expr}$$`,
+              promptClean: `Evaluate $${expr}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+              answerTex: ans.tex(),
+              hint: `Rewrite the argument as a single power of $${baseSym}$: $${baseSym}^{${a} ${isDiv ? "-" : "+"} \\frac{${b}}{${n}}}$.`,
+              solution: `Argument equals $${baseSym}^{${ans.tex()}}$, so the logarithm equals $${ans.tex()}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_power_sum") {
+            // 2 log_b(u) + log_b(v) - log_b(w) = k
+            const b = pick([2, 3]), k = pick([2, 3, 4]);
+            const u = pick([2, 3, 5, 6]), v = pick([2, 3, 4]);
+            const prod = u * u * v;
+            const target = Math.pow(b, k);
+            // Make w so (u^2 * v) / w = b^k? Better: pick w = u * m, then u^2 * v / w = (u*v)/m -> instead build (2 log_b(a) + log_b(b^k * c / a^2))? Clean:
+            const c = pick([3, 5, 7]);
+            const a = b * c; // a^2 = b^2 * c^2 -> 2 log_b(b*c) - 2 log_b(c) + log_b(b^k) = k + 2!
+            const ans = 2 + k;
+            const expr = `2\\log_{${b}}(${a}) - 2\\log_{${b}}(${c}) + \\log_{${b}}(${target})`;
+            return base({
+              variant,
+              prompt: `Condense using logarithm laws and evaluate exactly: $$${expr}$$`,
+              promptClean: `Evaluate $${expr}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+              answerTex: String(ans),
+              hint: `Pull coefficients into exponents and combine into $\\log_{${b}}\\left(\\frac{${a}^2 \\cdot ${target}}{${c}^2}\\right)$.`,
+              solution: `$\\frac{${a}^2}{${c}^2} = ${b}^2$, so $\\log_{${b}}(${b}^2 \\cdot ${b}^{${k}}) = ${ans}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const b = pick([2, 3]), k = pick([2, 3, 4]), d1 = pick([5, 7]), d2 = pick([3, 5]);
+          const big = Math.pow(b, k) * d1 * d2;
+          return base({
+            variant,
+            prompt: `Condense into a single logarithm and evaluate exactly: $$\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$$`,
+            promptClean: `Evaluate $\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
+            answerTex: String(k),
+            hint: `Combine as $\\log_{${b}}\\left(\\frac{${big}}{${d1}\\cdot ${d2}}\\right)$.`,
+            solution: `$\\log_{${b}}\\left(\\frac{${big}}{${d1 * d2}}\\right) = \\log_{${b}}(${Math.pow(b, k)}) = ${k}$.`,
+            docKey: "exp-logs",
+            workspaceLink: { mode: "explog", state: { kind: "log_eval", base: b, arg: String(Math.pow(b, k)) } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["log_pow_base_arg", "log_cob_telescope", "log_given_pq"]);
+          if (variant === "log_pow_base_arg") {
+            // log_{b^m}(b^n) = n/m (e.g. log_8(32) = 5/3, log_{27}(1/9) = -2/3)
+            const b = pick([2, 3]), m = pick([2, 3, 4]), n = pick([-3, -2, 3, 4, 5]);
+            if (n % m === 0) return generateQuestion("c4_log_eval", diff);
+            const baseVal = Math.pow(b, m), argF = Frac.of(b).pow(n);
+            const ans = new Frac(n, m);
+            return base({
+              variant,
+              prompt: `Evaluate the exact logarithm using a common base: $$\\log_{${baseVal}}\\left(${argF.tex()}\\right)$$`,
+              promptClean: `Evaluate $\\log_{${baseVal}}\\left(${argF.tex()}\\right)$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+              answerTex: ans.tex(),
+              hint: `Rewrite both base $${baseVal} = ${b}^{${m}}$ and argument $${argF.tex()} = ${b}^{${n}}$ as powers of $${b}$.`,
+              solution: `$\\frac{\\log_{${b}}(${b}^{${n}})}{\\log_{${b}}(${b}^{${m}})} = ${ans.tex()}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_given_pq") {
+            // Given log_b(x) = p, log_b(y) = q, evaluate log_b(x^m * sqrt(y) / b^k)
+            const p = randNZ(-4, 6), q = pick([-4, -2, 2, 4, 6]), m = pick([2, 3]), k = randNZ(1, 4);
+            const ans = new Frac(2 * m * p + q - 2 * k, 2);
+            return base({
+              variant,
+              prompt: `Given $\\log_b(x) = ${p}$ and $\\log_b(y) = ${q}$, compute the exact value of $$\\log_b\\!\\left(\\frac{x^{${m}}\\sqrt{y}}{b^{${k}}}\\right)$$`,
+              promptClean: `If $\\log_b x = ${p}$ and $\\log_b y = ${q}$, find $\\log_b\\!\\left(\\dfrac{x^{${m}}\\sqrt{y}}{b^{${k}}}\\right)$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+              answerTex: ans.tex(),
+              hint: `Expand into $${m}\\log_b x + \\frac{1}{2}\\log_b y - ${k}\\log_b b$.`,
+              solution: `$${m}(${p}) + \\frac{1}{2}(${q}) - ${k} = ${ans.tex()}$.`,
+              docKey: "exp-logs",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          // Slide 8 Ex 6: (log_b1 mid)(log_mid b1^k) or (log_b e)(ln b^k)
           const b1 = pick([2, 3, 5]), mid = pick([7, 11, 12, 13]), k = pick([2, 3, 4]);
           const top = Math.pow(b1, k);
           return base({
+            variant,
             prompt: `Evaluate exactly using the Change-of-Base formula: $$(\\log_{${b1}} ${mid})(\\log_{${mid}} ${top})$$`,
             promptClean: `Compute $(\\log_{${b1}} ${mid})(\\log_{${mid}} ${top})$.`,
             inputType: "number",
             fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
             answerTex: String(k),
-            hint: `Rewrite both factors with $\\ln$: $\\frac{\\ln ${mid}}{\\ln ${b1}} \\cdot \\frac{\\ln ${top}}{\\ln ${mid}}$.`,
-            solution: `$\\frac{\\ln ${mid}}{\\ln ${b1}} \\cdot \\frac{\\ln ${top}}{\\ln ${mid}} = \\log_{${b1}}(${top}) = \\log_{${b1}}(${b1}^{${k}}) = ${k}$.`,
+            hint: `Rewrite with $\\ln$: $\\frac{\\ln ${mid}}{\\ln ${b1}} \\cdot \\frac{\\ln ${top}}{\\ln ${mid}}$ and cancel $\\ln ${mid}$.`,
+            solution: `Canceling gives $\\log_{${b1}}(${top}) = \\log_{${b1}}(${b1}^{${k}}) = ${k}$.`,
             docKey: "exp-logs",
-            workspaceLink: { mode: "explog", state: { kind: "log_eval", base: b1, arg: String(top) } }
+            workspaceLink: { mode: "explog" }
           });
         }
-        // Condense and simplify: log_2(560) - log_2(7) - log_2(5) = log_2(16) = 4
-        const b = pick([2, 3]), k = pick([2, 3, 4]);
-        const d1 = pick([5, 7]), d2 = pick([3, 5]);
-        const big = Math.pow(b, k) * d1 * d2;
+
+        // EXTREME: 3-term telescoping chain, compound exponent b^(p log_b u + q log_b v), or mixed power-base sum
+        const variant = pick(["log_chain3", "log_exp_combo", "log_nested3"]);
+        if (variant === "log_chain3") {
+          const b = pick([2, 3]), m1 = pick([5, 7, 11]), m2 = pick([6, 10, 13]), k = pick([3, 4, 5]), p = pick([2, 3]);
+          // (log_{b^p} m1)(log_{m1} m2)(log_{m2} b^k) = k/p
+          const ans = new Frac(k, p);
+          const expr = `(\\log_{${Math.pow(b, p)}} ${m1})(\\log_{${m1}} ${m2})(\\log_{${m2}} ${Math.pow(b, k)})`;
+          return base({
+            variant,
+            prompt: `Evaluate the 3-factor telescoping logarithm product exactly: $$${expr}$$`,
+            promptClean: `Compute $${expr}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+            answerTex: ans.tex(),
+            hint: `Convert all three factors using $\\frac{\\ln(\\text{arg})}{\\ln(\\text{base})}$ and cancel intermediate terms.`,
+            solution: `Telescoping leaves $\\log_{${Math.pow(b, p)}}(${Math.pow(b, k)}) = \\frac{${k}}{${p}} = ${ans.tex()}$.`,
+            docKey: "exp-logs",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        if (variant === "log_exp_combo") {
+          const b = pick([2, 3, 5]), u = pick([2, 3, 4]), v = pick([2, 3, 5]), p = pick([2, 3]), q = pick([-1, 1, 2]);
+          const ans = Frac.of(u).pow(p).mul(Frac.of(v).pow(q));
+          const qStr = q === 1 ? `+ \\log_{${b}}(${v})` : q === -1 ? `- \\log_{${b}}(${v})` : `+ ${q}\\log_{${b}}(${v})`;
+          const expr = `${b}^{${p}\\log_{${b}}(${u}) ${qStr}}`;
+          return base({
+            variant,
+            prompt: `Evaluate exactly without a calculator: $$${expr}$$`,
+            promptClean: `Evaluate $${expr}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+            answerTex: ans.tex(),
+            hint: `Condense the exponent into a single $\\log_{${b}}(\\dots)$, then apply $b^{\\log_b A} = A$.`,
+            solution: `Exponent condenses to $\\log_{${b}}\\left(${ans.tex()}\\right)$, so the result is $${ans.tex()}$.`,
+            docKey: "exp-logs",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        // Nested logs: log_a(log_b(c^k))
+        const a = pick([2, 3]), b = pick([2, 3]), innerExp = Math.pow(a, pick([1, 2]));
+        const N = Math.pow(b, innerExp);
+        const ans = Math.round(Math.log(innerExp) / Math.log(a));
+        const expr = `\\log_{${a}}\\left(\\log_{${b}}(${N})\\right)`;
         return base({
-          prompt: `Condense into a single logarithm and evaluate exactly: $$\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$$`,
-          promptClean: `Evaluate $\\log_{${b}}(${big}) - \\log_{${b}}(${d1}) - \\log_{${b}}(${d2})$.`,
+          variant,
+          prompt: `Evaluate the nested logarithm from the inside out: $$${expr}$$`,
+          promptClean: `Evaluate $${expr}$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: k }],
-          answerTex: String(k),
-          hint: `Apply the Quotient Property: $\\log_b A - \\log_b B - \\log_b C = \\log_b\\left(\\frac{A}{BC}\\right)$.`,
-          solution: `$\\log_{${b}}\\left(\\frac{${big}}{${d1}\\cdot ${d2}}\\right) = \\log_{${b}}(${Math.pow(b, k)}) = ${k}$.`,
+          fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+          answerTex: String(ans),
+          hint: `First evaluate the inner logarithm $\\log_{${b}}(${N}) = ${innerExp}$, then take $\\log_{${a}}$ of that.`,
+          solution: `$\\log_{${b}}(${N}) = ${innerExp} \\implies \\log_{${a}}(${innerExp}) = ${ans}$.`,
           docKey: "exp-logs",
-          workspaceLink: { mode: "explog", state: { kind: "log_eval", base: b, arg: String(Math.pow(b, k)) } }
+          workspaceLink: { mode: "explog" }
         });
       }
 
       case "c4_exp_eq": {
-        const b = pick([2, 3, 5]);
-        const p = diff === "easy" ? 1 : pick([2, 3]);
-        const q = randNZ(-5, 5);
-        const k = pick([-2, -1, 2, 3, 4]);
-        const rhs = Frac.of(b).pow(k);
-        const ans = new Frac(k - q, p);
+        if (diff === "easy") {
+          const variant = pick(["exp_same_base", "exp_isolated_shift", "exp_both_e"]);
+          if (variant === "exp_both_e") {
+            const a = pick([2, 3, 4]), b = randNZ(-6, 6), c = pick([-2, -1, 1, 2]);
+            if (a === c) return generateQuestion("c4_exp_eq", diff);
+            const d = randNZ(-6, 6);
+            const ans = new Frac(d - b, a - c);
+            const eqTex = `e^{${formatPolyTex([a, b])}} = e^{${formatPolyTex([c, d])}}`;
+            return base({
+              variant,
+              prompt: `Solve the exponential equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+              answerTex: ans.tex(),
+              hint: `Equate the exponents directly since $e^u$ is one-to-one.`,
+              solution: `$${formatPolyTex([a, b])} = ${formatPolyTex([c, d])} \\implies x = ${ans.tex()}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "exp_isolated_shift") {
+            const b = pick([2, 3, 5]), a = pick([2, 3, 4]), k = pick([2, 3]), q = randNZ(-5, 5), c = randNZ(-7, 9);
+            const rhs = a * Math.pow(b, k) + c;
+            const ans = k - q;
+            const cPart = c < 0 ? `- ${Math.abs(c)}` : `+ ${c}`;
+            const eqTex = `${a}\\cdot ${b}^{${formatPolyTex([1, q])}} ${cPart} = ${rhs}`;
+            return base({
+              variant,
+              prompt: `Isolate the exponential term and solve: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+              answerTex: String(ans),
+              hint: `Subtract $${c}$ and divide by $${a}$ to get $${b}^{${formatPolyTex([1, q])}} = ${Math.pow(b, k)}$.`,
+              solution: `$${b}^{${formatPolyTex([1, q])}} = ${b}^{${k}} \\implies x = ${ans}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const b = pick([2, 3, 5]), q = randNZ(-5, 5), k = pick([-2, -1, 2, 3, 4]);
+          const rhs = Frac.of(b).pow(k);
+          const ans = k - q;
+          return base({
+            variant,
+            prompt: `Solve the exact exponential equation: $$${b}^{${formatPolyTex([1, q])}} = ${rhs.tex()}$$`,
+            promptClean: `Solve $${b}^{${formatPolyTex([1, q])}} = ${rhs.tex()}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans }],
+            answerTex: String(ans),
+            hint: `Express $${rhs.tex()}$ as a power of $${b}$ and equate exponents.`,
+            solution: `$${b}^{${formatPolyTex([1, q])}} = ${b}^{${k}} \\implies x = ${ans}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog", state: { kind: "exp_eq", b, px: 1, q, rhs: rhs.str() } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["exp_common_base_both", "exp_quad_exponent", "exp_ln_exact"]);
+          if (variant === "exp_common_base_both") {
+            // Slide 9 Ex 1b & Suggested Ex 19b-c: (b^m)^(p x + q) = (b^n)^(r x + s)
+            const [b, m, n] = pick([[2, 3, 4], [3, 2, 3], [5, 2, -1], [2, 2, -3], [3, 2, -2]]);
+            const p = pick([1, 2]), q = randNZ(-4, 4), r = pick([1, 2, 3]), s = randNZ(-4, 4);
+            if (m * p === n * r) return generateQuestion("c4_exp_eq", diff);
+            const ans = new Frac(n * s - m * q, m * p - n * r);
+            const leftB = Frac.of(b).pow(m).tex(), rightB = Frac.of(b).pow(n).tex();
+            const lParen = m < 0 ? `\\left(${leftB}\\right)` : leftB;
+            const rParen = n < 0 ? `\\left(${rightB}\\right)` : rightB;
+            const eqTex = `${lParen}^{${formatPolyTex([p, q])}} = ${rParen}^{${formatPolyTex([r, s])}}`;
+            return base({
+              variant,
+              prompt: `Rewrite both sides using a common base and solve: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
+              answerTex: ans.tex(),
+              hint: `Convert both bases to powers of $${b}$ ($${leftB} = ${b}^{${m}}$, $${rightB} = ${b}^{${n}}$) and equate exponents.`,
+              solution: `$${m}(${formatPolyTex([p, q])}) = ${n}(${formatPolyTex([r, s])}) \\implies x = ${ans.tex()}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "exp_quad_exponent") {
+            const b = pick([2, 3, 5]), r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+            if (r1 === r2) return generateQuestion("c4_exp_eq", diff);
+            const B = -(r1 + r2), C = r1 * r2;
+            const k = pick([1, 2, 3]);
+            // b^(x^2 + B x + C + k) = b^k => x^2 + B x + C = 0
+            const sol = formatFracSetTex([r1, r2]);
+            const eqTex = `${b}^{${formatPolyTex([1, B, C + k])}} = ${Math.pow(b, k)}`;
+            return base({
+              variant,
+              prompt: `Find all exact solutions to the exponential equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Write $${Math.pow(b, k)} = ${b}^{${k}}$, equate exponents, and solve the resulting quadratic.`,
+              solution: `$${formatPolyTex([1, B, C + k])} = ${k} \\implies ${formatPolyTex([1, B, C])} = 0 \\implies x \\in ${sol.tex}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          // Slide 11 Ex 3b: a e^(k x) = c -> exact ln(...)
+          const a = pick([2, 3, 4, 5]), m = pick([2, 3, 5, 7]), k = pick([2, 3, -2, -3]);
+          const rhs = a * m;
+          const ansVal = Math.log(m) / k;
+          const ansTex = k < 0 ? `-\\frac{\\ln ${m}}{${Math.abs(k)}}` : `\\frac{\\ln ${m}}{${k}}`;
+          const eqTex = `${a}e^{${k}x} = ${rhs}`;
+          return base({
+            variant,
+            prompt: `Solve for the **exact** value of $x$ using natural logarithms: $$${eqTex}$$`,
+            promptClean: `Find the exact solution to $${eqTex}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact x (use ln)", placeholder: "Exact expression using ln(...)", fmt: "number", expected: ansVal }],
+            answerTex: ansTex,
+            hint: `Divide by $${a}$ to isolate $e^{${k}x} = ${m}$, then take $\\ln$ of both sides.`,
+            solution: `$e^{${k}x} = ${m} \\implies ${k}x = \\ln ${m} \\implies x = ${ansTex}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["exp_qform_1valid", "exp_qform_2valid", "exp_diff_bases_ln"]);
+          if (variant === "exp_diff_bases_ln") {
+            // Slide 11 Ex 4: a^(p x + q) = c^(r x + s)
+            const a = pick([2, 3, 4]), c = pick([3, 5, 7].filter((v) => v !== a));
+            const p = pick([1, 2]), q = randNZ(-4, 4), r = pick([1, 2, 3]), s = randNZ(-4, 4);
+            const denVal = p * Math.log(a) - r * Math.log(c);
+            if (Math.abs(denVal) < 0.05) return generateQuestion("c4_exp_eq", diff);
+            const ansVal = (s * Math.log(c) - q * Math.log(a)) / denVal;
+            const eqTex = `${a}^{${formatPolyTex([p, q])}} = ${c}^{${formatPolyTex([r, s])}}`;
+            const numTex = `${s}\\ln ${c} ${-q < 0 ? `- ${Math.abs(q)}\\ln ${a}` : `+ ${-q}\\ln ${a}`}`;
+            const denTex = `${p === 1 ? "" : p}\\ln ${a} - ${r === 1 ? "" : r}\\ln ${c}`;
+            return base({
+              variant,
+              prompt: `Take logarithms of both sides to find the **exact** solution $x$: $$${eqTex}$$`,
+              promptClean: `Find the exact solution to $${eqTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact x (use ln)", placeholder: "Exact expression using ln(...)", fmt: "number", expected: ansVal }],
+              answerTex: `\\frac{${numTex}}{${denTex}}`,
+              hint: `Take $\\ln$ of both sides, bring down exponents, expand, gather $x$ terms on one side, and factor out $x$.`,
+              solution: `$(${formatPolyTex([p, q])})\\ln ${a} = (${formatPolyTex([r, s])})\\ln ${c} \\implies x = \\frac{${numTex}}{${denTex}}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "exp_qform_2valid") {
+            // b^(2x) - (b^r1 + b^r2) b^x + b^(r1+r2) = 0 -> TWO exact roots!
+            const b = pick([2, 3]);
+            const r1 = pick([-1, 0, 1]), r2 = r1 + pick([1, 2]);
+            const u1 = Frac.of(b).pow(r1), u2 = Frac.of(b).pow(r2);
+            if (u1.d !== 1n) {
+              // Use integer powers r1=0,1 and r2=1,2,3 so coefficients stay crisp integers!
+              const p1 = 0, p2 = pick([1, 2, 3]);
+              const v1 = 1, v2 = Math.pow(b, p2);
+              const eqTex = `${b}^{2x} - ${v1 + v2}\\cdot ${b}^x + ${v1 * v2} = 0`;
+              const sol = formatFracSetTex([p1, p2]);
+              return base({
+                variant,
+                prompt: `Solve the quadratic-in-form exponential equation: $$${eqTex}$$`,
+                promptClean: `Solve $${eqTex}$.`,
+                inputType: "set",
+                fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+                answerTex: sol.tex,
+                hint: `Let $u = ${b}^x > 0$ so $u^2 - ${v1 + v2}u + ${v1 * v2} = 0$, factor, then solve $${b}^x = u_i$.`,
+                solution: `$(u - ${v1})(u - ${v2}) = 0 \\implies ${b}^x \\in \\{${v1}, ${v2}\\} \\implies x \\in ${sol.tex}$.`,
+                docKey: "exp-equations",
+                workspaceLink: { mode: "explog" }
+              });
+            }
+            const v1 = Number(u1.n), v2 = Number(u2.n);
+            const eqTex = `${b}^{2x} - ${v1 + v2}\\cdot ${b}^x + ${v1 * v2} = 0`;
+            const sol = formatFracSetTex([r1, r2]);
+            return base({
+              variant,
+              prompt: `Solve the quadratic-in-form exponential equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution set", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Let $u = ${b}^x > 0$, factor $u^2 - ${v1 + v2}u + ${v1 * v2} = 0$, and solve for $x$.`,
+              solution: `$(u - ${v1})(u - ${v2}) = 0 \\implies ${b}^x \\in \\{${v1}, ${v2}\\} \\implies x \\in ${sol.tex}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          // Slide 12 Ex 5: b^(2x) + B b^x + C = 0 with 1 positive u = b^r and 1 negative u (discard!)
+          const b = pick([2, 3, 5]), r = pick([1, 2]), uPos = Math.pow(b, r), uNeg = -pick([1, 2, 3, 4, 6]);
+          const B = -(uPos + uNeg), C = uPos * uNeg;
+          const bPart = B === 0 ? "" : B === 1 ? `+ ${b}^x` : B === -1 ? `- ${b}^x` : (B < 0 ? `- ${Math.abs(B)}\\cdot ${b}^x` : `+ ${B}\\cdot ${b}^x`);
+          const eqTex = `${b}^{2x} ${bPart} ${C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`} = 0`;
+          return base({
+            variant,
+            prompt: `Solve the quadratic-in-form exponential equation (remember $${b}^x > 0$!): $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "Exact value(s)", fmt: "set", expected: [r] }],
+            answerTex: `\\{${r}\\}`,
+            hint: `Substitute $u = ${b}^x > 0$, factor, and discard the negative root $u = ${uNeg}$.`,
+            solution: `$(u - ${uPos})(u + ${-uNeg}) = 0 \\implies ${b}^x = ${uPos}$ (since $${b}^x > 0$) $\\implies x = ${r}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+
+        // EXTREME: Slide 16 Skill Practice a (e^x - k e^-x = m), b (9^x - a*3^(x+1) = c), or Slide 12 Ex 6 (cubic b^(3x) + b^x = k)
+        const variant = pick(["exp_neg_recip", "exp_shifted_sq", "exp_cubic_slide12"]);
+        if (variant === "exp_neg_recip") {
+          // Slide 16 Skill Practice a: e^x - k e^{-x} = m -> multiply by e^x -> u^2 - m u - k = 0 with u1 > 0, u2 < 0
+          const uPos = pick([2, 3, 4, 5, 6, 9]), uNeg = -pick([1, 2, 3]);
+          const m = uPos + uNeg, k = -uPos * uNeg; // u^2 - m u - k = (u - uPos)(u - uNeg)
+          const eqTex = `e^x - ${k}e^{-x} = ${m}`;
+          const mTerm = m === 0 ? "" : m === 1 ? "- e^x" : m === -1 ? "+ e^x" : (m > 0 ? `- ${m}e^x` : `+ ${Math.abs(m)}e^x`);
+          return base({
+            variant,
+            prompt: `Solve for the exact real solution $x$ (use $\\ln$): $$${eqTex}$$`,
+            promptClean: `Find the exact real solution to $${eqTex}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact x (use ln)", placeholder: "Exact expression using ln(...)", fmt: "number", expected: Math.log(uPos) }],
+            answerTex: `\\ln ${uPos}`,
+            hint: `Multiply every term by $e^x$ to form $(e^x)^2 ${mTerm} - ${k} = 0$, factor, and discard the negative root.`,
+            solution: `$(e^x - ${uPos})(e^x + ${-uNeg}) = 0 \\implies e^x = ${uPos}$ (since $e^x > 0$) $\\implies x = \\ln ${uPos}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        if (variant === "exp_shifted_sq") {
+          // Slide 16 Skill Practice b: 9^x - a * 3^(x+1) + c = 0 (or 4^x - a * 2^(x+1) + c = 0)
+          const b = pick([2, 3]);
+          const r1 = pick([1, 2]), uPos = Math.pow(b, r1);
+          const m = pick([1, 2, 3]);
+          // (u - uPos)(u + uNeg) = u^2 - (b*m) u - c  =>  uNeg = b*m - uPos (wait: want uPos - uNeg = b*m => uNeg = uPos - b*m!)
+          const u2 = uPos - b * m;
+          if (u2 === 0 || u2 === uPos) return generateQuestion("c4_exp_eq", diff);
+          // (u - uPos)(u + u2)? Wait: let's expand (u - uPos)(u - uOther) = u^2 - (uPos + uOther) u + uPos*uOther
+          // Need uPos + uOther = b * m => uOther = b * m - uPos!
+          const uOther = b * m - uPos;
+          if (uOther >= 0) return generateQuestion("c4_exp_eq", diff);
+          const rhs = -uPos * uOther; // u^2 - (b*m) u = rhs => (b^2)^x - m * b^(x+1) = rhs!
+          const eqTex = `${b * b}^x - ${m === 1 ? "" : `${m}\\cdot `}${b}^{x+1} = ${rhs}`;
+          return base({
+            variant,
+            prompt: `Solve the exponential equation by rewriting $${b * b}^x = (${b}^x)^2$ and $${b}^{x+1} = ${b}\\cdot ${b}^x$: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid real solution(s)", placeholder: "Exact value(s)", fmt: "set", expected: [r1] }],
+            answerTex: `\\{${r1}\\}`,
+            hint: `Let $u = ${b}^x > 0$ to get $u^2 - ${b * m}u - ${rhs} = 0$, factor, and discard $u = ${uOther} < 0$.`,
+            solution: `$(u - ${uPos})(u + ${-uOther}) = 0 \\implies ${b}^x = ${uPos} \\implies x = ${r1}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        // Slide 12 Ex 6: b^(3x) + b^x = k (strictly increasing cubic in u = b^x -> unique real root!)
+        const b = pick([2, 3]), r = pick([1, 2]), u = Math.pow(b, r);
+        const k = u * u * u + u;
+        const eqTex = `${b}^{3x} + ${b}^x = ${k}`;
         return base({
-          prompt: `Solve the exact exponential equation: $$${b}^{${formatPolyTex([p, q])}} = ${rhs.tex()}$$`,
-          promptClean: `Solve $${b}^{${formatPolyTex([p, q])}} = ${rhs.tex()}$.`,
+          variant,
+          prompt: `Solve the cubic-in-form exponential equation: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: ans.val() }],
-          answerTex: ans.tex(),
-          hint: `Express $${rhs.tex()}$ as a power of $${b}$ and equate exponents.`,
-          solution: `$${b}^{${formatPolyTex([p, q])}} = ${b}^{${k}} \\implies ${formatPolyTex([p, q])} = ${k} \\implies x = ${ans.tex()}$.`,
+          fields: [{ key: "ans", label: "Exact real solution x", placeholder: "Exact integer or fraction", fmt: "number", expected: r }],
+          answerTex: String(r),
+          hint: `Let $u = ${b}^x > 0$: $u^3 + u - ${k} = 0$ factors as $(u - ${u})(u^2 + ${u}u + ${u * u + 1}) = 0$.`,
+          solution: `Since $u^2 + ${u}u + ${u * u + 1}$ has $\\Delta < 0$, the unique real root is $u = ${b}^x = ${u} \\implies x = ${r}$.`,
           docKey: "exp-equations",
-          workspaceLink: { mode: "explog", state: { kind: "exp_eq", b, px: p, q, rhs: rhs.str() } }
+          workspaceLink: { mode: "explog" }
         });
       }
 
       case "c4_log_eq": {
-        // log_2(x) + log_2(x - d) = k where r1*(r1 - d) = 2^k, extraneous root is -r2
-        const pairs = [
-          { b: 2, s1: 0, s2: -3, rhs: 2, valid: 4, ext: -1 },
-          { b: 2, s1: 0, s2: -2, rhs: 3, valid: 4, ext: -2 },
-          { b: 3, s1: 0, s2: -8, rhs: 2, valid: 9, ext: -1 },
-          { b: 2, s1: 2, s2: -4, rhs: 4, valid: 6, ext: -4 }
-        ];
-        const item = pick(pairs);
-        const res = analyzeExpLog("log_eq", { base: item.b, s1: item.s1, s2: item.s2, rhs: item.rhs });
+        if (diff === "easy") {
+          const variant = pick(["log_single_exp", "log_equiv_lin", "log_shifted_single"]);
+          if (variant === "log_equiv_lin") {
+            // Slide 13 Ex 7a: log_b(a x + c) = log_b(d x + e)
+            const b = pick([2, 3, 5, 10]), a = pick([2, 3, 4]), d = pick([1, 2]);
+            if (a === d) return generateQuestion("c4_log_eq", diff);
+            const xSol = randInt(2, 7);
+            const c = randNZ(-5, 5);
+            const argVal = a * xSol + c;
+            if (argVal <= 0) return generateQuestion("c4_log_eq", diff);
+            const e = argVal - d * xSol;
+            const logFn = b === 10 ? "\\log" : `\\log_{${b}}`;
+            const eqTex = `${logFn}(${formatPolyTex([a, c])}) = ${logFn}(${formatPolyTex([d, e])})`;
+            return base({
+              variant,
+              prompt: `Solve the logarithmic equation and check domain validity: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: [xSol] }],
+              answerTex: `\\{${xSol}\\}`,
+              hint: `By the Equivalence Property, set $${formatPolyTex([a, c])} = ${formatPolyTex([d, e])}$ and check both arguments are $> 0$.`,
+              solution: `$${formatPolyTex([a, c])} = ${formatPolyTex([d, e])} \\implies x = ${xSol}$ (argument $= ${argVal} > 0$, valid).`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_shifted_single") {
+            const b = pick([2, 3]), p = pick([2, 3, 4]), q = randNZ(-5, 6), k = pick([2, 3]);
+            const r = p * k + q, a = pick([2, 3]), c = randNZ(-5, 5);
+            const xSol = new Frac(Math.pow(b, k) - c, a);
+            const qPart = q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`;
+            const eqTex = `${p}\\log_{${b}}(${formatPolyTex([a, c])}) ${qPart} = ${r}`;
+            const sol = formatFracSetTex([xSol]);
+            return base({
+              variant,
+              prompt: `Isolate the logarithm and solve: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Isolate $\\log_{${b}}(${formatPolyTex([a, c])}) = ${k}$ first, then convert to exponential form.`,
+              solution: `$${formatPolyTex([a, c])} = ${b}^{${k}} = ${Math.pow(b, k)} \\implies x = ${xSol.tex()}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const b = pick([2, 3, 4]), k = pick([2, 3]), a = pick([2, 3]), c = randNZ(-5, 5);
+          const xSol = new Frac(Math.pow(b, k) - c, a);
+          const sol = formatFracSetTex([xSol]);
+          const eqTex = `\\log_{${b}}(${formatPolyTex([a, c])}) = ${k}`;
+          return base({
+            variant,
+            prompt: `Solve by converting to exponential form: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Rewrite $\\log_b u = k$ as $u = b^k$.`,
+            solution: `$${formatPolyTex([a, c])} = ${b}^{${k}} = ${Math.pow(b, k)} \\implies x = ${xSol.tex()}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["log_sum_quad", "log_diff_quot", "log_both_sides_ln"]);
+          if (variant === "log_diff_quot") {
+            // log_b(a x + c) - log_b(x + d) = k
+            const b = pick([2, 3]), k = pick([1, 2]), m = Math.pow(b, k);
+            const d = randNZ(-4, 4), xSol = Math.max(2, -d + randInt(2, 6));
+            const a = pick([m + 1, m + 2, m - 1].filter((v) => v > 0));
+            const c = m * (xSol + d) - a * xSol;
+            const eqTex = `\\log_{${b}}(${formatPolyTex([a, c])}) - \\log_{${b}}(${formatPolyTex([1, d])}) = ${k}`;
+            return base({
+              variant,
+              prompt: `Condense using the Quotient Property and solve: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: [xSol] }],
+              answerTex: `\\{${xSol}\\}`,
+              hint: `Combine as $\\log_{${b}}\\left(\\frac{${formatPolyTex([a, c])}}{${formatPolyTex([1, d])}}\\right) = ${k}$, convert to exponential form, and verify both arguments $> 0$.`,
+              solution: `$\\frac{${formatPolyTex([a, c])}}{${formatPolyTex([1, d])}} = ${m} \\implies x = ${xSol}$ (both arguments $> 0$).`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_both_sides_ln") {
+            // Slide 13 Ex 7b: ln(x - a) = ln(x + c) - ln(x) => x(x - a) = x + c => x^2 - (a+1)x - c = 0
+            const rPos = randInt(4, 9), rNeg = -randInt(1, 3);
+            const a = rPos + rNeg - 1;
+            const c = -rPos * rNeg;
+            if (rPos - a <= 0 || a <= 0) return generateQuestion("c4_log_eq", diff);
+            const eqTex = `\\ln(${formatLinFactorTex(a)}) = \\ln(${formatPolyTex([1, c])}) - \\ln x`;
+            return base({
+              variant,
+              prompt: `Solve the natural-log equation and eliminate any extraneous roots: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: [rPos] }],
+              answerTex: `\\{${rPos}\\}`,
+              hint: `Move $\\ln x$ to the left (or condense the right side), equate arguments to form a quadratic, and enforce every log argument $> 0$.`,
+              solution: `$x(${formatLinFactorTex(a)}) = ${formatPolyTex([1, c])} \\implies (${formatLinFactorTex(rPos)})(${formatLinFactorTex(rNeg)}) = 0$. Rejecting $x = ${rNeg}$ leaves $\\{${rPos}\\}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          const pairs = [
+            { b: 2, s1: 0, s2: -3, rhs: 2, valid: 4, ext: -1 },
+            { b: 2, s1: 0, s2: -2, rhs: 3, valid: 4, ext: -2 },
+            { b: 3, s1: 0, s2: -8, rhs: 2, valid: 9, ext: -1 },
+            { b: 2, s1: 2, s2: -4, rhs: 4, valid: 6, ext: -4 },
+            { b: 10, s1: 0, s2: 3, rhs: 1, valid: 2, ext: -5 },
+            { b: 2, s1: 1, s2: -5, rhs: 4, valid: 7, ext: -3 }
+          ];
+          const item = pick(pairs);
+          const res = analyzeExpLog("log_eq", { base: item.b, s1: item.s1, s2: item.s2, rhs: item.rhs });
+          return base({
+            variant,
+            prompt: `Solve the logarithmic equation and eliminate any extraneous roots: $$${res.eqTex}$$`,
+            promptClean: `Solve $${res.eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values", fmt: "set", expected: [item.valid] }],
+            answerTex: `\\{${item.valid}\\}`,
+            hint: `Condense using $\\log_b u + \\log_b v = \\log_b(uv)$, solve the quadratic, and reject any root making an original argument $\\le 0$.`,
+            solution: `Candidates are $x = ${item.valid}$ (valid) and $x = ${item.ext}$ (extraneous), giving $\\{${item.valid}\\}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog", state: { kind: "log_eq", base: item.b, s1: item.s1, s2: item.s2, rhs: item.rhs } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["log_nested_slide15", "log_quad_in_u", "log_three_term_slide16"]);
+          if (variant === "log_nested_slide15") {
+            // Slide 15 Ex 8a: log_a(log_b(c x + d)) = k
+            const a = pick([2, 3]), b = pick([2, 3]), k = a === 2 ? pick([1, 2]) : 1;
+            const inner = Math.pow(a, k);
+            const rhs = Math.pow(b, inner);
+            const c = pick([1, 2, 3]), d = randNZ(-5, 5);
+            const xSol = new Frac(rhs - d, c);
+            const sol = formatFracSetTex([xSol]);
+            const eqTex = `\\log_{${a}}\\left(\\log_{${b}}(${formatPolyTex([c, d])})\\right) = ${k}`;
+            return base({
+              variant,
+              prompt: `Unwrap the nested logarithm and solve for $x$: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solution(s)", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Convert to exponential form twice: first $\\log_{${b}}(${formatPolyTex([c, d])}) = ${a}^{${k}} = ${inner}$, then $${formatPolyTex([c, d])} = ${b}^{${inner}}$.`,
+              solution: `$\\log_{${b}}(${formatPolyTex([c, d])}) = ${inner} \\implies ${formatPolyTex([c, d])} = ${rhs} \\implies x = ${xSol.tex()}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          if (variant === "log_quad_in_u") {
+            // Slide 15 Ex 8b & Slide 16 d: (log_b x)^2 - log_b(x^p) + q = 0 -> u = log_b x -> x = b^u1, b^u2 (BOTH valid!)
+            const b = pick([2, 3, 10]);
+            const u1 = pick([-1, 0, 1]), u2 = u1 + pick([1, 2]);
+            const p = u1 + u2, q = u1 * u2;
+            const x1 = Frac.of(b).pow(u1), x2 = Frac.of(b).pow(u2);
+            const sol = formatFracSetTex([x1, x2]);
+            const logFn = b === 10 ? "\\log" : `\\log_{${b}}`;
+            const pPart = p === 0 ? "" : p === 1 ? `- ${logFn}(x)` : p === -1 ? `+ ${logFn}(x)` : (p > 0 ? `- ${logFn}(x^{${p}})` : `+ ${logFn}(x^{${Math.abs(p)}})`);
+            const qPart = q === 0 ? "" : (q < 0 ? `- ${Math.abs(q)}` : `+ ${q}`);
+            const eqTex = `(${logFn} x)^2 ${pPart} ${qPart} = 0`;
+            return base({
+              variant,
+              prompt: `Solve the quadratic-in-form logarithmic equation: $$${eqTex}$$`,
+              promptClean: `Solve $${eqTex}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "All valid solutions", placeholder: "Comma-separated values", fmt: "set", expected: sol.expected }],
+              answerTex: sol.tex,
+              hint: `Use the power rule on $${logFn}(x^p)$ and set $u = ${logFn} x$ to factor (negative $u$ is STILL valid because $x = ${b}^u > 0$!).`,
+              solution: `$${formatPolyTex([1, -p, q], "u")} = 0 \\implies u \\in \\{${u1}, ${u2}\\} \\implies x \\in ${sol.tex}$.`,
+              docKey: "exp-equations",
+              workspaceLink: { mode: "explog" }
+            });
+          }
+          // Slide 16 Skill Practice e: log_b(x) + log_b(x - a) = 1 + log_b(x + c)
+          // x(x - a) = b(x + c) => x^2 - (a + b)x - b*c = 0
+          const b = pick([2, 3]);
+          const rPos = randInt(4, 9), rNeg = -randInt(1, 3);
+          const a = rPos + rNeg - b;
+          const bc = -rPos * rNeg;
+          if (a <= 0 || bc % b !== 0 || rPos <= a) return generateQuestion("c4_log_eq", diff);
+          const c = bc / b;
+          const eqTex = `\\log_{${b}} x + \\log_{${b}}(${formatLinFactorTex(a)}) = 1 + \\log_{${b}}(${formatPolyTex([1, c])})`;
+          return base({
+            variant,
+            prompt: `Solve the logarithmic equation and check every candidate against all three log domains: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Exact value(s), or 'no solution'", fmt: "set", expected: [rPos] }],
+            answerTex: `\\{${rPos}\\}`,
+            hint: `Write $1 = \\log_{${b}}(${b})$, condense both sides, equate arguments $x(${formatLinFactorTex(a)}) = ${b}(${formatPolyTex([1, c])})$, and filter $x > ${a}$.`,
+            solution: `Equating arguments yields $(${formatLinFactorTex(rPos)})(${formatLinFactorTex(rNeg)}) = 0$. Rejecting $x = ${rNeg}$ leaves $\\{${rPos}\\}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+
+        // EXTREME: Change-of-base log equation (log_b x + log_{b^2} x = k), 2-valid-root quadratic log eq, or empty-set domain trap!
+        const variant = pick(["log_cob_eq", "log_2valid_quad", "log_empty_trap"]);
+        if (variant === "log_cob_eq") {
+          // log_b(x) + log_{b^2}(x) = k => (3/2) log_b(x) = k => log_b(x) = 2k/3
+          const b = pick([2, 3]), m = pick([1, 2, -1]), k = new Frac(3 * m, 2);
+          const xSol = Frac.of(b).pow(m);
+          const sol = formatFracSetTex([xSol]);
+          const eqTex = `\\log_{${b}}(x) + \\log_{${b * b}}(x) = ${k.tex()}`;
+          return base({
+            variant,
+            prompt: `Use Change-of-Base to unify the bases and solve: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Exact solution", placeholder: "Exact integer or fraction", fmt: "set", expected: sol.expected }],
+            answerTex: sol.tex,
+            hint: `Convert $\\log_{${b * b}}(x) = \\frac{\\log_{${b}}(x)}{\\log_{${b}}(${b * b})} = \\frac{1}{2}\\log_{${b}}(x)$, then combine like terms!`,
+            solution: `$\\frac{3}{2}\\log_{${b}}(x) = ${k.tex()} \\implies \\log_{${b}}(x) = ${m} \\implies x = ${xSol.tex()}$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        if (variant === "log_empty_trap") {
+          // log_b(x - p) + log_b(x - q) = k where BOTH quadratic roots fail x > max(p, q) -> empty set!
+          // Choose r1 < p, r2 < q with (x - p)(x - q) - b^k = (x - r1)(x - r2)
+          // Actually: for (x - p)(x - q) = b^k, sum of roots is p+q, product is p*q - b^k. Since p+q > 2*min, wait: one root is ALWAYS > max(p, q) for (x-p)(x-q)=b^k > 0!
+          // For TRUE empty set, use log_b(x - p) = log_b(a - x) + k? No, use log_b(p - x) + log_b(x - q) = k with p - q small so max of (p-x)(x-q) = ((p-q)/2)^2 < b^k!
+          // YES! Or log_b(x - a) + log_b(x - c) = log_b(d - x): check!
+          // Super clean & realistic exam trap: log_b(x - 1) = log_b(x + 3) + 1 -> (x - 1)/(x + 3) = b -> x = (-3b - 1)/(b - 1) < 0 -> EXTRANEOUS!
+          const b = pick([2, 3]), a = randInt(1, 5), c = randInt(1, 5);
+          // (x - a) = b(x + c) => (1 - b)x = a + b c => x = -(a + b c)/(b - 1) < 0, which makes x - a < 0!
+          const xCand = new Frac(-(a + b * c), b - 1);
+          const eqTex = `\\log_{${b}}(${formatLinFactorTex(a)}) - \\log_{${b}}(${formatPolyTex([1, c])}) = 1`;
+          return base({
+            variant,
+            prompt: `Solve the logarithmic equation and check domain validity: $$${eqTex}$$`,
+            promptClean: `Solve $${eqTex}$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: [] }],
+            answerTex: "\\emptyset \\text{ (no solution)}",
+            hint: `Condense to a quotient, solve for $x$, and check whether the candidate keeps BOTH original log arguments strictly positive!`,
+            solution: `$\\frac{${formatLinFactorTex(a)}}{${formatPolyTex([1, c])}} = ${b} \\implies x = ${xCand.tex()}$, which makes $${formatLinFactorTex(a)} < 0$ (extraneous). Hence $\\emptyset$.`,
+            docKey: "exp-equations",
+            workspaceLink: { mode: "explog" }
+          });
+        }
+        // log_2valid_quad: log_b(x^2 - a x + c) = k where BOTH roots are valid!
+        const b = pick([2, 3]), k = pick([1, 2]), rhs = Math.pow(b, k);
+        const r1 = randNZ(-4, 4), r2 = randNZ(-4, 4);
+        if (r1 === r2) return generateQuestion("c4_log_eq", diff);
+        const B = -(r1 + r2), C = r1 * r2 + rhs;
+        const sol = formatFracSetTex([r1, r2]);
+        const eqTex = `\\log_{${b}}(${formatPolyTex([1, B, C])}) = ${k}`;
         return base({
-          prompt: `Solve the logarithmic equation and eliminate any extraneous roots: $$${res.eqTex}$$`,
-          promptClean: `Solve $${res.eqTex}$.`,
+          variant,
+          prompt: `Solve the logarithmic equation and verify every solution: $$${eqTex}$$`,
+          promptClean: `Solve $${eqTex}$.`,
           inputType: "set",
-          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values", fmt: "set", expected: [item.valid] }],
-          answerTex: `\\{${item.valid}\\}`,
-          hint: `Condense using $\\log_b u + \\log_b v = \\log_b(uv)$, solve the quadratic, and reject any root making an original log argument $\\le 0$.`,
-          solution: `Condensing gives $(${formatPolyTex([1, item.s1])})(${formatPolyTex([1, item.s2])}) = ${Math.pow(item.b, item.rhs)}$, with candidates $x = ${item.valid}$ (valid) and $x = ${item.ext}$ (extraneous). Solution: $\\{${item.valid}\\}$.`,
+          fields: [{ key: "ans", label: "Valid solution(s)", placeholder: "Comma-separated values, or 'no solution'", fmt: "set", expected: sol.expected }],
+          answerTex: sol.tex,
+          hint: `Convert to exponential form $${formatPolyTex([1, B, C])} = ${rhs}$ — remember negative $x$ CAN be valid if the entire argument equals $${rhs} > 0$!`,
+          solution: `$${formatPolyTex([1, B, C - rhs])} = (${formatLinFactorTex(r1)})(${formatLinFactorTex(r2)}) = 0 \\implies x \\in ${sol.tex}$ (both give argument $${rhs} > 0$).`,
           docKey: "exp-equations",
-          workspaceLink: { mode: "explog", state: { kind: "log_eq", base: item.b, s1: item.s1, s2: item.s2, rhs: item.rhs } }
+          workspaceLink: { mode: "explog" }
         });
       }
 
+      // ---------------------------------------------------------------------
+      // MODULE 5 (§5.1–5.7): TRIGONOMETRIC FUNCTIONS — OVERHAULED
+      // ---------------------------------------------------------------------
       case "c5_angles": {
-        if (diff === "easy" || diff === "normal") {
-          const deg = pick([150, 210, 225, 240, 300, 315, 330, -135, 420, 510]);
+        if (diff === "easy") {
+          const variant = pick(["deg_to_rad", "rad_to_deg", "coterm_deg"]);
+          if (variant === "rad_to_deg") {
+            const deg = pick([-240, -135, -60, 15, 75, 120, 150, 210, 225, 300, 315]);
+            const u = analyzeUnitCircle(deg);
+            return base({
+              variant,
+              prompt: `Convert $\\theta = ${u.radTex}$ radians to exact **degrees**.`,
+              promptClean: `Convert $${u.radTex}$ rad to degrees.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Degrees", placeholder: "Exact number (without °)", fmt: "number", expected: deg }],
+              answerTex: `${deg}^\\circ`,
+              hint: `Multiply by $\\frac{180^\\circ}{\\pi}$ (replace $\\pi$ with $180^\\circ$).`,
+              solution: `$${u.radTex} \\cdot \\frac{180^\\circ}{\\pi} = ${deg}^\\circ$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig", state: { deg } }
+            });
+          }
+          if (variant === "coterm_deg") {
+            const baseDeg = pick([30, 45, 60, 120, 135, 150, 210, 225, 240, 300, 315, 330]);
+            const turns = pick([-2, -1, 2, 3]);
+            const deg = baseDeg + 360 * turns;
+            return base({
+              variant,
+              prompt: `Find the angle in $[0^\\circ, 360^\\circ)$ that is **coterminal** with $\\theta = ${deg}^\\circ$.`,
+              promptClean: `Find the angle in $[0^\\circ, 360^\\circ)$ coterminal with $${deg}^\\circ$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Coterminal angle (degrees)", placeholder: "Angle in [0, 360)", fmt: "number", expected: baseDeg }],
+              answerTex: `${baseDeg}^\\circ`,
+              hint: `Add or subtract multiples of $360^\\circ$ until the angle lands in $[0^\\circ, 360^\\circ)$.`,
+              solution: `$${deg}^\\circ ${turns > 0 ? `- ${turns}(360^\\circ)` : `+ ${-turns}(360^\\circ)`} = ${baseDeg}^\\circ$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig", state: { deg } }
+            });
+          }
+          const deg = pick([150, 210, 225, 240, 300, 315, 330, -135, -210, 420]);
           const u = analyzeUnitCircle(deg);
-          const askRef = diff === "normal";
           return base({
-            prompt: askRef
-              ? `Find the exact **reference angle** $\\theta'$ (in radians) for $\\theta = ${u.radTex}$.`
-              : `Convert $\\theta = ${deg}^\\circ$ to exact **radians**.`,
-            promptClean: askRef ? `Find the reference angle $\\theta'$ in radians for $\\theta = ${u.radTex}$.` : `Convert $${deg}^\\circ$ to exact radians.`,
+            variant,
+            prompt: `Convert $\\theta = ${deg}^\\circ$ to exact **radians**.`,
+            promptClean: `Convert $${deg}^\\circ$ to exact radians.`,
             inputType: "number",
-            fields: [{ key: "ans", label: "Radians (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: askRef ? (u.refDeg * Math.PI) / 180 : u.rad }],
-            answerTex: askRef ? u.refRadTex : u.radTex,
-            hint: askRef ? `Find the acute angle between the terminal side of $${u.radTex}$ and the $x$-axis.` : `Multiply degrees by $\\frac{\\pi}{180^\\circ}$.`,
-            solution: askRef ? `Coterminal angle is $${u.cotermRadTex}$ (${u.quadrant}), so reference angle $\\theta' = ${u.refRadTex}$.` : `$${deg}^\\circ \\cdot \\frac{\\pi}{180^\\circ} = ${u.radTex}$.`,
+            fields: [{ key: "ans", label: "Radians (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: u.rad }],
+            answerTex: u.radTex,
+            hint: `Multiply degrees by $\\frac{\\pi}{180^\\circ}$ and reduce the fraction.`,
+            solution: `$${deg}^\\circ \\cdot \\frac{\\pi}{180^\\circ} = ${u.radTex}$.`,
             docKey: "trig-unitcircle",
             workspaceLink: { mode: "trig", state: { deg } }
           });
         }
-        // Hard / Extreme: arc length s = r*theta or sector area A = 1/2 r^2 theta
-        const r = pick([4, 6, 8, 10, 12]);
-        const deg = pick([30, 45, 60, 120, 135, 150]);
-        const thetaF = new Frac(deg, 180);
-        const askArea = diff === "extreme";
-        const coeffPi = askArea ? thetaF.mul(r * r).div(2) : thetaF.mul(r);
-        const ansTex = formatPiFracTex(Number(coeffPi.n), Number(coeffPi.d));
+
+        if (diff === "normal") {
+          const variant = pick(["ref_angle_rad", "dms_to_dec", "arc_length"]);
+          if (variant === "dms_to_dec") {
+            // Slide 8 Ex 1: DMS to exact decimal degrees
+            const d = randInt(25, 165), m = pick([12, 15, 18, 24, 27, 30, 36, 42, 45, 48]), s = pick([0, 18, 36, 54]);
+            const dec = d + m / 60 + s / 3600;
+            const decStr = Number(dec.toFixed(4)).toString();
+            return base({
+              variant,
+              prompt: `Convert the degree–minute–second angle $${d}^\\circ ${m}' ${s}''$ to exact **decimal degrees**.`,
+              promptClean: `Convert $${d}^\\circ ${m}' ${s}''$ to decimal degrees.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Decimal degrees", placeholder: "Exact decimal or fraction", fmt: "number", expected: dec }],
+              answerTex: `${decStr}^\\circ`,
+              hint: `Use $1' = \\frac{1}{60}^\\circ$ and $1'' = \\frac{1}{3600}^\\circ$: compute $${d} + \\frac{${m}}{60} + \\frac{${s}}{3600}$.`,
+              solution: `$${d} + \\frac{${m}}{60} + \\frac{${s}}{3600} = ${decStr}^\\circ$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "arc_length") {
+            const r = pick([4, 6, 8, 9, 10, 12, 15]), deg = pick([30, 45, 60, 120, 135, 150, 210]);
+            const coeffPi = new Frac(deg, 180).mul(r);
+            const ansTex = formatPiFracTex(Number(coeffPi.n), Number(coeffPi.d));
+            return base({
+              variant,
+              prompt: `A circle of radius $r = ${r}$ has central angle $\\theta = ${deg}^\\circ$. Find the exact **arc length** $s$.`,
+              promptClean: `Find the exact arc length $s$ for $r = ${r}$ and $\\theta = ${deg}^\\circ$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact arc length (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: coeffPi.val() * Math.PI }],
+              answerTex: ansTex,
+              hint: `Convert $\\theta = ${deg}^\\circ$ to radians first ($s = r\\theta$ requires radians!).`,
+              solution: `$\\theta = ${formatPiFracTex(deg, 180)}$ rad $\\implies s = ${r}\\cdot ${formatPiFracTex(deg, 180)} = ${ansTex}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig", state: { deg, r } }
+            });
+          }
+          const deg = pick([150, 210, 225, 240, 300, 315, 330, -135, 420, 510, -210]);
+          const u = analyzeUnitCircle(deg);
+          return base({
+            variant,
+            prompt: `Find the exact **reference angle** $\\theta'$ (in radians) for $\\theta = ${u.radTex}$.`,
+            promptClean: `Find the reference angle $\\theta'$ in radians for $\\theta = ${u.radTex}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Reference angle (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: (u.refDeg * Math.PI) / 180 }],
+            answerTex: u.refRadTex,
+            hint: `Reduce to coterminal angle $${u.cotermRadTex}$ (${u.quadrant}), then measure the acute angle to the $x$-axis.`,
+            solution: `Coterminal is $${u.cotermRadTex}$ (${u.quadrant}), so $\\theta' = ${u.refRadTex}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig", state: { deg } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["sector_area", "invert_arc_area", "angular_linear_speed"]);
+          if (variant === "invert_arc_area") {
+            // Given arc length s and sector area A, find radius r and central angle theta!
+            const r = pick([4, 6, 8, 10, 12]), deg = pick([30, 45, 60, 90, 120, 150]);
+            const thF = new Frac(deg, 180);
+            const sF = thF.mul(r), aF = thF.mul(r * r).div(2);
+            return base({
+              variant,
+              prompt: `A circular sector has arc length $s = ${formatPiFracTex(Number(sF.n), Number(sF.d))}$ and area $A = ${formatPiFracTex(Number(aF.n), Number(aF.d))}$. Find the radius $r$ and central angle $\\theta$ (in radians).`,
+              promptClean: `A sector has $s = ${formatPiFracTex(Number(sF.n), Number(sF.d))}$ and $A = ${formatPiFracTex(Number(aF.n), Number(aF.d))}$. Find $r$ and $\\theta$ (rad).`,
+              inputType: "number",
+              fields: [
+                { key: "r", label: "Radius r", placeholder: "Positive number", fmt: "number", expected: r },
+                { key: "th", label: "Angle θ (rad, use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: thF.val() * Math.PI }
+              ],
+              answerTex: `r = ${r}, \\quad \\theta = ${formatPiFracTex(deg, 180)}`,
+              hint: `Combine $s = r\\theta$ and $A = \\frac{1}{2}r^2\\theta = \\frac{1}{2}rs$ to find $r = \\frac{2A}{s}$, then $\\theta = \\frac{s}{r}$.`,
+              solution: `$r = \\frac{2A}{s} = ${r}$ and $\\theta = \\frac{s}{r} = ${formatPiFracTex(deg, 180)}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig", state: { deg, r } }
+            });
+          }
+          if (variant === "angular_linear_speed") {
+            // Slide 15 Ex 8: RPM -> exact angular speed (rad/min) & linear speed
+            const rpm = pick([30, 45, 60, 90, 120]), r = pick([2, 3, 4, 5]);
+            const omegaPi = 2 * rpm, vPi = 2 * rpm * r;
+            return base({
+              variant,
+              prompt: `A wheel of radius $r = ${r}\\text{ m}$ rotates at $${rpm}\\text{ rpm}$. Find the exact **angular speed** $\\omega$ (in rad/min) and **linear speed** $v$ (in m/min) in terms of $\\pi$.`,
+              promptClean: `A wheel ($r = ${r}\\text{ m}$) spins at $${rpm}\\text{ rpm}$. Find exact $\\omega$ (rad/min) and $v$ (m/min).`,
+              inputType: "number",
+              fields: [
+                { key: "w", label: "Angular speed ω (rad/min)", placeholder: "Exact multiple of pi", fmt: "number", expected: omegaPi * Math.PI },
+                { key: "v", label: "Linear speed v (m/min)", placeholder: "Exact multiple of pi", fmt: "number", expected: vPi * Math.PI }
+              ],
+              answerTex: `\\omega = ${omegaPi}\\pi\\text{ rad/min}, \\quad v = ${vPi}\\pi\\text{ m/min}`,
+              hint: `Each revolution is $2\\pi$ rad, so $\\omega = 2\\pi \\cdot \\text{rpm}$ and $v = r\\omega$.`,
+              solution: `$\\omega = ${rpm}(2\\pi) = ${omegaPi}\\pi$ rad/min, and $v = ${r}(${omegaPi}\\pi) = ${vPi}\\pi$ m/min.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const r = pick([4, 6, 8, 10, 12, 15]), deg = pick([30, 45, 60, 120, 135, 150]);
+          const coeffPi = new Frac(deg, 180).mul(r * r).div(2);
+          const ansTex = formatPiFracTex(Number(coeffPi.n), Number(coeffPi.d));
+          return base({
+            variant,
+            prompt: `A sector of radius $r = ${r}$ has central angle $\\theta = ${deg}^\\circ$. Find the exact **sector area** $A$.`,
+            promptClean: `Find the exact area $A$ of a sector with $r = ${r}$ and $\\theta = ${deg}^\\circ$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact area (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: coeffPi.val() * Math.PI }],
+            answerTex: ansTex,
+            hint: `Convert $\\theta = ${deg}^\\circ$ to radians ($${formatPiFracTex(deg, 180)}$), then apply $A = \\frac{1}{2}r^2\\theta$.`,
+            solution: `$A = \\frac{1}{2}(${r})^2\\left(${formatPiFracTex(deg, 180)}\\right) = ${ansTex}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig", state: { deg, r } }
+          });
+        }
+
+        // EXTREME: Non-special radian reference angle (Slide 6 Ex 3e: -13pi/12), rad/s unit-conversion speed, or coterminal in [0, 2pi) for huge negative/positive fractions
+        const variant = pick(["ref_nonspecial_rad", "coterm_rad_large", "speed_rad_sec"]);
+        if (variant === "ref_nonspecial_rad") {
+          const bank = [
+            { num: -13, den: 12, refN: 1, refD: 12, quad: "QII" },
+            { num: 19, den: 12, refN: 5, refD: 12, quad: "QIV" },
+            { num: -23, den: 10, refN: 3, refD: 10, quad: "QIV" },
+            { num: 31, den: 8, refN: 1, refD: 8, quad: "QIV" },
+            { num: -17, den: 9, refN: 1, refD: 9, quad: "QI" },
+            { num: 25, den: 7, refN: 3, refD: 7, quad: "QIV" }
+          ];
+          const it = pick(bank);
+          const thTex = formatPiFracTex(it.num, it.den), refTex = formatPiFracTex(it.refN, it.refD);
+          return base({
+            variant,
+            prompt: `Find the exact **reference angle** $\\theta'$ (in radians) for the non-special angle $\\theta = ${thTex}$.`,
+            promptClean: `Find the exact reference angle $\\theta'$ for $\\theta = ${thTex}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Reference angle (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: (it.refN * Math.PI) / it.refD }],
+            answerTex: refTex,
+            hint: `Reduce $\\theta$ modulo $2\\pi$ into $[0, 2\\pi)$, identify its quadrant (${it.quad}), and find the positive distance to $0, \\pi$, or $2\\pi$.`,
+            solution: `Coterminal angle lies in ${it.quad}, at acute distance $${refTex}$ from the horizontal axis.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        if (variant === "speed_rad_sec") {
+          // RPM -> rad/s and m/s!
+          const rpm = pick([45, 75, 90, 150, 180]), r = pick([2, 3, 4, 6]);
+          const wSec = new Frac(2 * rpm, 60), vSec = wSec.mul(r);
+          return base({
+            variant,
+            prompt: `A turbine blade of radius $r = ${r}\\text{ m}$ spins at $${rpm}\\text{ rpm}$. Find the exact angular speed $\\omega$ in **rad/s** and tip linear speed $v$ in **m/s** (use $\\pi$).`,
+            promptClean: `Radius $r = ${r}\\text{ m}$ spinning at $${rpm}\\text{ rpm}$: find exact $\\omega$ (rad/s) and $v$ (m/s).`,
+            inputType: "number",
+            fields: [
+              { key: "w", label: "ω (rad/s, use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: wSec.val() * Math.PI },
+              { key: "v", label: "v (m/s, use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: vSec.val() * Math.PI }
+            ],
+            answerTex: `\\omega = ${formatPiFracTex(Number(wSec.n), Number(wSec.d))}\\text{ rad/s}, \\quad v = ${formatPiFracTex(Number(vSec.n), Number(vSec.d))}\\text{ m/s}`,
+            hint: `Convert minutes to seconds: $\\omega = \\frac{2\\pi \\cdot ${rpm}}{60}$ rad/s, then $v = r\\omega$.`,
+            solution: `$\\omega = \\frac{${2 * rpm}\\pi}{60} = ${formatPiFracTex(Number(wSec.n), Number(wSec.d))}$ rad/s and $v = ${formatPiFracTex(Number(vSec.n), Number(vSec.d))}$ m/s.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        // Coterminal in [0, 2pi) for large negative/positive fraction
+        const den = pick([3, 4, 6, 8, 12]), rem = pick([1, 5, 7, 11].filter((v) => v < 2 * den && igcd(v, den) === 1));
+        const turns = pick([-3, -2, 2, 3, 4]);
+        const num = rem + turns * 2 * den;
+        const thTex = formatPiFracTex(num, den), ansTex = formatPiFracTex(rem, den);
         return base({
-          prompt: `A sector of a circle of radius $r = ${r}$ has central angle $\\theta = ${deg}^\\circ$. Find the exact **${askArea ? "sector area $A$" : "arc length $s$"}**.`,
-          promptClean: `Find the exact ${askArea ? "area" : "arc length"} of a sector with $r = ${r}$ and $\\theta = ${deg}^\\circ$.`,
+          variant,
+          prompt: `Find the exact angle in $[0, 2\\pi)$ that is **coterminal** with $\\theta = ${thTex}$.`,
+          promptClean: `Find the angle in $[0, 2\\pi)$ coterminal with $${thTex}$.`,
           inputType: "number",
-          fields: [{ key: "ans", label: askArea ? "Exact area (use pi)" : "Exact arc length (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: coeffPi.val() * Math.PI }],
+          fields: [{ key: "ans", label: "Coterminal angle in [0, 2π)", placeholder: "Exact multiple of pi", fmt: "number", expected: (rem * Math.PI) / den }],
           answerTex: ansTex,
-          hint: `First convert $\\theta = ${deg}^\\circ$ to radians ($${formatPiFracTex(deg, 180)}$), then apply $${askArea ? "A = \\frac{1}{2}r^2\\theta" : "s = r\\theta"}$.`,
-          solution: `$\\theta = ${formatPiFracTex(deg, 180)}$ rad $\\implies ${askArea ? `A = \\frac{1}{2}(${r})^2(${formatPiFracTex(deg, 180)})` : `s = ${r}(${formatPiFracTex(deg, 180)})`} = ${ansTex}$.`,
+          hint: `Add or subtract multiples of $2\\pi = \\frac{${2 * den}\\pi}{${den}}$ until the numerator lies in $[0, ${2 * den})$.`,
+          solution: `$${thTex} ${turns > 0 ? `- ${turns}(2\\pi)` : `+ ${-turns}(2\\pi)`} = ${ansTex}$.`,
           docKey: "trig-unitcircle",
-          workspaceLink: { mode: "trig", state: { deg, r } }
+          workspaceLink: { mode: "trig" }
         });
       }
 
       case "c5_unit": {
-        const pool = diff === "easy" ? [30, 45, 60, 90, 120, 150]
-          : diff === "normal" ? [135, 210, 225, 240, 300, 315, 330]
-            : [-120, -210, 420, 480, 510, -510, 690];
-        const deg = pick(pool);
-        const fn = pick(diff === "easy" ? ["sin", "cos", "tan"] : ["sin", "cos", "tan", "sec", "csc", "cot"]);
-        const u = analyzeUnitCircle(deg);
-        const ansT = u.vals[fn];
-        const isUndef = ansT === "\\text{undefined}";
-        const numVal = isUndef ? "undefined" : (
-          fn === "sin" ? Math.sin(u.rad) : fn === "cos" ? Math.cos(u.rad)
-            : fn === "tan" ? Math.tan(u.rad) : fn === "sec" ? 1 / Math.cos(u.rad)
-              : fn === "csc" ? 1 / Math.sin(u.rad) : Math.cos(u.rad) / Math.sin(u.rad)
-        );
+        if (diff === "easy") {
+          const variant = pick(["uc_basic", "rt_tri_pyth", "uc_combo_slide7"]);
+          if (variant === "rt_tri_pyth") {
+            // §5.2 Slide 4 Ex 1: right triangle legs -> sin and tan of smaller/larger angle
+            const [a, b, c] = pick([[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25]]);
+            const sinF = new Frac(a, c), tanF = new Frac(a, b);
+            return base({
+              variant,
+              prompt: `A right triangle has legs of length $${a}$ and $${b}$. For the **smaller** acute angle $\\theta$, find exact values of $\\sin\\theta$ and $\\tan\\theta$.`,
+              promptClean: `Right triangle with legs $${a}$ and $${b}$: find $\\sin\\theta$ and $\\tan\\theta$ for the smaller acute angle $\\theta$.`,
+              inputType: "number",
+              fields: [
+                { key: "s", label: "sin(θ)", placeholder: "Exact fraction", fmt: "number", expected: sinF.val() },
+                { key: "t", label: "tan(θ)", placeholder: "Exact fraction", fmt: "number", expected: tanF.val() }
+              ],
+              answerTex: `\\sin\\theta = ${sinF.tex()}, \\quad \\tan\\theta = ${tanF.tex()}`,
+              hint: `The smaller angle is opposite the shorter leg ($${a}$). Find hypotenuse $c = \\sqrt{${a}^2 + ${b}^2} = ${c}$.`,
+              solution: `Hypotenuse $c = ${c}$, opposite $= ${a}$, adjacent $= ${b} \\implies \\sin\\theta = ${sinF.tex()},\\; \\tan\\theta = ${tanF.tex()}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "uc_combo_slide7") {
+            const bank = [
+              { expr: "\\tan 60^\\circ - \\tan 30^\\circ", val: Math.sqrt(3) - 1 / Math.sqrt(3), tex: "\\frac{2\\sqrt{3}}{3}", why: "$\\sqrt{3} - \\frac{\\sqrt{3}}{3} = \\frac{2\\sqrt{3}}{3}$" },
+              { expr: "2\\sin\\frac{\\pi}{3}\\cos\\frac{\\pi}{3}", val: Math.sqrt(3) / 2, tex: "\\frac{\\sqrt{3}}{2}", why: "$2\\left(\\frac{\\sqrt{3}}{2}\\right)\\left(\\frac{1}{2}\\right) = \\frac{\\sqrt{3}}{2}$" },
+              { expr: "\\sin^2\\frac{\\pi}{4} + \\cos\\frac{\\pi}{3}", val: 1, tex: "1", why: "$\\frac{1}{2} + \\frac{1}{2} = 1$" },
+              { expr: "\\sec 60^\\circ + \\csc 30^\\circ", val: 4, tex: "4", why: "$2 + 2 = 4$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Evaluate the exact trigonometric expression: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer, fraction, or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Substitute each special-angle value from the $30^\\circ\\text{–}60^\\circ\\text{–}90^\\circ$ or $45^\\circ\\text{–}45^\\circ\\text{–}90^\\circ$ triangle.`,
+              solution: `${it.why}.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const deg = pick([30, 45, 60, 90, 120, 135, 150]), fn = pick(["sin", "cos", "tan"]);
+          const u = analyzeUnitCircle(deg);
+          const ansT = u.vals[fn], isUndef = ansT === "\\text{undefined}";
+          const numVal = isUndef ? "undefined" : (fn === "sin" ? Math.sin(u.rad) : fn === "cos" ? Math.cos(u.rad) : Math.tan(u.rad));
+          return base({
+            variant,
+            prompt: `Evaluate the exact trigonometric value: $$\\${fn}\\left(${u.radTex}\\right)$$`,
+            promptClean: `Evaluate $\\${fn}\\left(${u.radTex}\\right)$ exactly.`,
+            inputType: "number",
+            allowUndefined: true,
+            fields: [{ key: "ans", label: "Exact value (or 'undefined')", placeholder: "Exact radical/fraction or 'undefined'", fmt: "number", expected: numVal }],
+            answerTex: ansT,
+            hint: `Locate $${u.radTex}$ in ${u.quadrant} with reference angle $${u.refRadTex}$.`,
+            solution: `$\\${fn}\\left(${u.radTex}\\right) = ${ansT}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig", state: { deg } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["uc_all6", "terminal_pt", "given_ratio_pyth"]);
+          if (variant === "terminal_pt") {
+            // §5.3 Slide 4 Ex 1 & Suggested Ex 21: terminal point P(x, y)
+            const [a, b, r] = pick([[3, 4, 5], [5, 12, 13], [8, 15, 17], [4, 3, 5]]);
+            const x = a * pick([-1, 1]), y = b * pick([-1, 1]);
+            const sinF = new Frac(y, r), cosF = new Frac(x, r), tanF = new Frac(y, x);
+            return base({
+              variant,
+              prompt: `The point $P(${x}, ${y})$ lies on the terminal side of angle $\\theta$ in standard position. Find exact values of $\\sin\\theta$, $\\cos\\theta$, and $\\tan\\theta$.`,
+              promptClean: `Terminal point $P(${x}, ${y})$: find exact $\\sin\\theta$, $\\cos\\theta$, $\\tan\\theta$.`,
+              inputType: "number",
+              fields: [
+                { key: "s", label: "sin(θ)", placeholder: "Exact fraction", fmt: "number", expected: sinF.val() },
+                { key: "c", label: "cos(θ)", placeholder: "Exact fraction", fmt: "number", expected: cosF.val() },
+                { key: "t", label: "tan(θ)", placeholder: "Exact fraction", fmt: "number", expected: tanF.val() }
+              ],
+              answerTex: `\\sin\\theta = ${sinF.tex()},\\; \\cos\\theta = ${cosF.tex()},\\; \\tan\\theta = ${tanF.tex()}`,
+              hint: `Compute $r = \\sqrt{x^2 + y^2} = ${r} > 0$, then $\\sin\\theta = y/r$, $\\cos\\theta = x/r$, $\\tan\\theta = y/x$.`,
+              solution: `$r = ${r} \\implies \\sin\\theta = ${sinF.tex()},\\; \\cos\\theta = ${cosF.tex()},\\; \\tan\\theta = ${tanF.tex()}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "given_ratio_pyth") {
+            // §5.3 Slide 9 Ex 6-7: given sin or cos + sign/quadrant -> find other two
+            const [p, q, r] = pick([[3, 4, 5], [4, 3, 5], [5, 12, 13], [12, 5, 13], [8, 15, 17]]);
+            const quad = pick([2, 3, 4]);
+            const sgnS = (quad === 1 || quad === 2) ? 1 : -1;
+            const sgnC = (quad === 1 || quad === 4) ? 1 : -1;
+            const sinF = new Frac(sgnS * p, r), cosF = new Frac(sgnC * q, r), tanF = sinF.div(cosF);
+            return base({
+              variant,
+              prompt: `Given $\\sin\\theta = ${sinF.tex()}$ with $\\cos\\theta ${sgnC > 0 ? "> 0" : "< 0"}$, find exact values of $\\cos\\theta$ and $\\tan\\theta$.`,
+              promptClean: `If $\\sin\\theta = ${sinF.tex()}$ and $\\cos\\theta ${sgnC > 0 ? "> 0" : "< 0"}$, find $\\cos\\theta$ and $\\tan\\theta$.`,
+              inputType: "number",
+              fields: [
+                { key: "c", label: "cos(θ)", placeholder: "Exact fraction", fmt: "number", expected: cosF.val() },
+                { key: "t", label: "tan(θ)", placeholder: "Exact fraction", fmt: "number", expected: tanF.val() }
+              ],
+              answerTex: `\\cos\\theta = ${cosF.tex()}, \\quad \\tan\\theta = ${tanF.tex()}`,
+              hint: `$\\theta$ lies in Quadrant ${quad}. Use $\\cos^2\\theta = 1 - \\sin^2\\theta$ with the proper quadrant sign.`,
+              solution: `In Q${quad}, $\\cos\\theta = ${cosF.tex()}$ and $\\tan\\theta = \\frac{\\sin\\theta}{\\cos\\theta} = ${tanF.tex()}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const deg = pick([135, 180, 210, 225, 240, 270, 300, 315, 330]);
+          const fn = pick(["sin", "cos", "tan", "sec", "csc", "cot"]);
+          const u = analyzeUnitCircle(deg);
+          const ansT = u.vals[fn], isUndef = ansT === "\\text{undefined}";
+          const numVal = isUndef ? "undefined" : (
+            fn === "sin" ? Math.sin(u.rad) : fn === "cos" ? Math.cos(u.rad)
+              : fn === "tan" ? Math.tan(u.rad) : fn === "sec" ? 1 / Math.cos(u.rad)
+                : fn === "csc" ? 1 / Math.sin(u.rad) : Math.cos(u.rad) / Math.sin(u.rad)
+          );
+          return base({
+            variant,
+            prompt: `Evaluate the exact trigonometric value (or type \`undefined\`): $$\\${fn}\\left(${u.radTex}\\right)$$`,
+            promptClean: `Evaluate $\\${fn}\\left(${u.radTex}\\right)$ (or write undefined).`,
+            inputType: "number",
+            allowUndefined: true,
+            fields: [{ key: "ans", label: "Exact value (or 'undefined')", placeholder: "Exact radical/fraction or 'undefined'", fmt: "number", expected: numVal }],
+            answerTex: ansT,
+            hint: `Use reference angle $${u.refRadTex}$ in ${u.quadrant} and apply ASTC sign.`,
+            solution: `$\\${fn}\\left(${u.radTex}\\right) = ${ansT}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig", state: { deg } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["uc_large_neg", "given_ratio_rad", "find_two_angles_slide11"]);
+          if (variant === "given_ratio_rad") {
+            // Suggested Ex 24-25: non-Pythagorean sin/cos with radical answer!
+            const [p, r, rem] = pick([[4, 7, 33], [2, 5, 21], [3, 7, 40], [5, 8, 39], [2, 7, 45]]);
+            const quad = pick([2, 3, 4]);
+            const sgnS = (quad === 1 || quad === 2) ? 1 : -1;
+            const sgnC = (quad === 1 || quad === 4) ? 1 : -1;
+            const { out, rem: radInner } = simplifyRadParts(rem);
+            const radT = out === 1 ? `\\sqrt{${radInner}}` : `${out}\\sqrt{${radInner}}`;
+            const sinF = new Frac(sgnS * p, r);
+            const cosVal = (sgnC * Math.sqrt(rem)) / r;
+            const cosTex = `${sgnC < 0 ? "-" : ""}\\frac{${radT}}{${r}}`;
+            const tanVal = (sgnS * p) / (sgnC * Math.sqrt(rem));
+            const tanSign = (sgnS * sgnC) < 0 ? "-" : "";
+            return base({
+              variant,
+              prompt: `Given $\\sin\\theta = ${sinF.tex()}$ for $\\theta$ in **Quadrant ${quad}**, find exact values of $\\cos\\theta$ and $\\tan\\theta$.`,
+              promptClean: `If $\\sin\\theta = ${sinF.tex()}$ in Q${quad}, find exact $\\cos\\theta$ and $\\tan\\theta$.`,
+              inputType: "number",
+              fields: [
+                { key: "c", label: "cos(θ) (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: cosVal },
+                { key: "t", label: "tan(θ) (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: tanVal }
+              ],
+              answerTex: `\\cos\\theta = ${cosTex}, \\quad \\tan\\theta = ${tanSign}\\frac{${p}}{${radT}}`,
+              hint: `Compute $|\\cos\\theta| = \\frac{\\sqrt{${r}^2 - ${p}^2}}{${r}} = \\frac{${radT}}{${r}}$ and affix Quadrant ${quad} signs.`,
+              solution: `In Q${quad}, $\\cos\\theta = ${cosTex}$ and $\\tan\\theta = ${tanSign}\\frac{${p}}{${radT}}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "find_two_angles_slide11") {
+            // §5.3 Slide 11 Ex 9: find two angles in [0, 2pi)
+            const bank = [
+              { eq: "\\cot\\theta = -\\frac{\\sqrt{3}}{3}", ans: [(2 * Math.PI) / 3, (5 * Math.PI) / 3], tex: "\\left\\{\\frac{2\\pi}{3},\\; \\frac{5\\pi}{3}\\right\\}" },
+              { eq: "\\csc\\theta = 2", ans: [Math.PI / 6, (5 * Math.PI) / 6], tex: "\\left\\{\\frac{\\pi}{6},\\; \\frac{5\\pi}{6}\\right\\}" },
+              { eq: "\\sec\\theta = -\\sqrt{2}", ans: [(3 * Math.PI) / 4, (5 * Math.PI) / 4], tex: "\\left\\{\\frac{3\\pi}{4},\\; \\frac{5\\pi}{4}\\right\\}" },
+              { eq: "\\csc\\theta = -\\frac{2\\sqrt{3}}{3}", ans: [(4 * Math.PI) / 3, (5 * Math.PI) / 3], tex: "\\left\\{\\frac{4\\pi}{3},\\; \\frac{5\\pi}{3}\\right\\}" },
+              { eq: "\\sec\\theta = 2", ans: [Math.PI / 3, (5 * Math.PI) / 3], tex: "\\left\\{\\frac{\\pi}{3},\\; \\frac{5\\pi}{3}\\right\\}" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Find the two exact angles $\\theta \\in [0, 2\\pi)$ satisfying $${it.eq}$.`,
+              promptClean: `Find both $\\theta \\in [0, 2\\pi)$ satisfying $${it.eq}$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Angles in [0, 2π) (use pi)", placeholder: "Comma-separated multiples of pi", fmt: "set", expected: it.ans }],
+              answerTex: it.tex,
+              hint: `Invert the reciprocal function into $\\sin, \\cos$, or $\\tan$, then find both matching quadrants on $[0, 2\\pi)$.`,
+              solution: `The two matching angles in $[0, 2\\pi)$ are $${it.tex}$.`,
+              docKey: "trig-unitcircle",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const deg = pick([-510, -210, -120, 420, 480, 510, 690, 810, 2025, -900]);
+          const fn = pick(["sin", "cos", "tan", "sec", "csc", "cot"]);
+          const u = analyzeUnitCircle(deg);
+          const ansT = u.vals[fn], isUndef = ansT === "\\text{undefined}";
+          const numVal = isUndef ? "undefined" : (
+            fn === "sin" ? Math.sin(u.rad) : fn === "cos" ? Math.cos(u.rad)
+              : fn === "tan" ? Math.tan(u.rad) : fn === "sec" ? 1 / Math.cos(u.rad)
+                : fn === "csc" ? 1 / Math.sin(u.rad) : Math.cos(u.rad) / Math.sin(u.rad)
+          );
+          return base({
+            variant,
+            prompt: `Evaluate the exact value (or type \`undefined\`): $$\\${fn}\\left(${Math.random() < 0.5 ? `${deg}^\\circ` : u.radTex}\\right)$$`,
+            promptClean: `Evaluate $\\${fn}(${deg}^\\circ)$ exactly (or write undefined).`,
+            inputType: "number",
+            allowUndefined: true,
+            fields: [{ key: "ans", label: "Exact value (or 'undefined')", placeholder: "Exact radical/fraction or 'undefined'", fmt: "number", expected: numVal }],
+            answerTex: ansT,
+            hint: `Reduce modulo $360^\\circ$ (or $2\\pi$) to coterminal $${u.cotermDeg}^\\circ$ (${u.quadrant}, ref $${u.refDeg}^\\circ$).`,
+            solution: `Coterminal angle is $${u.cotermDeg}^\\circ$ (${u.quadrant}), giving $${ansT}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig", state: { deg } }
+          });
+        }
+
+        // EXTREME: §5.4 Slide 22 Ex 6 (multi-term period/Pythagorean), §5.4 Slide 14 Ex 1 (radical unit-circle point), or given tan in Q2/3/4 -> sin, cos
+        const variant = pick(["uc_ident_slide22", "uc_radical_pt", "given_tan_quad"]);
+        if (variant === "uc_ident_slide22") {
+          const bank = [
+            { expr: "\\cos^2\\!\\left(-\\frac{\\pi}{6}\\right) - \\sin^2\\!\\left(\\frac{11\\pi}{6}\\right)", val: 0.5, tex: "\\frac{1}{2}", why: "$\\left(\\frac{\\sqrt{3}}{2}\\right)^2 - \\left(-\\frac{1}{2}\\right)^2 = \\frac{3}{4} - \\frac{1}{4} = \\frac{1}{2}$" },
+            { expr: "\\sec^2\\!\\left(\\theta + \\frac{9\\pi}{4}\\right) - \\tan^2\\!\\left(\\theta + \\frac{\\pi}{4}\\right)", val: 1, tex: "1", why: "By period $2\\pi$, $\\sec^2(\\theta + \\frac{\\pi}{4}) - \\tan^2(\\theta + \\frac{\\pi}{4}) = 1$" },
+            { expr: "\\sin^2(\\theta + 2\\pi) + \\cos^2(\\theta - 4\\pi)", val: 1, tex: "1", why: "By period $2\\pi$, $\\sin^2\\theta + \\cos^2\\theta = 1$" },
+            { expr: "\\sec\\!\\left(-\\frac{5\\pi}{3}\\right) + \\csc\\!\\left(\\frac{7\\pi}{6}\\right)", val: 0, tex: "0", why: "$2 + (-2) = 0$" },
+            { expr: "\\tan\\!\\left(\\frac{13\\pi}{3}\\right)\\cdot\\cot\\!\\left(-\\frac{5\\pi}{6}\\right)", val: 3, tex: "3", why: "$(\\sqrt{3})(\\sqrt{3}) = 3$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Simplify and evaluate exactly using periodicity, even/odd, and Pythagorean identities: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer, fraction, or radical", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Use periodicity ($2\\pi$ for $\\sin/\\cos/\\sec/\\csc$, $\\pi$ for $\\tan/\\cot$) and Pythagorean identities before computing.`,
+            solution: `${it.why}.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        if (variant === "uc_radical_pt") {
+          // §5.4 Slide 14 Ex 1: P(-2/3, -sqrt(5)/3) on unit circle -> find sec t and cot t
+          const [a, den, rem] = pick([[2, 3, 5], [1, 3, 8], [2, 5, 21], [3, 5, 16], [1, 4, 15]]);
+          if (Number.isInteger(Math.sqrt(rem))) return generateQuestion("c5_unit", diff);
+          const sx = pick([-1, 1]), sy = pick([-1, 1]);
+          const { out, rem: ri } = simplifyRadParts(rem);
+          const radT = out === 1 ? `\\sqrt{${ri}}` : `${out}\\sqrt{${ri}}`;
+          const xT = new Frac(sx * a, den).tex();
+          const yT = `${sy < 0 ? "-" : ""}\\frac{${radT}}{${den}}`;
+          const secF = new Frac(den, sx * a);
+          const cotVal = (sx * a) / (sy * Math.sqrt(rem));
+          const cotSign = (sx * sy) < 0 ? "-" : "";
+          return base({
+            variant,
+            prompt: `The real number $t$ corresponds to the unit-circle point $P\\!\\left(${xT},\\; ${yT}\\right)$. Find exact values of $\\sec t$ and $\\cot t$.`,
+            promptClean: `Unit-circle point $P\\!\\left(${xT}, ${yT}\\right)$: find exact $\\sec t$ and $\\cot t$.`,
+            inputType: "number",
+            fields: [
+              { key: "sec", label: "sec(t)", placeholder: "Exact fraction", fmt: "number", expected: secF.val() },
+              { key: "cot", label: "cot(t) (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: cotVal }
+            ],
+            answerTex: `\\sec t = ${secF.tex()}, \\quad \\cot t = ${cotSign}\\frac{${a}}{${radT}}`,
+            hint: `On the unit circle, $\\sec t = 1/x$ and $\\cot t = x/y$.`,
+            solution: `$\\sec t = \\frac{1}{${xT}} = ${secF.tex()}$ and $\\cot t = \\frac{x}{y} = ${cotSign}\\frac{${a}}{${radT}}$.`,
+            docKey: "trig-unitcircle",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        // given_tan_quad: given tan(theta) = ±p/q in Q2/Q3/Q4 -> find sin & cos
+        const [p, q, r] = pick([[3, 4, 5], [5, 12, 13], [8, 15, 17], [2, 3, Math.sqrt(13)]]);
+        const quad = pick([2, 3, 4]);
+        const sgnS = quad === 2 ? 1 : -1, sgnC = quad === 4 ? 1 : -1;
+        const tanF = new Frac(sgnS * sgnC * p, q);
+        const sVal = (sgnS * p) / r, cVal = (sgnC * q) / r;
+        const rIsInt = Number.isInteger(r);
+        const sTex = rIsInt ? new Frac(sgnS * p, r).tex() : `${sgnS < 0 ? "-" : ""}\\frac{${p}}{\\sqrt{${p * p + q * q}}}`;
+        const cTex = rIsInt ? new Frac(sgnC * q, r).tex() : `${sgnC < 0 ? "-" : ""}\\frac{${q}}{\\sqrt{${p * p + q * q}}}`;
         return base({
-          prompt: `Evaluate the exact trigonometric value: $$\\${fn}\\left(${u.radTex}\\right)$$`,
-          promptClean: `Evaluate $\\${fn}\\left(${u.radTex}\\right)$ exactly.`,
+          variant,
+          prompt: `Given $\\tan\\theta = ${tanF.tex()}$ with $\\theta$ in **Quadrant ${quad}**, find exact values of $\\sin\\theta$ and $\\cos\\theta$.`,
+          promptClean: `If $\\tan\\theta = ${tanF.tex()}$ in Q${quad}, find exact $\\sin\\theta$ and $\\cos\\theta$.`,
           inputType: "number",
-          allowUndefined: true,
-          fields: [{ key: "ans", label: "Exact value (or 'undefined')", placeholder: "Exact radical/fraction or 'undefined'", fmt: "number", expected: numVal }],
-          answerTex: ansT,
-          hint: `Reduce to coterminal angle $${u.cotermRadTex}$ (${u.quadrant}), find reference angle $${u.refRadTex}$, and apply ASTC sign.`,
-          solution: `Coterminal angle is $${u.cotermRadTex}$ (${u.quadrant}, ref $${u.refRadTex}$), giving $\\${fn}(${u.radTex}) = ${ansT}$.`,
+          fields: [
+            { key: "s", label: "sin(θ)", placeholder: "Exact fraction or radical", fmt: "number", expected: sVal },
+            { key: "c", label: "cos(θ)", placeholder: "Exact fraction or radical", fmt: "number", expected: cVal }
+          ],
+          answerTex: `\\sin\\theta = ${sTex}, \\quad \\cos\\theta = ${cTex}`,
+          hint: `Build a reference triangle with opposite $${p}$, adjacent $${q}$, hypotenuse $\\sqrt{${p * p + q * q}}$, then apply Quadrant ${quad} signs.`,
+          solution: `In Q${quad}, $\\sin\\theta = ${sTex}$ and $\\cos\\theta = ${cTex}$.`,
           docKey: "trig-unitcircle",
-          workspaceLink: { mode: "trig", state: { deg } }
+          workspaceLink: { mode: "trig" }
         });
       }
 
       case "c5_waves": {
-        const A = pick([-4, -3, -2, 2, 3, 4, 5]);
-        const B = diff === "easy" ? pick([2, 3, 4]) : pick([new Frac(1, 2), new Frac(2, 3), new Frac(3, 2), Frac.of(4)]);
-        const bF = Frac.of(B);
-        const fn = pick(["sin", "cos"]);
-        const per = Frac.of(2).div(bF);
-        const perTex = formatPiFracTex(Number(per.n), Number(per.d));
+        if (diff === "easy") {
+          const variant = pick(["wave_amp_per", "wave_range_shift", "tan_period_easy"]);
+          if (variant === "wave_range_shift") {
+            const A = pick([-4, -3, -2, 2, 3, 5]), D = randNZ(-5, 6), fn = pick(["sin", "cos"]);
+            const lo = D - Math.abs(A), hi = D + Math.abs(A);
+            const dPart = D < 0 ? `- ${Math.abs(D)}` : `+ ${D}`;
+            return base({
+              variant,
+              prompt: `Find the **range** of $y = ${A}\\${fn}(x) ${dPart}$ in interval notation.`,
+              promptClean: `Write the range of $y = ${A}\\${fn}(x) ${dPart}$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Range (interval notation)", placeholder: "Interval notation, e.g. [a, b]", fmt: "interval", expected: `[${lo}, ${hi}]` }],
+              answerTex: `[${lo},\\; ${hi}]`,
+              hint: `Range of $A\\${fn}(x) + D$ is $[D - |A|,\\; D + |A|]$.`,
+              solution: `$[${D} - ${Math.abs(A)},\\; ${D} + ${Math.abs(A)}] = [${lo},\\; ${hi}]$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig", state: { tab: "wave", fn, A, B: "1", C: 0, D } }
+            });
+          }
+          if (variant === "tan_period_easy") {
+            // §5.6: period of tan(Bx) or cot(Bx) is pi/|B|, NOT 2pi/|B|!
+            const A = pick([2, 3, -2, -4]), B = pick([2, 3, 4, new Frac(1, 2), new Frac(1, 3)]);
+            const bF = Frac.of(B), fn = pick(["tan", "cot"]);
+            const per = Frac.of(1).div(bF);
+            const perTex = formatPiFracTex(Number(per.n), Number(per.d));
+            return base({
+              variant,
+              prompt: `Find the exact **period** $T$ of $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$.`,
+              promptClean: `Find the period of $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: per.val() * Math.PI }],
+              answerTex: `T = ${perTex}`,
+              hint: `For $\\tan(Bx)$ and $\\cot(Bx)$, the fundamental period is $T = \\frac{\\pi}{|B|}$ (not $\\frac{2\\pi}{|B|}$!).`,
+              solution: `$T = \\frac{\\pi}{${bF.tex()}} = ${perTex}$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const A = pick([-4, -3, -2, 2, 3, 4, 5]), B = pick([2, 3, 4, 5]), fn = pick(["sin", "cos"]);
+          const per = new Frac(2, B), perTex = formatPiFracTex(Number(per.n), Number(per.d));
+          return base({
+            variant,
+            prompt: `For $y = ${A}\\${fn}(${B}x)$, find the **amplitude** and **period**.`,
+            promptClean: `Identify the amplitude and period of $y = ${A}\\${fn}(${B}x)$.`,
+            inputType: "number",
+            fields: [
+              { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
+              { key: "per", label: "Period (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: per.val() * Math.PI }
+            ],
+            answerTex: `\\text{Amplitude} = ${Math.abs(A)}, \\quad T = ${perTex}`,
+            hint: `Amplitude is $|A|$ (always positive) and period is $T = \\frac{2\\pi}{|B|}$.`,
+            solution: `$|A| = ${Math.abs(A)}$ and $T = \\frac{2\\pi}{${B}} = ${perTex}$.`,
+            docKey: "trig-graphs",
+            workspaceLink: { mode: "trig", state: { tab: "wave", fn, A, B: String(B), C: 0, D: 0 } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["wave_pi_B_rational_T", "wave_phase_shift", "wave_frac_B"]);
+          if (variant === "wave_pi_B_rational_T") {
+            // y = A cos((p*pi/q) x) -> rational period 2q/p (pi cancels!)
+            const A = pick([-5, -3, 2, 4]), p = pick([1, 2, 3]), q = pick([2, 3, 4, 5]);
+            if (p === q) return generateQuestion("c5_waves", diff);
+            const fn = pick(["sin", "cos"]);
+            const per = new Frac(2 * q, p);
+            const bTex = formatPiFracTex(p, q);
+            return base({
+              variant,
+              prompt: `Find the **amplitude** and exact **period** of $y = ${A}\\${fn}\\left(${bTex}x\\right)$.`,
+              promptClean: `Find the amplitude and period of $y = ${A}\\${fn}\\left(${bTex}x\\right)$.`,
+              inputType: "number",
+              fields: [
+                { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
+                { key: "per", label: "Period T", placeholder: "Exact integer or fraction", fmt: "number", expected: per.val() }
+              ],
+              answerTex: `\\text{Amplitude} = ${Math.abs(A)}, \\quad T = ${per.tex()}`,
+              hint: `Compute $T = \\frac{2\\pi}{|B|}$ — notice the $\\pi$ factors cancel cleanly!`,
+              solution: `$|A| = ${Math.abs(A)}$ and $T = \\frac{2\\pi}{${bTex}} = ${per.tex()}$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "wave_phase_shift") {
+            // Suggested Ex 30: y = A cos(Bx + C) -> period and signed phase shift -C/B
+            const A = pick([-3, -2, 2, 3, 4]), B = pick([2, 3, 4]), fn = pick(["sin", "cos"]);
+            const cNum = pick([-1, 1, -2, 2, -3, 3]), cDen = pick([2, 3, 4]);
+            const cF = new Frac(cNum, cDen);
+            const shiftF = cF.neg().div(B);
+            const perF = new Frac(2, B);
+            const cTex = formatPiFracTex(Math.abs(Number(cF.n)), Number(cF.d));
+            const inside = `${B}x ${cF.isNeg() ? `- ${cTex}` : `+ ${cTex}`}`;
+            return base({
+              variant,
+              prompt: `For $y = ${A}\\${fn}\\left(${inside}\\right)$, find the exact **period** $T$ and **phase shift** $\\phi = -C/B$ (negative = left, positive = right).`,
+              promptClean: `Find the period $T$ and phase shift $\\phi = -C/B$ of $y = ${A}\\${fn}\\left(${inside}\\right)$.`,
+              inputType: "number",
+              fields: [
+                { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: perF.val() * Math.PI },
+                { key: "ph", label: "Phase shift (use pi)", placeholder: "Signed multiple of pi", fmt: "number", expected: shiftF.val() * Math.PI }
+              ],
+              answerTex: `T = ${formatPiFracTex(Number(perF.n), Number(perF.d))}, \\quad \\phi = ${formatPiFracTex(Number(shiftF.n), Number(shiftF.d))}`,
+              hint: `Factor out $${B}$ inside: $${B}\\left(x ${cF.isNeg() ? "-" : "+"} ${formatPiFracTex(Math.abs(Number(shiftF.n)), Number(shiftF.d))}\\right)$ (or set $${inside} = 0$).`,
+              solution: `$T = \\frac{2\\pi}{${B}} = ${formatPiFracTex(Number(perF.n), Number(perF.d))}$ and phase shift is $${formatPiFracTex(Number(shiftF.n), Number(shiftF.d))}$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          const A = pick([-4, -3, 2, 3, 5]), bF = pick([new Frac(1, 2), new Frac(2, 3), new Frac(3, 2), new Frac(3, 4)]);
+          const fn = pick(["sin", "cos"]), per = Frac.of(2).div(bF);
+          const perTex = formatPiFracTex(Number(per.n), Number(per.d));
+          return base({
+            variant,
+            prompt: `For $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$, find the **amplitude** and **period**.`,
+            promptClean: `Find the amplitude and period of $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$.`,
+            inputType: "number",
+            fields: [
+              { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
+              { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: per.val() * Math.PI }
+            ],
+            answerTex: `\\text{Amplitude} = ${Math.abs(A)}, \\quad T = ${perTex}`,
+            hint: `Divide $2\\pi$ by the fraction $${bF.tex()}$ (multiply by its reciprocal).`,
+            solution: `$|A| = ${Math.abs(A)}$ and $T = \\frac{2\\pi}{${bF.tex()}} = ${perTex}$.`,
+            docKey: "trig-graphs",
+            workspaceLink: { mode: "trig", state: { tab: "wave", fn, A, B: bF.str(), C: 0, D: 0 } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["wave_full_3param", "tan_first_va", "wave_first_max"]);
+          if (variant === "tan_first_va") {
+            // §5.6 Slide 12 Ex 3-4: y = A tan(Bx) or cot(x + pi/4) + D -> period and smallest positive VA!
+            const isTan = Math.random() < 0.5;
+            if (isTan) {
+              const B = pick([2, 3, 4, new Frac(1, 2), new Frac(2, 3)]);
+              const bF = Frac.of(B), per = Frac.of(1).div(bF), va = new Frac(1, 2).div(bF);
+              return base({
+                variant,
+                prompt: `For $y = 3\\tan\\left(${bF.tex()}x\\right)$, find the exact **period** $T$ and the **smallest positive vertical asymptote** $x > 0$.`,
+                promptClean: `Find period $T$ and smallest positive VA $x > 0$ of $y = 3\\tan\\left(${bF.tex()}x\\right)$.`,
+                inputType: "number",
+                fields: [
+                  { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: per.val() * Math.PI },
+                  { key: "va", label: "Smallest positive VA (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: va.val() * Math.PI }
+                ],
+                answerTex: `T = ${formatPiFracTex(Number(per.n), Number(per.d))}, \\quad x = ${formatPiFracTex(Number(va.n), Number(va.d))}`,
+                hint: `$\\tan(u)$ has its first positive VA at $u = \\frac{\\pi}{2}$. Solve $${bF.tex()}x = \\frac{\\pi}{2}$.`,
+                solution: `$T = \\frac{\\pi}{${bF.tex()}} = ${formatPiFracTex(Number(per.n), Number(per.d))}$, and VA at $${bF.tex()}x = \\frac{\\pi}{2} \\implies x = ${formatPiFracTex(Number(va.n), Number(va.d))}$.`,
+                docKey: "trig-graphs",
+                workspaceLink: { mode: "trig" }
+              });
+            }
+            const shiftD = pick([3, 4, 6]); // cot(x + pi/shiftD) + 2 -> first positive VA at x + pi/d = pi => x = (d-1)pi/d
+            const vaF = new Frac(shiftD - 1, shiftD);
+            return base({
+              variant,
+              prompt: `For $y = \\cot\\!\\left(x + \\dfrac{\\pi}{${shiftD}}\\right) + 2$, find the exact **period** $T$ and the **smallest positive vertical asymptote** $x > 0$.`,
+              promptClean: `Find period $T$ and smallest positive VA $x > 0$ of $y = \\cot\\left(x + \\frac{\\pi}{${shiftD}}\\right) + 2$.`,
+              inputType: "number",
+              fields: [
+                { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: Math.PI },
+                { key: "va", label: "Smallest positive VA (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: vaF.val() * Math.PI }
+              ],
+              answerTex: `T = \\pi, \\quad x = ${formatPiFracTex(shiftD - 1, shiftD)}`,
+              hint: `$\\cot(u)$ has vertical asymptotes at $u = n\\pi$. Set $x + \\frac{\\pi}{${shiftD}} = \\pi$ for the first positive VA.`,
+              solution: `$T = \\pi$, and $x + \\frac{\\pi}{${shiftD}} = \\pi \\implies x = ${formatPiFracTex(shiftD - 1, shiftD)}$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig" }
+            });
+          }
+          if (variant === "wave_first_max") {
+            // Smallest x in [0, T) where y = A sin(Bx) or A cos(Bx) reaches its MAXIMUM (negative A flips max <-> min!)
+            const A = pick([-4, -3, -2, 2, 3, 5]), B = pick([2, 3, 4]), fn = pick(["sin", "cos"]);
+            // sin max at B x = pi/2 (A>0) or 3pi/2 (A<0); cos max at B x = 0 (A>0) or pi (A<0)
+            const uMax = fn === "sin" ? (A > 0 ? new Frac(1, 2) : new Frac(3, 2)) : (A > 0 ? Frac.of(0) : Frac.of(1));
+            const xMax = uMax.div(B);
+            return base({
+              variant,
+              prompt: `On one fundamental period $[0, T)$, find the exact $x$-coordinate where $y = ${A}\\${fn}(${B}x)$ attains its **maximum** value $${Math.abs(A)}$.`,
+              promptClean: `Find $x \\in [0, T)$ where $y = ${A}\\${fn}(${B}x)$ attains its maximum.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "x at maximum (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: xMax.val() * Math.PI }],
+              answerTex: xMax.isZero() ? "0" : formatPiFracTex(Number(xMax.n), Number(xMax.d)),
+              hint: `Because $A = ${A} ${A < 0 ? "< 0$ (reflected!), maximum occurs where $\\" + fn + "(" + B + "x) = -1$" : "> 0$, maximum occurs where $\\" + fn + "(" + B + "x) = 1$"}.`,
+              solution: `Solving $\\${fn}(${B}x) = ${A > 0 ? 1 : -1}$ on $[0, 2\\pi)$ gives $${B}x = ${uMax.isZero() ? "0" : formatPiFracTex(Number(uMax.n), Number(uMax.d))} \\implies x = ${xMax.isZero() ? "0" : formatPiFracTex(Number(xMax.n), Number(xMax.d))}$.`,
+              docKey: "trig-graphs",
+              workspaceLink: { mode: "trig", state: { tab: "wave", fn, A, B: String(B), C: 0, D: 0 } }
+            });
+          }
+          // Full 3-parameter readout
+          const A = pick([-5, -3, 2, 4]), B = pick([2, 3]), cNum = pick([-1, 1, -2, 2]), cDen = pick([3, 4]), D = randNZ(-4, 5);
+          const cF = new Frac(cNum, cDen), perF = new Frac(2, B), shiftF = cF.neg().div(B);
+          const fn = pick(["sin", "cos"]);
+          const cTex = formatPiFracTex(Math.abs(Number(cF.n)), Number(cF.d));
+          const dPart = D < 0 ? `- ${Math.abs(D)}` : `+ ${D}`;
+          const eqTex = `y = ${A}\\${fn}\\!\\left(${B}x ${cF.isNeg() ? `- ${cTex}` : `+ ${cTex}`}\\right) ${dPart}`;
+          return base({
+            variant,
+            prompt: `For $${eqTex}$, find the **amplitude**, **period**, and **phase shift** ($-C/B$).`,
+            promptClean: `Find amplitude, period, and phase shift of $${eqTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
+              { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: perF.val() * Math.PI },
+              { key: "ph", label: "Phase shift (use pi)", placeholder: "Signed multiple of pi", fmt: "number", expected: shiftF.val() * Math.PI }
+            ],
+            answerTex: `|A| = ${Math.abs(A)},\\; T = ${formatPiFracTex(Number(perF.n), Number(perF.d))},\\; \\phi = ${formatPiFracTex(Number(shiftF.n), Number(shiftF.d))}`,
+            hint: `Factor out $B = ${B}$ from the argument before reading the phase shift!`,
+            solution: `$|A| = ${Math.abs(A)}$, $T = \\frac{2\\pi}{${B}} = ${formatPiFracTex(Number(perF.n), Number(perF.d))}$, phase shift $= ${formatPiFracTex(Number(shiftF.n), Number(shiftF.d))}$.`,
+            docKey: "trig-graphs",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+
+        // EXTREME: sec/csc range, reverse-engineer |A|, B, D from range & period, or shifted tan VA!
+        const variant = pick(["sec_csc_range", "reverse_wave_params", "tan_shifted_va"]);
+        if (variant === "sec_csc_range") {
+          const A = pick([-4, -3, -2, 2, 3, 5]), D = randNZ(-5, 5), fn = pick(["sec", "csc"]);
+          const lo = D - Math.abs(A), hi = D + Math.abs(A);
+          const solStr = `(-inf, ${lo}] U [${hi}, inf)`, solTex = `(-\\infty, ${lo}] \\cup [${hi}, \\infty)`;
+          const dPart = D < 0 ? `- ${Math.abs(D)}` : `+ ${D}`;
+          return base({
+            variant,
+            prompt: `Find the **range** of $y = ${A}\\${fn}(2x) ${dPart}$ in interval notation.`,
+            promptClean: `Write the range of $y = ${A}\\${fn}(2x) ${dPart}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Range (use U)", placeholder: "Interval notation, e.g. (-inf, a] U [b, inf)", fmt: "interval", expected: solStr }],
+            answerTex: solTex,
+            hint: `Since $|\\${fn}(u)| \\ge 1$, multiplying by $${A}$ leaves $(-\\infty, -${Math.abs(A)}] \\cup [${Math.abs(A)}, \\infty)$, then shift vertically by $${D}$.`,
+            solution: `Shifting by $${D}$ gives $${solTex}$.`,
+            docKey: "trig-graphs",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        if (variant === "reverse_wave_params") {
+          const A = pick([2, 3, 4, 5]), D = randNZ(-5, 6), B = pick([new Frac(1, 2), new Frac(2, 3), Frac.of(3), Frac.of(4)]);
+          const per = Frac.of(2).div(B);
+          const lo = D - A, hi = D + A;
+          const perTex = formatPiFracTex(Number(per.n), Number(per.d));
+          return base({
+            variant,
+            prompt: `A wave $y = A\\sin(Bx) + D$ ($A > 0, B > 0$) has **range** $[${lo},\\; ${hi}]$ and **period** $T = ${perTex}$. Find exact values of $A, B, D$.`,
+            promptClean: `Find $A > 0, B > 0, D$ for $y = A\\sin(Bx) + D$ with range $[${lo}, ${hi}]$ and period $${perTex}$.`,
+            inputType: "number",
+            fields: [
+              { key: "A", label: "Amplitude A", placeholder: "Positive number", fmt: "number", expected: A },
+              { key: "B", label: "Frequency B", placeholder: "Exact positive number", fmt: "number", expected: B.val() },
+              { key: "D", label: "Midline D", placeholder: "Exact integer or fraction", fmt: "number", expected: D }
+            ],
+            answerTex: `A = ${A},\\; B = ${B.tex()},\\; D = ${D}`,
+            hint: `Use $A = \\frac{\\max - \\min}{2}$, $D = \\frac{\\max + \\min}{2}$, and $B = \\frac{2\\pi}{T}$.`,
+            solution: `$A = \\frac{${hi} - (${lo})}{2} = ${A}$, $D = \\frac{${hi} + (${lo})}{2} = ${D}$, $B = \\frac{2\\pi}{${perTex}} = ${B.tex()}$.`,
+            docKey: "trig-graphs",
+            workspaceLink: { mode: "trig" }
+          });
+        }
+        // tan_shifted_va: y = A tan(B x - pi/c) -> period and smallest positive VA!
+        const B = pick([2, 3]), cDen = pick([3, 4, 6]);
+        // B x - pi/cDen = pi/2 => B x = pi*(1/2 + 1/cDen) => x = (1/2 + 1/cDen)/B * pi
+        const vaF = new Frac(1, 2).add(new Frac(1, cDen)).div(B);
+        const perF = new Frac(1, B);
+        // Check if vaF - perF > 0! If so, smallest positive VA is vaF - perF!
+        const firstPosVa = vaF.sub(perF).isPos() ? vaF.sub(perF) : vaF;
         return base({
-          prompt: `For $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$, find the **amplitude** and **period**.`,
-          promptClean: `Identify the amplitude and period of $y = ${A}\\${fn}\\left(${bF.tex()}x\\right)$.`,
+          variant,
+          prompt: `For $y = 2\\tan\\!\\left(${B}x - \\dfrac{\\pi}{${cDen}}\\right)$, find the exact **period** $T$ and the **smallest positive vertical asymptote** $x > 0$.`,
+          promptClean: `Find period $T$ and smallest positive VA $x > 0$ of $y = 2\\tan\\left(${B}x - \\frac{\\pi}{${cDen}}\\right)$.`,
           inputType: "number",
           fields: [
-            { key: "amp", label: "Amplitude |A|", placeholder: "Positive number", fmt: "number", expected: Math.abs(A) },
-            { key: "per", label: "Period (use pi)", placeholder: "Exact multiple of pi, e.g. a*pi/b", fmt: "number", expected: per.val() * Math.PI }
+            { key: "per", label: "Period T (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: perF.val() * Math.PI },
+            { key: "va", label: "Smallest positive VA (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: firstPosVa.val() * Math.PI }
           ],
-          answerTex: `\\text{Amplitude} = ${Math.abs(A)}, \\quad T = ${perTex}`,
-          hint: `Amplitude is always positive ($|A|$), and period is $T = \\frac{2\\pi}{|B|}$.`,
-          solution: `$|A| = |${A}| = ${Math.abs(A)}$ and $T = \\frac{2\\pi}{${bF.tex()}} = ${perTex}$.`,
+          answerTex: `T = ${formatPiFracTex(Number(perF.n), Number(perF.d))}, \\quad x = ${formatPiFracTex(Number(firstPosVa.n), Number(firstPosVa.d))}`,
+          hint: `Solve $${B}x - \\frac{\\pi}{${cDen}} = \\frac{\\pi}{2} + n\\pi$ and pick the smallest positive $x > 0$!`,
+          solution: `Period $T = ${formatPiFracTex(Number(perF.n), Number(perF.d))}$, and smallest positive VA is $x = ${formatPiFracTex(Number(firstPosVa.n), Number(firstPosVa.d))}$.`,
           docKey: "trig-graphs",
-          workspaceLink: { mode: "trig", state: { tab: "wave", fn, A, B: bF.str(), C: 0, D: 0 } }
+          workspaceLink: { mode: "trig" }
         });
       }
 
       case "c5_invtrig": {
+        if (diff === "easy") {
+          const variant = pick(["inv_pos", "inv_neg", "inv_undef"]);
+          const banks = {
+            inv_pos: [
+              { fn: "asin", x: "sqrt(3)/2", xT: "\\frac{\\sqrt{3}}{2}", ans: Math.PI / 3, ansT: "\\frac{\\pi}{3}" },
+              { fn: "asin", x: "1/2", xT: "\\frac{1}{2}", ans: Math.PI / 6, ansT: "\\frac{\\pi}{6}" },
+              { fn: "acos", x: "sqrt(2)/2", xT: "\\frac{\\sqrt{2}}{2}", ans: Math.PI / 4, ansT: "\\frac{\\pi}{4}" },
+              { fn: "acos", x: "0", xT: "0", ans: Math.PI / 2, ansT: "\\frac{\\pi}{2}" },
+              { fn: "atan", x: "sqrt(3)", xT: "\\sqrt{3}", ans: Math.PI / 3, ansT: "\\frac{\\pi}{3}" },
+              { fn: "atan", x: "1", xT: "1", ans: Math.PI / 4, ansT: "\\frac{\\pi}{4}" }
+            ],
+            inv_neg: [
+              { fn: "asin", x: "-1/2", xT: "-\\frac{1}{2}", ans: -Math.PI / 6, ansT: "-\\frac{\\pi}{6}" },
+              { fn: "asin", x: "-sqrt(3)/2", xT: "-\\frac{\\sqrt{3}}{2}", ans: -Math.PI / 3, ansT: "-\\frac{\\pi}{3}" },
+              { fn: "acos", x: "-sqrt(2)/2", xT: "-\\frac{\\sqrt{2}}{2}", ans: (3 * Math.PI) / 4, ansT: "\\frac{3\\pi}{4}" },
+              { fn: "acos", x: "-1/2", xT: "-\\frac{1}{2}", ans: (2 * Math.PI) / 3, ansT: "\\frac{2\\pi}{3}" },
+              { fn: "acos", x: "-1", xT: "-1", ans: Math.PI, ansT: "\\pi" },
+              { fn: "atan", x: "-sqrt(3)", xT: "-\\sqrt{3}", ans: -Math.PI / 3, ansT: "-\\frac{\\pi}{3}" },
+              { fn: "atan", x: "-1", xT: "-1", ans: -Math.PI / 4, ansT: "-\\frac{\\pi}{4}" }
+            ],
+            inv_undef: [
+              { fn: "asin", x: "2", xT: "2", ans: "undefined", ansT: "\\text{undefined}" },
+              { fn: "asin", x: "pi", xT: "\\pi", ans: "undefined", ansT: "\\text{undefined}" },
+              { fn: "acos", x: "-3/2", xT: "-\\frac{3}{2}", ans: "undefined", ansT: "\\text{undefined}" },
+              { fn: "acos", x: "sqrt(3)", xT: "\\sqrt{3}", ans: "undefined", ansT: "\\text{undefined}" }
+            ]
+          };
+          const item = pick(banks[variant]);
+          const fnTex = item.fn === "asin" ? "\\sin^{-1}" : item.fn === "acos" ? "\\cos^{-1}" : "\\tan^{-1}";
+          return base({
+            variant,
+            prompt: `Find the exact value in radians (or type \`undefined\`): $$${fnTex}\\left(${item.xT}\\right)$$`,
+            promptClean: `Evaluate $${fnTex}\\left(${item.xT}\\right)$ in radians (or write undefined).`,
+            inputType: "number",
+            allowUndefined: true,
+            fields: [{ key: "ans", label: "Exact angle in radians (or 'undefined')", placeholder: "Exact multiple of pi, or 'undefined'", fmt: "number", expected: item.ans }],
+            answerTex: item.ansT,
+            hint: `Check domain $[-1, 1]$ for $\\sin^{-1}/\\cos^{-1}$ and restricted ranges: $\\sin^{-1} \\in [-\\frac{\\pi}{2},\\frac{\\pi}{2}]$, $\\cos^{-1} \\in [0,\\pi]$, $\\tan^{-1} \\in (-\\frac{\\pi}{2},\\frac{\\pi}{2})$.`,
+            solution: item.ans === "undefined"
+              ? `$${item.xT} \\notin [-1, 1]$, so **undefined**.`
+              : `In the restricted range, $${fnTex}\\left(${item.xT}\\right) = ${item.ansT}$.`,
+            docKey: "trig-inverse",
+            workspaceLink: { mode: "trig", state: { tab: "inverse", invFn: item.fn, invIn: item.x } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["inv_cancel_trap", "fwd_of_inv_pyth", "inv_sum_two"]);
+          if (variant === "inv_cancel_trap") {
+            const bank = [
+              { expr: "\\sin^{-1}\\!\\left(\\sin\\frac{5\\pi}{6}\\right)", ans: Math.PI / 6, tex: "\\frac{\\pi}{6}", why: "$\\sin\\frac{5\\pi}{6} = \\frac{1}{2}$ and $\\sin^{-1}(\\frac{1}{2}) = \\frac{\\pi}{6} \\in [-\\frac{\\pi}{2}, \\frac{\\pi}{2}]$" },
+              { expr: "\\cos^{-1}\\!\\left(\\cos\\frac{4\\pi}{3}\\right)", ans: (2 * Math.PI) / 3, tex: "\\frac{2\\pi}{3}", why: "$\\cos\\frac{4\\pi}{3} = -\\frac{1}{2}$ and $\\cos^{-1}(-\\frac{1}{2}) = \\frac{2\\pi}{3} \\in [0, \\pi]$" },
+              { expr: "\\tan^{-1}\\!\\left(\\tan\\frac{3\\pi}{4}\\right)", ans: -Math.PI / 4, tex: "-\\frac{\\pi}{4}", why: "$\\tan\\frac{3\\pi}{4} = -1$ and $\\tan^{-1}(-1) = -\\frac{\\pi}{4} \\in (-\\frac{\\pi}{2}, \\frac{\\pi}{2})$" },
+              { expr: "\\sin^{-1}\\!\\left(\\sin\\frac{4\\pi}{3}\\right)", ans: -Math.PI / 3, tex: "-\\frac{\\pi}{3}", why: "$\\sin\\frac{4\\pi}{3} = -\\frac{\\sqrt{3}}{2} \\implies -\\frac{\\pi}{3}$" },
+              { expr: "\\cos^{-1}\\!\\left(\\cos\\left(-\\frac{\\pi}{4}\\right)\\right)", ans: Math.PI / 4, tex: "\\frac{\\pi}{4}", why: "$\\cos(-\\frac{\\pi}{4}) = \\frac{\\sqrt{2}}{2} \\implies \\frac{\\pi}{4}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Evaluate carefully (watch the restricted range — do NOT blindly cancel!): $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ in radians.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact angle (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: it.ans }],
+              answerTex: it.tex,
+              hint: `Evaluate the inner trig function first, then map into the inverse function's restricted range!`,
+              solution: `${it.why}.`,
+              docKey: "trig-inverse",
+              workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+            });
+          }
+          if (variant === "fwd_of_inv_pyth") {
+            const [a, b, c] = pick([[3, 4, 5], [4, 3, 5], [5, 12, 13], [12, 5, 13], [8, 15, 17]]);
+            const neg = Math.random() < 0.5;
+            const sgn = neg ? -1 : 1;
+            const kind = pick(["sin_acos", "tan_asin", "cos_atan"]);
+            if (kind === "sin_acos") {
+              // acos(±a/c) is in Q1 or Q2 -> sin is ALWAYS positive b/c!
+              const ansF = new Frac(b, c);
+              const expr = `\\sin\\!\\left(\\cos^{-1}\\!\\left(${new Frac(sgn * a, c).tex()}\\right)\\right)`;
+              return base({
+                variant,
+                prompt: `Evaluate the exact trigonometric composition: $$${expr}$$`,
+                promptClean: `Evaluate $${expr}$ exactly.`,
+                inputType: "number",
+                fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
+                answerTex: ansF.tex(),
+                hint: `Let $\\theta = \\cos^{-1}(${new Frac(sgn * a, c).tex()}) \\in [0, \\pi]$ (so $\\sin\\theta \\ge 0$) and build a right triangle.`,
+                solution: `Since $\\theta \\in [0, \\pi]$, $\\sin\\theta = +\\frac{${b}}{${c}} = ${ansF.tex()}$.`,
+                docKey: "trig-inverse",
+                workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+              });
+            }
+            if (kind === "tan_asin") {
+              const ansF = new Frac(sgn * a, b);
+              const expr = `\\tan\\!\\left(\\sin^{-1}\\!\\left(${new Frac(sgn * a, c).tex()}\\right)\\right)`;
+              return base({
+                variant,
+                prompt: `Evaluate the exact trigonometric composition: $$${expr}$$`,
+                promptClean: `Evaluate $${expr}$ exactly.`,
+                inputType: "number",
+                fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
+                answerTex: ansF.tex(),
+                hint: `Let $\\theta = \\sin^{-1}(${new Frac(sgn * a, c).tex()}) \\in [-\\frac{\\pi}{2}, \\frac{\\pi}{2}]$, where $\\cos\\theta = +\\frac{${b}}{${c}} > 0$.`,
+                solution: `$\\tan\\theta = \\frac{\\sin\\theta}{\\cos\\theta} = ${ansF.tex()}$.`,
+                docKey: "trig-inverse",
+                workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+              });
+            }
+            const ansF = new Frac(b, c);
+            const expr = `\\cos\\!\\left(\\tan^{-1}\\!\\left(${new Frac(sgn * a, b).tex()}\\right)\\right)`;
+            return base({
+              variant,
+              prompt: `Evaluate the exact trigonometric composition: $$${expr}$$`,
+              promptClean: `Evaluate $${expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or fraction", fmt: "number", expected: ansF.val() }],
+              answerTex: ansF.tex(),
+              hint: `For $\\theta = \\tan^{-1}(u) \\in (-\\frac{\\pi}{2}, \\frac{\\pi}{2})$, $\\cos\\theta$ is ALWAYS positive!`,
+              solution: `Hypotenuse is $${c}$ and $\\cos\\theta > 0$ on $(-\\frac{\\pi}{2}, \\frac{\\pi}{2})$, giving $${ansF.tex()}$.`,
+              docKey: "trig-inverse",
+              workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+            });
+          }
+          // inv_sum_two: sin^-1(u) + cos^-1(v)
+          const bank = [
+            { expr: "\\sin^{-1}\\!\\left(-\\frac{1}{2}\\right) + \\cos^{-1}\\!\\left(-\\frac{1}{2}\\right)", ans: Math.PI / 2, tex: "\\frac{\\pi}{2}", why: "$-\\frac{\\pi}{6} + \\frac{2\\pi}{3} = \\frac{\\pi}{2}$" },
+            { expr: "\\tan^{-1}(1) - \\sin^{-1}\\!\\left(-\\frac{\\sqrt{2}}{2}\\right)", ans: Math.PI / 2, tex: "\\frac{\\pi}{2}", why: "$\\frac{\\pi}{4} - (-\\frac{\\pi}{4}) = \\frac{\\pi}{2}$" },
+            { expr: "\\cos^{-1}\\!\\left(-\\frac{\\sqrt{3}}{2}\\right) + \\tan^{-1}(-\\sqrt{3})", ans: Math.PI / 2, tex: "\\frac{\\pi}{2}", why: "$\\frac{5\\pi}{6} - \\frac{\\pi}{3} = \\frac{\\pi}{2}$" },
+            { expr: "\\sin^{-1}\\!\\left(\\frac{\\sqrt{3}}{2}\\right) + \\cos^{-1}\\!\\left(-\\frac{\\sqrt{2}}{2}\\right)", ans: (13 * Math.PI) / 12, tex: "\\frac{13\\pi}{12}", why: "$\\frac{\\pi}{3} + \\frac{3\\pi}{4} = \\frac{13\\pi}{12}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Evaluate the exact sum in radians: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ in radians.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact angle (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: it.ans }],
+            answerTex: it.tex,
+            hint: `Evaluate each inverse trig term in its restricted range first, then combine fractions of $\\pi$.`,
+            solution: `${it.why}.`,
+            docKey: "trig-inverse",
+            workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["fwd_inv_rad_neg", "inv_mixed_cancel", "inv_domain_intv"]);
+          if (variant === "inv_domain_intv") {
+            const a = pick([2, 3, -2]), b = randNZ(-5, 5), fn = pick(["\\sin^{-1}", "\\cos^{-1}"]);
+            // -1 <= a x + b <= 1
+            const iv = intersectIntvLists(solveLinIneqExact(a, b, ">=", -1), solveLinIneqExact(a, b, "<=", 1));
+            const res = formatIntvResult(iv);
+            return base({
+              variant,
+              prompt: `Find the exact **domain** of $f(x) = ${fn}(${formatPolyTex([a, b])})$ in interval notation.`,
+              promptClean: `Write the domain of $f(x) = ${fn}(${formatPolyTex([a, b])})$ in interval notation.`,
+              inputType: "interval",
+              fields: [{ key: "ans", label: "Domain (interval notation)", placeholder: "Interval notation, e.g. [a, b]", fmt: "interval", expected: res.str }],
+              answerTex: res.tex,
+              hint: `The domain of $${fn}(u)$ is $-1 \\le u \\le 1$. Solve $-1 \\le ${formatPolyTex([a, b])} \\le 1$.`,
+              solution: `$-1 \\le ${formatPolyTex([a, b])} \\le 1 \\implies ${res.tex}$.`,
+              docKey: "trig-inverse",
+              workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+            });
+          }
+          if (variant === "inv_mixed_cancel") {
+            const bank = [
+              { expr: "\\cos^{-1}\\!\\left(\\sin\\frac{5\\pi}{6}\\right)", ans: Math.PI / 3, tex: "\\frac{\\pi}{3}", why: "$\\sin\\frac{5\\pi}{6} = \\frac{1}{2} \\implies \\cos^{-1}(\\frac{1}{2}) = \\frac{\\pi}{3}$" },
+              { expr: "\\sin^{-1}\\!\\left(\\cos\\frac{2\\pi}{3}\\right)", ans: -Math.PI / 6, tex: "-\\frac{\\pi}{6}", why: "$\\cos\\frac{2\\pi}{3} = -\\frac{1}{2} \\implies \\sin^{-1}(-\\frac{1}{2}) = -\\frac{\\pi}{6}$" },
+              { expr: "\\sin^{-1}\\!\\left(\\sin\\frac{11\\pi}{6}\\right)", ans: -Math.PI / 6, tex: "-\\frac{\\pi}{6}", why: "$\\sin\\frac{11\\pi}{6} = -\\frac{1}{2} \\implies -\\frac{\\pi}{6}$" },
+              { expr: "\\cos^{-1}\\!\\left(\\cos\\frac{7\\pi}{4}\\right)", ans: Math.PI / 4, tex: "\\frac{\\pi}{4}", why: "$\\cos\\frac{7\\pi}{4} = \\frac{\\sqrt{2}}{2} \\implies \\frac{\\pi}{4}$" },
+              { expr: "\\tan^{-1}\\!\\left(\\cot\\frac{5\\pi}{6}\\right)", ans: -Math.PI / 3, tex: "-\\frac{\\pi}{3}", why: "$\\cot\\frac{5\\pi}{6} = -\\sqrt{3} \\implies -\\frac{\\pi}{3}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Evaluate the exact composition in radians: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ in radians.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact angle (use pi)", placeholder: "Exact multiple of pi", fmt: "number", expected: it.ans }],
+              answerTex: it.tex,
+              hint: `Compute the inner trig ratio first, then apply the outer inverse function within its restricted range.`,
+              solution: `${it.why}.`,
+              docKey: "trig-inverse",
+              workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+            });
+          }
+          // Non-Pythagorean forward-of-inverse with negative input
+          const bank = [
+            { expr: "\\sec\\!\\left(\\tan^{-1}\\!\\left(-\\frac{2}{3}\\right)\\right)", val: Math.sqrt(13) / 3, tex: "\\frac{\\sqrt{13}}{3}", why: "$\\theta \\in (-\\frac{\\pi}{2}, 0)$ has $\\sec\\theta > 0$, hyp $= \\sqrt{13}$" },
+            { expr: "\\tan\\!\\left(\\cos^{-1}\\!\\left(-\\frac{2}{5}\\right)\\right)", val: -Math.sqrt(21) / 2, tex: "-\\frac{\\sqrt{21}}{2}", why: "$\\theta \\in QII$ has $\\sin\\theta = \\frac{\\sqrt{21}}{5},\\; \\cos\\theta = -\\frac{2}{5}$" },
+            { expr: "\\csc\\!\\left(\\cos^{-1}\\!\\left(-\\frac{1}{4}\\right)\\right)", val: 4 / Math.sqrt(15), tex: "\\frac{4\\sqrt{15}}{15}", why: "$\\theta \\in QII$ has $\\sin\\theta = \\frac{\\sqrt{15}}{4} > 0$" },
+            { expr: "\\cos\\!\\left(\\sin^{-1}\\!\\left(-\\frac{2}{7}\\right)\\right)", val: Math.sqrt(45) / 7, tex: "\\frac{3\\sqrt{5}}{7}", why: "$\\theta \\in QIV$ has $\\cos\\theta = +\\frac{\\sqrt{45}}{7} = \\frac{3\\sqrt{5}}{7}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Evaluate the exact radical value: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Determine the quadrant from the inverse function's restricted range, then complete the right triangle.`,
+            solution: `${it.why}, giving $${it.tex}$.`,
+            docKey: "trig-inverse",
+            workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+          });
+        }
+
+        // EXTREME: double-angle of inverse trig, sum of two inverse trigs, or solve inverse-trig equation!
+        const variant = pick(["inv_double_angle", "inv_sum_angle", "inv_solve_eq"]);
+        if (variant === "inv_double_angle") {
+          const bank = [
+            { expr: "\\sin\\!\\left(2\\cos^{-1}\\!\\left(-\\frac{3}{5}\\right)\\right)", val: -24 / 25, tex: "-\\frac{24}{25}", why: "$\\theta \\in QII$: $\\cos\\theta=-\\frac{3}{5}, \\sin\\theta=\\frac{4}{5} \\implies 2\\sin\\theta\\cos\\theta = -\\frac{24}{25}$" },
+            { expr: "\\cos\\!\\left(2\\sin^{-1}\\!\\left(-\\frac{5}{13}\\right)\\right)", val: 119 / 169, tex: "\\frac{119}{169}", why: "$1 - 2\\left(-\\frac{5}{13}\\right)^2 = 1 - \\frac{50}{169} = \\frac{119}{169}$" },
+            { expr: "\\cos\\!\\left(2\\tan^{-1}\\!\\left(\\frac{3}{4}\\right)\\right)", val: 7 / 25, tex: "\\frac{7}{25}", why: "$\\cos\\theta = \\frac{4}{5}, \\sin\\theta = \\frac{3}{5} \\implies \\frac{16-9}{25} = \\frac{7}{25}$" },
+            { expr: "\\sin\\!\\left(2\\tan^{-1}\\!\\left(-\\frac{5}{12}\\right)\\right)", val: -120 / 169, tex: "-\\frac{120}{169}", why: "$\\theta \\in QIV$: $\\sin\\theta=-\\frac{5}{13}, \\cos\\theta=\\frac{12}{13} \\implies -\\frac{120}{169}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Use a double-angle identity to evaluate exactly: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Let $\\theta$ equal the inverse trig angle, find $\\sin\\theta$ and $\\cos\\theta$ with correct restricted-range signs, then apply the double-angle formula.`,
+            solution: `${it.why}.`,
+            docKey: "trig-inverse",
+            workspaceLink: { mode: "trig", state: { tab: "inverse" } }
+          });
+        }
+        if (variant === "inv_sum_angle") {
+          const bank = [
+            { expr: "\\cos\\!\\left(\\sin^{-1}\\!\\left(\\frac{3}{5}\\right) + \\cos^{-1}\\!\\left(-\\frac{5}{13}\\right)\\right)", val: (-20 - 36) / 65, tex: "-\\frac{56}{65}", why: "$\\left(\\frac{4}{5}\\right)\\left(-\\frac{5}{13}\\right) - \\left(\\frac{3}{5}\\right)\\left(\\frac{12}{13}\\right) = -\\frac{56}{65}$" },
+            { expr: "\\sin\\!\\left(\\tan^{-1}\\!\\left(\\frac{3}{4}\\right) - \\sin^{-1}\\!\\left(\\frac{5}{13}\\right)\\right)", val: (36 - 20) / 65, tex: "\\frac{16}{65}", why: "$\\left(\\frac{3}{5}\\right)\\left(\\frac{12}{13}\\right) - \\left(\\frac{4}{5}\\right)\\left(\\frac{5}{13}\\right) = \\frac{16}{65}$" },
+            { expr: "\\cos\\!\\left(\\tan^{-1}\\!\\left(-\\frac{4}{3}\\right) - \\cos^{-1}\\!\\left(\\frac{12}{13}\\right)\\right)", val: (36 - 20) / 65, tex: "\\frac{16}{65}", why: "$\\left(\\frac{3}{5}\\right)\\left(\\frac{12}{13}\\right) + \\left(-\\frac{4}{5}\\right)\\left(\\frac{5}{13}\\right) = \\frac{16}{65}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Use a sum or difference identity to evaluate exactly: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Call the two angles $\\alpha$ and $\\beta$, find $(\\sin\\alpha, \\cos\\alpha)$ and $(\\sin\\beta, \\cos\\beta)$, and expand.`,
+            solution: `${it.why}.`,
+            docKey: "trig-inverse",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        // Solve exact inverse trig equation: a sin^-1(b x + c) = k pi/m
         const bank = [
-          { fn: "asin", x: "sqrt(3)/2", xT: "\\frac{\\sqrt{3}}{2}", ans: Math.PI / 3, ansT: "\\frac{\\pi}{3}" },
-          { fn: "asin", x: "-1/2", xT: "-\\frac{1}{2}", ans: -Math.PI / 6, ansT: "-\\frac{\\pi}{6}" },
-          { fn: "acos", x: "-sqrt(2)/2", xT: "-\\frac{\\sqrt{2}}{2}", ans: (3 * Math.PI) / 4, ansT: "\\frac{3\\pi}{4}" },
-          { fn: "acos", x: "-1/2", xT: "-\\frac{1}{2}", ans: (2 * Math.PI) / 3, ansT: "\\frac{2\\pi}{3}" },
-          { fn: "atan", x: "-sqrt(3)", xT: "-\\sqrt{3}", ans: -Math.PI / 3, ansT: "-\\frac{\\pi}{3}" },
-          { fn: "atan", x: "1", xT: "1", ans: Math.PI / 4, ansT: "\\frac{\\pi}{4}" },
-          { fn: "asin", x: "pi", xT: "\\pi", ans: "undefined", ansT: "\\text{undefined}" },
-          { fn: "acos", x: "2", xT: "2", ans: "undefined", ansT: "\\text{undefined}" }
+          { eq: "2\\sin^{-1}(3x - 1) = \\frac{\\pi}{3}", ans: 0.5, tex: "\\frac{1}{2}", why: "$\\sin^{-1}(3x-1) = \\frac{\\pi}{6} \\implies 3x - 1 = \\frac{1}{2} \\implies x = \\frac{1}{2}$" },
+          { eq: "3\\cos^{-1}(2x + 1) = 2\\pi", ans: -0.75, tex: "-\\frac{3}{4}", why: "$\\cos^{-1}(2x+1) = \\frac{2\\pi}{3} \\implies 2x + 1 = -\\frac{1}{2} \\implies x = -\\frac{3}{4}$" },
+          { eq: "4\\tan^{-1}(2x - 3) = -\\pi", ans: 1, tex: "1", why: "$\\tan^{-1}(2x-3) = -\\frac{\\pi}{4} \\implies 2x - 3 = -1 \\implies x = 1$" },
+          { eq: "2\\cos^{-1}(4x - 1) = \\frac{\\pi}{2}", ans: (2 + Math.SQRT2) / 8, tex: "\\frac{2 + \\sqrt{2}}{8}", why: "$4x - 1 = \\cos\\frac{\\pi}{4} = \\frac{\\sqrt{2}}{2} \\implies x = \\frac{2+\\sqrt{2}}{8}$" }
         ];
-        const pool = diff === "easy" ? bank.slice(0, 6) : bank;
-        const item = pick(pool);
-        const fnTex = item.fn === "asin" ? "\\sin^{-1}" : item.fn === "acos" ? "\\cos^{-1}" : "\\tan^{-1}";
+        const it = pick(bank);
         return base({
-          prompt: `Find the exact value in radians (or type \`undefined\`): $$${fnTex}\\left(${item.xT}\\right)$$`,
-          promptClean: `Evaluate $${fnTex}\\left(${item.xT}\\right)$ in radians (or write undefined).`,
+          variant,
+          prompt: `Solve the inverse trigonometric equation for the exact value of $x$: $$${it.eq}$$`,
+          promptClean: `Solve $${it.eq}$ for $x$.`,
           inputType: "number",
-          allowUndefined: true,
-          fields: [{ key: "ans", label: "Exact angle in radians (or 'undefined')", placeholder: "Exact multiple of pi, or 'undefined'", fmt: "number", expected: item.ans }],
-          answerTex: item.ansT,
-          hint: `Check domain $[-1,1]$ for $\\sin^{-1}/\\cos^{-1}$, and obey restricted ranges: $\\sin^{-1} \\in [-\\frac{\\pi}{2},\\frac{\\pi}{2}]$, $\\cos^{-1} \\in [0,\\pi]$, $\\tan^{-1} \\in (-\\frac{\\pi}{2},\\frac{\\pi}{2})$.`,
-          solution: item.ans === "undefined"
-            ? `$${item.xT}$ is outside $[-1, 1]$, so $${fnTex}(${item.xT})$ is **undefined**.`
-            : `Within the restricted range, $${fnTex}\\left(${item.xT}\\right) = ${item.ansT}$.`,
+          fields: [{ key: "ans", label: "Exact solution x", placeholder: "Exact fraction or radical", fmt: "number", expected: it.ans }],
+          answerTex: it.tex,
+          hint: `Isolate the inverse trig function first, check that the RHS lies in its restricted range, then apply the forward trig function.`,
+          solution: `${it.why}.`,
           docKey: "trig-inverse",
-          workspaceLink: { mode: "trig", state: { tab: "inverse", invFn: item.fn, invIn: item.x } }
+          workspaceLink: { mode: "trig", state: { tab: "inverse" } }
         });
       }
 
+      // ---------------------------------------------------------------------
+      // MODULE 6 (§6.1–6.5): ANALYTIC TRIGONOMETRY — OVERHAULED (4 SUBTYPES)
+      // ---------------------------------------------------------------------
       case "c6_sumdiff": {
-        const angles = diff === "easy" ? [15, 75] : [15, 75, 105, 165, 195, 255];
-        const angleDeg = pick(angles);
-        const fn = pick(diff === "easy" ? ["sin", "cos"] : ["sin", "cos", "tan"]);
-        const res = analyzeAnalyticTrig("sumdiff", { angleDeg, fn });
-        const rad = (angleDeg * Math.PI) / 180;
-        const expVal = fn === "sin" ? Math.sin(rad) : fn === "cos" ? Math.cos(rad) : Math.tan(rad);
+        if (diff === "easy") {
+          const variant = pick(["sd_reverse_recog", "sd_15_75", "sd_tan_reverse"]);
+          if (variant === "sd_reverse_recog") {
+            // Slide 5 Ex 2 & Slide 11 Skill Practice 1a
+            const bank = [
+              { expr: "\\sin 25^\\circ\\cos 35^\\circ + \\cos 25^\\circ\\sin 35^\\circ", val: Math.sqrt(3) / 2, tex: "\\frac{\\sqrt{3}}{2}", why: "$\\sin(25^\\circ + 35^\\circ) = \\sin 60^\\circ = \\frac{\\sqrt{3}}{2}$" },
+              { expr: "\\cos 110^\\circ\\cos 50^\\circ + \\sin 110^\\circ\\sin 50^\\circ", val: 0.5, tex: "\\frac{1}{2}", why: "$\\cos(110^\\circ - 50^\\circ) = \\cos 60^\\circ = \\frac{1}{2}$" },
+              { expr: "\\sin 80^\\circ\\cos 50^\\circ - \\cos 80^\\circ\\sin 50^\\circ", val: 0.5, tex: "\\frac{1}{2}", why: "$\\sin(80^\\circ - 50^\\circ) = \\sin 30^\\circ = \\frac{1}{2}$" },
+              { expr: "\\cos 70^\\circ\\cos 50^\\circ - \\sin 70^\\circ\\sin 50^\\circ", val: -0.5, tex: "-\\frac{1}{2}", why: "$\\cos(70^\\circ + 50^\\circ) = \\cos 120^\\circ = -\\frac{1}{2}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Recognize the sum/difference identity in reverse and evaluate exactly: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Collapse the expanded form back into a single $\\sin(u \\pm v)$ or $\\cos(u \\pm v)$!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "sd_tan_reverse") {
+            const bank = [
+              { expr: "\\frac{\\tan 75^\\circ - \\tan 15^\\circ}{1 + \\tan 75^\\circ\\tan 15^\\circ}", val: Math.sqrt(3), tex: "\\sqrt{3}", why: "$\\tan(75^\\circ - 15^\\circ) = \\tan 60^\\circ = \\sqrt{3}$" },
+              { expr: "\\frac{\\tan 20^\\circ + \\tan 25^\\circ}{1 - \\tan 20^\\circ\\tan 25^\\circ}", val: 1, tex: "1", why: "$\\tan(20^\\circ + 25^\\circ) = \\tan 45^\\circ = 1$" },
+              { expr: "\\frac{\\tan 80^\\circ - \\tan 50^\\circ}{1 + \\tan 80^\\circ\\tan 50^\\circ}", val: Math.sqrt(3) / 3, tex: "\\frac{\\sqrt{3}}{3}", why: "$\\tan(80^\\circ - 50^\\circ) = \\tan 30^\\circ = \\frac{\\sqrt{3}}{3}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Collapse using the tangent sum/difference identity and evaluate exactly: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Match $\\frac{\\tan u \\pm \\tan v}{1 \\mp \\tan u\\tan v} = \\tan(u \\pm v)$.`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          const angleDeg = pick([15, 75]), fn = pick(["sin", "cos"]);
+          const res = analyzeAnalyticTrig("sumdiff", { angleDeg, fn });
+          const rad = (angleDeg * Math.PI) / 180;
+          return base({
+            variant,
+            prompt: `Use a sum or difference identity to find the exact value of $$\\${fn}(${angleDeg}^\\circ)$$`,
+            promptClean: `Find the exact value of $\\${fn}(${angleDeg}^\\circ)$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: fn === "sin" ? Math.sin(rad) : Math.cos(rad) }],
+            answerTex: res.ansTex,
+            hint: `Split $${angleDeg}^\\circ$ as $45^\\circ ${angleDeg === 15 ? "-" : "+"} 30^\\circ$.`,
+            solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → "),
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic", state: { kind: "sumdiff", angleDeg, fn } }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["sd_quad_two_angles", "sd_rad_12", "sd_tan_exact"]);
+          if (variant === "sd_quad_two_angles") {
+            // Slide 6 Ex 3-4: given sin alpha in Q1..4 and cos beta in Q1..4 -> exact sin(a ± b) or cos(a ± b)
+            const [a1, a2, a3] = pick([[3, 4, 5], [4, 3, 5]]);
+            const [b1, b2, b3] = pick([[5, 12, 13], [12, 5, 13]]);
+            const qA = pick([2, 3, 4]), qB = pick([2, 3, 4]);
+            const sA = new Frac((qA <= 2 ? 1 : -1) * a1, a3), cA = new Frac((qA === 1 || qA === 4 ? 1 : -1) * a2, a3);
+            const cB = new Frac((qB === 1 || qB === 4 ? 1 : -1) * b1, b3), sB = new Frac((qB <= 2 ? 1 : -1) * b2, b3);
+            const target = pick(["sin_plus", "sin_minus", "cos_plus", "cos_minus"]);
+            const ansF = target === "sin_plus" ? sA.mul(cB).add(cA.mul(sB))
+              : target === "sin_minus" ? sA.mul(cB).sub(cA.mul(sB))
+                : target === "cos_plus" ? cA.mul(cB).sub(sA.mul(sB))
+                  : cA.mul(cB).add(sA.mul(sB));
+            const tTex = target === "sin_plus" ? "\\sin(\\alpha + \\beta)"
+              : target === "sin_minus" ? "\\sin(\\alpha - \\beta)"
+                : target === "cos_plus" ? "\\cos(\\alpha + \\beta)" : "\\cos(\\alpha - \\beta)";
+            return base({
+              variant,
+              prompt: `Given $\\sin\\alpha = ${sA.tex()}$ ($\\alpha$ in **Q${qA}**) and $\\cos\\beta = ${cB.tex()}$ ($\\beta$ in **Q${qB}**), find the exact value of $${tTex}$.`,
+              promptClean: `If $\\sin\\alpha = ${sA.tex()}$ (Q${qA}) and $\\cos\\beta = ${cB.tex()}$ (Q${qB}), find $${tTex}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact fraction", placeholder: "Exact fraction", fmt: "number", expected: ansF.val() }],
+              answerTex: ansF.tex(),
+              hint: `Find $\\cos\\alpha = ${cA.tex()}$ (Q${qA}) and $\\sin\\beta = ${sB.tex()}$ (Q${qB}), then substitute into the $${tTex}$ formula.`,
+              solution: `$\\cos\\alpha = ${cA.tex()}$ and $\\sin\\beta = ${sB.tex()} \\implies ${tTex} = ${ansF.tex()}$.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          const angleDeg = variant === "sd_tan_exact" ? pick([15, 75, 105, 165, 255]) : pick([105, 165, 195, 255]);
+          const fn = variant === "sd_tan_exact" ? "tan" : pick(["sin", "cos"]);
+          const res = analyzeAnalyticTrig("sumdiff", { angleDeg, fn });
+          const rad = (angleDeg * Math.PI) / 180;
+          const expVal = fn === "sin" ? Math.sin(rad) : fn === "cos" ? Math.cos(rad) : Math.tan(rad);
+          return base({
+            variant,
+            prompt: `Use a sum or difference identity to find the exact value of $$\\${fn}\\left(${variant === "sd_rad_12" ? res.radTex : `${angleDeg}^\\circ`}\\right)$$`,
+            promptClean: `Find the exact value of $\\${fn}(${variant === "sd_rad_12" ? res.radTex : `${angleDeg}^\\circ`})$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: expVal }],
+            answerTex: res.ansTex,
+            hint: `Decompose into two special angles (multiples of $30^\\circ, 45^\\circ, 60^\\circ$) and rationalize.`,
+            solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → "),
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic", state: { kind: "sumdiff", angleDeg, fn } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["sd_tan_two_angles", "sd_nonpyth_two_angles", "sd_rad_neg_tan"]);
+          if (variant === "sd_tan_two_angles") {
+            const [a1, a2, a3] = pick([[3, 4, 5], [4, 3, 5]]);
+            const [b1, b2, b3] = pick([[5, 12, 13], [12, 5, 13]]);
+            const qA = pick([2, 3, 4]), qB = pick([2, 3, 4]);
+            const sA = new Frac((qA <= 2 ? 1 : -1) * a1, a3), cA = new Frac((qA === 1 || qA === 4 ? 1 : -1) * a2, a3);
+            const cB = new Frac((qB === 1 || qB === 4 ? 1 : -1) * b1, b3), sB = new Frac((qB <= 2 ? 1 : -1) * b2, b3);
+            const tA = sA.div(cA), tB = sB.div(cB);
+            const isPlus = Math.random() < 0.5;
+            const numF = isPlus ? tA.add(tB) : tA.sub(tB);
+            const denF = isPlus ? Frac.of(1).sub(tA.mul(tB)) : Frac.of(1).add(tA.mul(tB));
+            if (denF.isZero()) return generateQuestion("c6_sumdiff", diff);
+            const ansF = numF.div(denF);
+            const opS = isPlus ? "+" : "-";
+            return base({
+              variant,
+              prompt: `Given $\\sin\\alpha = ${sA.tex()}$ (Q${qA}) and $\\cos\\beta = ${cB.tex()}$ (Q${qB}), find the exact value of $\\tan(\\alpha ${opS} \\beta)$.`,
+              promptClean: `If $\\sin\\alpha = ${sA.tex()}$ (Q${qA}) and $\\cos\\beta = ${cB.tex()}$ (Q${qB}), compute $\\tan(\\alpha ${opS} \\beta)$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact fraction", placeholder: "Exact fraction", fmt: "number", expected: ansF.val() }],
+              answerTex: ansF.tex(),
+              hint: `Find $\\tan\\alpha = ${tA.tex()}$ and $\\tan\\beta = ${tB.tex()}$, then apply $\\tan(\\alpha ${opS} \\beta) = \\frac{\\tan\\alpha ${opS} \\tan\\beta}{1 ${isPlus ? "-" : "+"} \\tan\\alpha\\tan\\beta}$.`,
+              solution: `$\\frac{${tA.tex()} ${opS} (${tB.tex()})}{1 ${isPlus ? "-" : "+"} (${tA.tex()})(${tB.tex()})} = ${ansF.tex()}$.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "sd_nonpyth_two_angles") {
+            // Suggested Ex 31: sin alpha = -4/5 (Q3), cos beta = -5/8 (Q2) -> cos(alpha - beta) = (15 - 4 sqrt(39))/40
+            const bank = [
+              { prompt: `Given $\\sin\\alpha = -\\frac{4}{5}$ ($\\alpha$ in **QIII**) and $\\cos\\beta = -\\frac{5}{8}$ ($\\beta$ in **QII**), find exact $\\cos(\\alpha - \\beta)$.`, val: (15 - 4 * Math.sqrt(39)) / 40, tex: "\\frac{15 - 4\\sqrt{39}}{40}", why: "$\\cos\\alpha=-\\frac{3}{5},\\; \\sin\\beta=\\frac{\\sqrt{39}}{8} \\implies (-\\frac{3}{5})(-\\frac{5}{8}) + (-\\frac{4}{5})(\\frac{\\sqrt{39}}{8})$" },
+              { prompt: `Given $\\cos\\alpha = -\\frac{3}{5}$ ($\\alpha$ in **QII**) and $\\sin\\beta = -\\frac{2}{3}$ ($\\beta$ in **QIV**), find exact $\\sin(\\alpha + \\beta)$.`, val: (4 * Math.sqrt(5) + 6) / 15, tex: "\\frac{4\\sqrt{5} + 6}{15}", why: "$\\sin\\alpha=\\frac{4}{5},\\; \\cos\\beta=\\frac{\\sqrt{5}}{3} \\implies (\\frac{4}{5})(\\frac{\\sqrt{5}}{3}) + (-\\frac{3}{5})(-\\frac{2}{3})$" },
+              { prompt: `Given $\\sin\\alpha = \\frac{1}{3}$ ($\\alpha$ in **QII**) and $\\cos\\beta = -\\frac{4}{5}$ ($\\beta$ in **QIII**), find exact $\\cos(\\alpha + \\beta)$.`, val: (8 * Math.SQRT2 + 3) / 15, tex: "\\frac{8\\sqrt{2} + 3}{15}", why: "$\\cos\\alpha=-\\frac{2\\sqrt{2}}{3},\\; \\sin\\beta=-\\frac{3}{5} \\implies (-\\frac{2\\sqrt{2}}{3})(-\\frac{4}{5}) - (\\frac{1}{3})(-\\frac{3}{5})$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: it.prompt,
+              promptClean: it.prompt,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Use $\\sin^2 + \\cos^2 = 1$ with the quadrant signs for both angles, then apply the sum/difference identity.`,
+              solution: `${it.why} $= ${it.tex}$.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          const angleDeg = pick([105, 165, 195, 255]), fn = "tan";
+          const res = analyzeAnalyticTrig("sumdiff", { angleDeg, fn });
+          const rad = (angleDeg * Math.PI) / 180;
+          return base({
+            variant,
+            prompt: `Use a tangent sum or difference identity to evaluate exactly: $$\\tan\\left(${res.radTex}\\right)$$`,
+            promptClean: `Find the exact value of $\\tan\\left(${res.radTex}\\right)$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression", fmt: "number", expected: Math.tan(rad) }],
+            answerTex: res.ansTex,
+            hint: `Convert $${res.radTex} = ${angleDeg}^\\circ$, split into two special angles, and rationalize the denominator.`,
+            solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → "),
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic", state: { kind: "sumdiff", angleDeg, fn } }
+          });
+        }
+
+        // EXTREME: Reciprocal givens (sec/csc) -> both cos(a-b) and sin(a+b), shifted angle cos(alpha + pi/3), or tan of inverse-trig sum
+        const variant = pick(["sd_recip_both", "sd_shift_pi3", "sd_tan_invtrig"]);
+        if (variant === "sd_recip_both") {
+          const [a1, a2, a3] = pick([[3, 4, 5], [4, 3, 5]]);
+          const [b1, b2, b3] = pick([[5, 12, 13], [8, 15, 17]]);
+          const qA = pick([2, 3]), qB = pick([3, 4]);
+          const cA = new Frac((qA === 4 ? 1 : -1) * a2, a3), sA = new Frac((qA === 2 ? 1 : -1) * a1, a3);
+          const sB = new Frac(-b1, b3), cB = new Frac((qB === 4 ? 1 : -1) * b2, b3);
+          const cosDiff = cA.mul(cB).add(sA.mul(sB));
+          const sinSum = sA.mul(cB).add(cA.mul(sB));
+          return base({
+            variant,
+            prompt: `Given $\\sec\\alpha = ${cA.inv().tex()}$ ($\\alpha$ in **Q${qA}**) and $\\csc\\beta = ${sB.inv().tex()}$ ($\\beta$ in **Q${qB}**), find exact values of $\\cos(\\alpha - \\beta)$ and $\\sin(\\alpha + \\beta)$.`,
+            promptClean: `If $\\sec\\alpha = ${cA.inv().tex()}$ (Q${qA}) and $\\csc\\beta = ${sB.inv().tex()}$ (Q${qB}), compute $\\cos(\\alpha - \\beta)$ and $\\sin(\\alpha + \\beta)$.`,
+            inputType: "number",
+            fields: [
+              { key: "cd", label: "cos(α - β)", placeholder: "Exact fraction", fmt: "number", expected: cosDiff.val() },
+              { key: "ss", label: "sin(α + β)", placeholder: "Exact fraction", fmt: "number", expected: sinSum.val() }
+            ],
+            answerTex: `\\cos(\\alpha-\\beta) = ${cosDiff.tex()}, \\quad \\sin(\\alpha+\\beta) = ${sinSum.tex()}`,
+            hint: `Invert to get $\\cos\\alpha = ${cA.tex()}$ and $\\sin\\beta = ${sB.tex()}$, find the missing legs with quadrant signs, then expand.`,
+            solution: `$\\sin\\alpha = ${sA.tex()},\\; \\cos\\beta = ${cB.tex()} \\implies \\cos(\\alpha-\\beta) = ${cosDiff.tex()},\\; \\sin(\\alpha+\\beta) = ${sinSum.tex()}$.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        if (variant === "sd_shift_pi3") {
+          const [p, q, r] = pick([[3, 4, 5], [4, 3, 5], [5, 12, 13]]);
+          const quad = pick([2, 3, 4]);
+          const sA = new Frac((quad <= 2 ? 1 : -1) * p, r), cA = new Frac((quad === 4 ? 1 : -1) * q, r);
+          const isCos = Math.random() < 0.5;
+          // cos(a + pi/3) = (1/2) cos a - (sqrt(3)/2) sin a; sin(a - pi/6) = (sqrt(3)/2) sin a - (1/2) cos a
+          const ansVal = isCos ? (0.5 * cA.val() - (Math.sqrt(3) / 2) * sA.val()) : ((Math.sqrt(3) / 2) * sA.val() - 0.5 * cA.val());
+          const targetT = isCos ? "\\cos\\!\\left(\\alpha + \\frac{\\pi}{3}\\right)" : "\\sin\\!\\left(\\alpha - \\frac{\\pi}{6}\\right)";
+          const n1 = isCos ? Number(cA.n) : Number(sA.n), n2 = isCos ? -Number(sA.n) : -Number(cA.n);
+          const ansTex = isCos
+            ? `\\frac{${n1} ${n2 < 0 ? `- ${Math.abs(n2)}\\sqrt{3}` : `+ ${n2}\\sqrt{3}`}}{${2 * r}}`
+            : `\\frac{${n1}\\sqrt{3} ${n2 < 0 ? `- ${Math.abs(n2)}` : `+ ${n2}`}}{${2 * r}}`;
+          return base({
+            variant,
+            prompt: `Given $\\sin\\alpha = ${sA.tex()}$ with $\\alpha$ in **Quadrant ${quad}**, find the exact value of $${targetT}$.`,
+            promptClean: `If $\\sin\\alpha = ${sA.tex()}$ in Q${quad}, evaluate $${targetT}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: ansVal }],
+            answerTex: ansTex,
+            hint: `Find $\\cos\\alpha = ${cA.tex()}$ in Q${quad}, then expand $${targetT}$ using special values at $\\frac{\\pi}{3}$ or $\\frac{\\pi}{6}$.`,
+            solution: `Expanding gives $${ansTex}$.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        // tan(sin^-1(3/5) + cos^-1(-5/13))
+        const bank = [
+          { expr: "\\tan\\!\\left(\\sin^{-1}\\!\\left(\\frac{3}{5}\\right) + \\cos^{-1}\\!\\left(-\\frac{5}{13}\\right)\\right)", val: -33 / 56, tex: "-\\frac{33}{56}", why: "$\\tan\\alpha = \\frac{3}{4},\\; \\tan\\beta = -\\frac{12}{5} \\implies \\frac{3/4 - 12/5}{1 + 36/20} = -\\frac{33}{56}$" },
+          { expr: "\\tan\\!\\left(\\cos^{-1}\\!\\left(\\frac{4}{5}\\right) - \\sin^{-1}\\!\\left(-\\frac{5}{13}\\right)\\right)", val: 56 / 33, tex: "\\frac{56}{33}", why: "$\\tan\\alpha = \\frac{3}{4},\\; \\tan\\beta = -\\frac{5}{12} \\implies \\frac{3/4 + 5/12}{1 - 15/48} = \\frac{56}{33}$" }
+        ];
+        const it = pick(bank);
         return base({
-          prompt: `Use a sum or difference identity to find the exact value of $$\\${fn}\\left(${diff === "hard" || diff === "extreme" ? res.radTex : `${angleDeg}^\\circ`}\\right)$$`,
-          promptClean: `Find the exact value of $\\${fn}(${diff === "hard" || diff === "extreme" ? res.radTex : `${angleDeg}^\\circ`})$.`,
+          variant,
+          prompt: `Evaluate the exact tangent of the inverse-trig combination: $$${it.expr}$$`,
+          promptClean: `Evaluate $${it.expr}$ exactly.`,
           inputType: "number",
-          fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: expVal }],
-          answerTex: res.ansTex,
-          hint: `Split $${angleDeg}^\\circ$ into two special angles (e.g. $45^\\circ \\pm 30^\\circ$ or $210^\\circ + 45^\\circ$).`,
-          solution: res.steps.map((s) => `${s.title}: $${s.tex}$`).join(" → "),
+          fields: [{ key: "ans", label: "Exact fraction", placeholder: "Exact fraction", fmt: "number", expected: it.val }],
+          answerTex: it.tex,
+          hint: `Extract $\\tan\\alpha$ and $\\tan\\beta$ from the restricted-range right triangles, then apply $\\tan(\\alpha \\pm \\beta)$.`,
+          solution: `${it.why}.`,
           docKey: "atrig-sumdiff",
-          workspaceLink: { mode: "analytic", state: { kind: "sumdiff", angleDeg, fn } }
+          workspaceLink: { mode: "analytic" }
         });
       }
 
       case "c6_aux_double": {
-        if (diff === "easy" || (diff === "normal" && Math.random() < 0.5)) {
-          // Prof. Zheng §6.2 Slide 10: A sin x + B cos x = k sin(x + alpha) -> find k
-          const triples = [[3, 4, 5], [5, -12, 13], [8, 15, 17], [-3, 4, 5], [1, 1, Math.SQRT2], [1, -Math.sqrt(3), 2]];
-          const t = pick(triples.slice(0, 4));
+        if (diff === "easy") {
+          const variant = pick(["aux_basic", "dbl_reverse_recog", "cos2_direct"]);
+          if (variant === "dbl_reverse_recog") {
+            const bank = [
+              { expr: "2\\sin 15^\\circ\\cos 15^\\circ", val: 0.5, tex: "\\frac{1}{2}", why: "$\\sin(30^\\circ) = \\frac{1}{2}$" },
+              { expr: "\\cos^2\\!\\left(\\frac{\\pi}{8}\\right) - \\sin^2\\!\\left(\\frac{\\pi}{8}\\right)", val: Math.SQRT2 / 2, tex: "\\frac{\\sqrt{2}}{2}", why: "$\\cos\\!\\left(\\frac{\\pi}{4}\\right) = \\frac{\\sqrt{2}}{2}$" },
+              { expr: "1 - 2\\sin^2\\!\\left(\\frac{\\pi}{12}\\right)", val: Math.sqrt(3) / 2, tex: "\\frac{\\sqrt{3}}{2}", why: "$\\cos\\!\\left(\\frac{\\pi}{6}\\right) = \\frac{\\sqrt{3}}{2}$" },
+              { expr: "\\frac{2\\tan 15^\\circ}{1 - \\tan^2 15^\\circ}", val: Math.sqrt(3) / 3, tex: "\\frac{\\sqrt{3}}{3}", why: "$\\tan(30^\\circ) = \\frac{\\sqrt{3}}{3}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Recognize the double-angle identity and evaluate exactly: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Collapse into $\\sin(2\\theta)$, $\\cos(2\\theta)$, or $\\tan(2\\theta)$!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-doublehalf",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "cos2_direct") {
+            const [p, q] = pick([[2, 3], [3, 5], [1, 4], [2, 5], [3, 4]]);
+            const sgn = pick([-1, 1]);
+            const sF = new Frac(sgn * p, q);
+            const c2F = Frac.of(1).sub(sF.mul(sF).mul(2));
+            return base({
+              variant,
+              prompt: `Given $\\sin\\theta = ${sF.tex()}$, find the exact value of $\\cos(2\\theta)$ (no quadrant needed!).`,
+              promptClean: `If $\\sin\\theta = ${sF.tex()}$, compute $\\cos(2\\theta)$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "cos(2θ)", placeholder: "Exact fraction", fmt: "number", expected: c2F.val() }],
+              answerTex: c2F.tex(),
+              hint: `Use $\\cos(2\\theta) = 1 - 2\\sin^2\\theta$ directly!`,
+              solution: `$\\cos(2\\theta) = 1 - 2\\left(${sF.tex()}\\right)^2 = ${c2F.tex()}$.`,
+              docKey: "atrig-doublehalf",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          const t = pick([[3, 4, 5], [5, -12, 13], [8, 15, 17], [-3, 4, 5]]);
           const res = analyzeAnalyticTrig("aux", { A: t[0], B: t[1] });
           return base({
-            prompt: `When $${res.exprTex}$ is rewritten as $k\\sin(x + \\alpha)$ with $k > 0$, find the exact amplitude $k$ and $\\cos\\alpha$.`,
+            variant,
+            prompt: `When $${res.exprTex}$ is rewritten as $k\\sin(x + \\alpha)$ ($k > 0$), find $k$ and $\\cos\\alpha$.`,
             promptClean: `Rewrite $${res.exprTex}$ as $k\\sin(x + \\alpha)$ ($k > 0$) and give $k$ and $\\cos\\alpha$.`,
             inputType: "number",
             fields: [
@@ -4917,63 +9121,521 @@
               { key: "ca", label: "cos(α) = A/k", placeholder: "Exact fraction", fmt: "number", expected: t[0] / t[2] }
             ],
             answerTex: `k = ${t[2]}, \\quad \\cos\\alpha = ${new Frac(t[0], t[2]).tex()}`,
-            hint: `Use $k = \\sqrt{A^2 + B^2}$, $\\cos\\alpha = A/k$, and $\\sin\\alpha = B/k$.`,
-            solution: `$k = \\sqrt{(${t[0]})^2 + (${t[1]})^2} = ${t[2]}$ and $\\cos\\alpha = ${new Frac(t[0], t[2]).tex()}$.`,
+            hint: `Use $k = \\sqrt{A^2 + B^2}$ and $\\cos\\alpha = A/k$.`,
+            solution: `$k = ${t[2]}$ and $\\cos\\alpha = ${new Frac(t[0], t[2]).tex()}$.`,
             docKey: "atrig-sumdiff",
             workspaceLink: { mode: "analytic", state: { kind: "aux", A: t[0], B: t[1] } }
           });
         }
-        // Double-angle sin(2t), cos(2t) given sin(t) & quadrant
-        const pyth = pick([[3, 5, 2], [4, 5, 3], [5, 13, 2], [12, 13, 4]]);
-        const res = analyzeAnalyticTrig("doublehalf", { num: pyth[0], den: pyth[1], quad: pyth[2] });
-        const sinSign = (pyth[2] === 1 || pyth[2] === 2) ? 1 : -1;
-        const cosSign = (pyth[2] === 1 || pyth[2] === 4) ? 1 : -1;
-        const sVal = (sinSign * pyth[0]) / pyth[1];
-        const cVal = (cosSign * Math.sqrt(pyth[1] * pyth[1] - pyth[0] * pyth[0])) / pyth[1];
+
+        if (diff === "normal") {
+          const variant = pick(["dbl_sin_cos", "dbl_tan", "half_special_deg"]);
+          if (variant === "half_special_deg") {
+            // Slide 18 Ex 4: sin 67.5, cos 112.5, sin 22.5, tan(pi/8), tan(3pi/8)
+            const bank = [
+              { expr: "\\sin 67.5^\\circ", val: Math.sqrt(2 + Math.SQRT2) / 2, tex: "\\frac{\\sqrt{2 + \\sqrt{2}}}{2}", why: "$+\\sqrt{\\frac{1 - \\cos 135^\\circ}{2}} = \\frac{\\sqrt{2+\\sqrt{2}}}{2}$" },
+              { expr: "\\cos 112.5^\\circ", val: -Math.sqrt(2 - Math.SQRT2) / 2, tex: "-\\frac{\\sqrt{2 - \\sqrt{2}}}{2}", why: "QII $\\implies -\\sqrt{\\frac{1 + \\cos 225^\\circ}{2}} = -\\frac{\\sqrt{2-\\sqrt{2}}}{2}$" },
+              { expr: "\\tan\\!\\left(\\frac{\\pi}{8}\\right)", val: Math.SQRT2 - 1, tex: "\\sqrt{2} - 1", why: "$\\frac{1 - \\cos(\\pi/4)}{\\sin(\\pi/4)} = \\sqrt{2} - 1$" },
+              { expr: "\\tan\\!\\left(\\frac{3\\pi}{8}\\right)", val: Math.SQRT2 + 1, tex: "\\sqrt{2} + 1", why: "$\\frac{1 - \\cos(3\\pi/4)}{\\sin(3\\pi/4)} = \\sqrt{2} + 1$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Use a half-angle identity to find the exact value of $$${it.expr}$$`,
+              promptClean: `Find the exact value of $${it.expr}$.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression using sqrt(...)", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Choose the quadrant sign of the half-angle first, then substitute $\\cos(2\\theta)$!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-doublehalf",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          const pyth = pick([[3, 5, 2], [4, 5, 3], [5, 13, 2], [12, 13, 4], [8, 17, 3]]);
+          const res = analyzeAnalyticTrig("doublehalf", { num: pyth[0], den: pyth[1], quad: pyth[2] });
+          const sSign = (pyth[2] <= 2) ? 1 : -1, cSign = (pyth[2] === 1 || pyth[2] === 4) ? 1 : -1;
+          const sF = new Frac(sSign * pyth[0], pyth[1]);
+          const cF = new Frac(cSign * Math.round(Math.sqrt(pyth[1] * pyth[1] - pyth[0] * pyth[0])), pyth[1]);
+          const s2 = sF.mul(cF).mul(2), c2 = Frac.of(1).sub(sF.mul(sF).mul(2)), t2 = s2.div(c2);
+          if (variant === "dbl_tan") {
+            return base({
+              variant,
+              prompt: `Given $\\sin\\theta = ${sF.tex()}$ with $\\theta$ in **Quadrant ${pyth[2]}**, find exact values of $\\sin(2\\theta)$ and $\\tan(2\\theta)$.`,
+              promptClean: `If $\\sin\\theta = ${sF.tex()}$ in Q${pyth[2]}, find $\\sin(2\\theta)$ and $\\tan(2\\theta)$.`,
+              inputType: "number",
+              fields: [
+                { key: "s2", label: "sin(2θ)", placeholder: "Exact fraction", fmt: "number", expected: s2.val() },
+                { key: "t2", label: "tan(2θ)", placeholder: "Exact fraction", fmt: "number", expected: t2.val() }
+              ],
+              answerTex: `\\sin 2\\theta = ${s2.tex()}, \\quad \\tan 2\\theta = ${t2.tex()}`,
+              hint: `Find $\\cos\\theta = ${cF.tex()}$, compute $\\sin 2\\theta$ and $\\cos 2\\theta$, then $\\tan 2\\theta = \\frac{\\sin 2\\theta}{\\cos 2\\theta}$.`,
+              solution: `$\\sin 2\\theta = ${s2.tex()}$, $\\cos 2\\theta = ${c2.tex()}$, so $\\tan 2\\theta = ${t2.tex()}$.`,
+              docKey: "atrig-doublehalf",
+              workspaceLink: { mode: "analytic", state: { kind: "doublehalf", num: pyth[0], den: pyth[1], quad: pyth[2] } }
+            });
+          }
+          return base({
+            variant,
+            prompt: `Given $\\sin\\theta = ${res.sinTex}$ with $\\theta$ in **Quadrant ${pyth[2]}**, find exact values of $\\sin(2\\theta)$ and $\\cos(2\\theta)$.`,
+            promptClean: `If $\\sin\\theta = ${res.sinTex}$ in Q${pyth[2]}, find $\\sin(2\\theta)$ and $\\cos(2\\theta)$.`,
+            inputType: "number",
+            fields: [
+              { key: "s2", label: "sin(2θ)", placeholder: "Exact fraction", fmt: "number", expected: s2.val() },
+              { key: "c2", label: "cos(2θ)", placeholder: "Exact fraction", fmt: "number", expected: c2.val() }
+            ],
+            answerTex: `\\sin 2\\theta = ${s2.tex()}, \\quad \\cos 2\\theta = ${c2.tex()}`,
+            hint: `Determine $\\cos\\theta = ${cF.tex()}$ in Q${pyth[2]}, then apply $\\sin 2\\theta = 2\\sin\\theta\\cos\\theta$ and $\\cos 2\\theta = 1 - 2\\sin^2\\theta$.`,
+            solution: `$\\sin 2\\theta = ${s2.tex()}$ and $\\cos 2\\theta = ${c2.tex()}$.`,
+            docKey: "atrig-doublehalf",
+            workspaceLink: { mode: "analytic", state: { kind: "doublehalf", num: pyth[0], den: pyth[1], quad: pyth[2] } }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["half_quad_slide19", "aux_max_min", "triple_angle_slide15"]);
+          if (variant === "half_quad_slide19") {
+            // Slide 19 Ex 6 & Skill Practice 3: half-angle with interval quadrant halving!
+            const bank = [
+              { given: "\\sin\\alpha = -\\frac{4}{5}", range: "\\pi < \\alpha < \\frac{3\\pi}{2}", sH: 2 / Math.sqrt(5), cH: -1 / Math.sqrt(5), tH: -2, sT: "\\frac{2\\sqrt{5}}{5}", cT: "-\\frac{\\sqrt{5}}{5}", tT: "-2", qH: "QII ($\\frac{\\pi}{2} < \\frac{\\alpha}{2} < \\frac{3\\pi}{4}$)" },
+              { given: "\\cos\\alpha = \\frac{5}{13}", range: "\\frac{3\\pi}{2} < \\alpha < 2\\pi", sH: 2 / Math.sqrt(13), cH: -3 / Math.sqrt(13), tH: -2 / 3, sT: "\\frac{2\\sqrt{13}}{13}", cT: "-\\frac{3\\sqrt{13}}{13}", tT: "-\\frac{2}{3}", qH: "QII ($\\frac{3\\pi}{4} < \\frac{\\alpha}{2} < \\pi$)" },
+              { given: "\\cos\\alpha = -\\frac{7}{25}", range: "\\pi < \\alpha < \\frac{3\\pi}{2}", sH: 4 / 5, cH: -3 / 5, tH: -4 / 3, sT: "\\frac{4}{5}", cT: "-\\frac{3}{5}", tT: "-\\frac{4}{3}", qH: "QII ($\\frac{\\pi}{2} < \\frac{\\alpha}{2} < \\frac{3\\pi}{4}$)" },
+              { given: "\\sin\\alpha = \\frac{24}{25}", range: "\\frac{\\pi}{2} < \\alpha < \\pi", sH: 4 / 5, cH: 3 / 5, tH: 4 / 3, sT: "\\frac{4}{5}", cT: "\\frac{3}{5}", tT: "\\frac{4}{3}", qH: "QI ($\\frac{\\pi}{4} < \\frac{\\alpha}{2} < \\frac{\\pi}{2}$)" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Given $${it.given}$ with $${it.range}$, find exact values of $\\sin\\!\\left(\\dfrac{\\alpha}{2}\\right)$ and $\\tan\\!\\left(\\dfrac{\\alpha}{2}\\right)$.`,
+              promptClean: `If $${it.given}$ and $${it.range}$, compute $\\sin(\\alpha/2)$ and $\\tan(\\alpha/2)$.`,
+              inputType: "number",
+              fields: [
+                { key: "sh", label: "sin(α/2)", placeholder: "Exact fraction or radical", fmt: "number", expected: it.sH },
+                { key: "th", label: "tan(α/2)", placeholder: "Exact integer or fraction", fmt: "number", expected: it.tH }
+              ],
+              answerTex: `\\sin\\frac{\\alpha}{2} = ${it.sT}, \\quad \\tan\\frac{\\alpha}{2} = ${it.tT}`,
+              hint: `Divide the inequality $${it.range}$ by $2$ to find the quadrant of $\\frac{\\alpha}{2}$: ${it.qH}!`,
+              solution: `Halving the interval places $\\frac{\\alpha}{2}$ in ${it.qH}, yielding $\\sin\\frac{\\alpha}{2} = ${it.sT}$ and $\\tan\\frac{\\alpha}{2} = ${it.tT}$.`,
+              docKey: "atrig-doublehalf",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "aux_max_min") {
+            const [A, B, k] = pick([[3, 4, 5], [5, -12, 13], [-8, 15, 17], [6, -8, 10]]);
+            const C = randNZ(-6, 7);
+            const cPart = C < 0 ? `- ${Math.abs(C)}` : `+ ${C}`;
+            const bPart = B < 0 ? `- ${Math.abs(B)}\\cos x` : `+ ${B}\\cos x`;
+            const fTex = `f(x) = ${A}\\sin x ${bPart} ${cPart}`;
+            return base({
+              variant,
+              prompt: `Use the auxiliary-angle form $k\\sin(x + \\alpha) ${cPart}$ to find the exact **minimum** and **maximum** values of $${fTex}$.`,
+              promptClean: `Find the exact minimum and maximum values of $${fTex}$.`,
+              inputType: "number",
+              fields: [
+                { key: "min", label: "Minimum value", placeholder: "Exact integer", fmt: "number", expected: C - k },
+                { key: "max", label: "Maximum value", placeholder: "Exact integer", fmt: "number", expected: C + k }
+              ],
+              answerTex: `f_{\\min} = ${C - k}, \\quad f_{\\max} = ${C + k}`,
+              hint: `Compute amplitude $k = \\sqrt{A^2 + B^2} = ${k}$, so the range is $[${C} - ${k},\\; ${C} + ${k}]$.`,
+              solution: `$k = \\sqrt{(${A})^2 + (${B})^2} = ${k} \\implies f_{\\min} = ${C - k},\\; f_{\\max} = ${C + k}$.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic", state: { kind: "aux", A, B } }
+            });
+          }
+          // Slide 15 Ex 2: sin(3x) = 3sin x - 4sin^3 x or cos(3x) = 4cos^3 x - 3cos x
+          const isSin = Math.random() < 0.5;
+          const [p, q] = pick([[1, 3], [2, 3], [1, 4], [3, 4], [2, 5]]);
+          const sgn = pick([-1, 1]);
+          const vF = new Frac(sgn * p, q);
+          const ansF = isSin
+            ? vF.mul(3).sub(vF.pow(3).mul(4))
+            : vF.pow(3).mul(4).sub(vF.mul(3));
+          const fn = isSin ? "sin" : "cos";
+          return base({
+            variant,
+            prompt: `Use the triple-angle identity to compute exact $\\${fn}(3\\theta)$ given $\\${fn}\\theta = ${vF.tex()}$.`,
+            promptClean: `If $\\${fn}\\theta = ${vF.tex()}$, find exact $\\${fn}(3\\theta)$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: `${fn}(3θ)`, placeholder: "Exact fraction", fmt: "number", expected: ansF.val() }],
+            answerTex: ansF.tex(),
+            hint: isSin ? `Apply $\\sin 3\\theta = 3\\sin\\theta - 4\\sin^3\\theta$.` : `Apply $\\cos 3\\theta = 4\\cos^3\\theta - 3\\cos\\theta$.`,
+            solution: isSin
+              ? `$3\\left(${vF.tex()}\\right) - 4\\left(${vF.tex()}\\right)^3 = ${ansF.tex()}$.`
+              : `$4\\left(${vF.tex()}\\right)^3 - 3\\left(${vF.tex()}\\right) = ${ansF.tex()}$.`,
+            docKey: "atrig-doublehalf",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+
+        // EXTREME: Quadruple-angle sin(4t), cos(4t) (Slide 14 Skill Practice 1!), Power-reducing range of sin^4 x + cos^2 x (Slide 16 Ex 3!), or full half-angle tan(a/2)
+        const variant = pick(["quad_angle_4t", "power_reduce_range", "half_quad_all2"]);
+        if (variant === "quad_angle_4t") {
+          // Slide 14 Skill Practice 1: cos theta = -3/5 in QIII -> sin(4t) and cos(4t)!
+          const pyth = pick([[3, 4, 5, 3], [4, 3, 5, 2], [3, 4, 5, 4]]);
+          const quad = pyth[3];
+          const cF = new Frac((quad === 1 || quad === 4 ? 1 : -1) * pyth[0], pyth[2]);
+          const sF = new Frac((quad <= 2 ? 1 : -1) * pyth[1], pyth[2]);
+          const s2 = sF.mul(cF).mul(2), c2 = cF.mul(cF).sub(sF.mul(sF));
+          const s4 = s2.mul(c2).mul(2), c4 = c2.mul(c2).sub(s2.mul(s2));
+          return base({
+            variant,
+            prompt: `Given $\\cos\\theta = ${cF.tex()}$ with $\\theta$ in **Quadrant ${quad}**, apply the double-angle formulas twice to find exact values of $\\sin(4\\theta)$ and $\\cos(4\\theta)$.`,
+            promptClean: `If $\\cos\\theta = ${cF.tex()}$ in Q${quad}, find exact $\\sin(4\\theta)$ and $\\cos(4\\theta)$.`,
+            inputType: "number",
+            fields: [
+              { key: "s4", label: "sin(4θ)", placeholder: "Exact fraction", fmt: "number", expected: s4.val() },
+              { key: "c4", label: "cos(4θ)", placeholder: "Exact fraction", fmt: "number", expected: c4.val() }
+            ],
+            answerTex: `\\sin 4\\theta = ${s4.tex()}, \\quad \\cos 4\\theta = ${c4.tex()}`,
+            hint: `First compute $\\sin 2\\theta = ${s2.tex()}$ and $\\cos 2\\theta = ${c2.tex()}$, then use $\\sin 4\\theta = 2\\sin 2\\theta\\cos 2\\theta$ and $\\cos 4\\theta = \\cos^2 2\\theta - \\sin^2 2\\theta$.`,
+            solution: `$\\sin 2\\theta = ${s2.tex()},\\; \\cos 2\\theta = ${c2.tex()} \\implies \\sin 4\\theta = ${s4.tex()},\\; \\cos 4\\theta = ${c4.tex()}$.`,
+            docKey: "atrig-doublehalf",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        if (variant === "power_reduce_range") {
+          // Slide 16 Ex 3: f(x) = sin^4 x + cos^2 x = (1 - t)^2 + t = t^2 - t + 1 (t = cos^2 x in [0,1]) -> range [3/4, 1]!
+          // Generalized: a * sin^4 x + a * cos^2 x + c => range [3a/4 + c, a + c]
+          const a = pick([1, 2, 4]), c = randInt(-3, 4);
+          const loF = new Frac(3 * a, 4).add(c), hiF = Frac.of(a + c);
+          const aStr = a === 1 ? "" : String(a);
+          const cPart = c === 0 ? "" : (c < 0 ? `- ${Math.abs(c)}` : `+ ${c}`);
+          const fTex = `f(x) = ${aStr}\\sin^4 x + ${aStr}\\cos^2 x ${cPart}`.trim();
+          return base({
+            variant,
+            prompt: `Using power-reducing identities (or $t = \\cos^2 x \\in [0, 1]$), find the exact **range** of $${fTex}$ in interval notation.`,
+            promptClean: `Find the exact range of $${fTex}$ in interval notation.`,
+            inputType: "interval",
+            fields: [{ key: "ans", label: "Range (interval notation)", placeholder: "Interval notation, e.g. [a, b]", fmt: "interval", expected: `[${loF.str()}, ${hiF.str()}]` }],
+            answerTex: `\\left[${loF.tex()},\\; ${hiF.tex()}\\right]`,
+            hint: `Power-reducing gives $\\sin^4 x + \\cos^2 x = \\frac{7}{8} + \\frac{1}{8}\\cos 4x$ (or $(t - \\frac{1}{2})^2 + \\frac{3}{4}$ for $t \\in [0, 1]$)!`,
+            solution: `Since $\\sin^4 x + \\cos^2 x = \\frac{7}{8} + \\frac{1}{8}\\cos(4x) \\in \\left[\\frac{3}{4}, 1\\right]$, multiplying by $${a}$ and shifting by $${c}$ gives $\\left[${loF.tex()},\\; ${hiF.tex()}\\right]$.`,
+            docKey: "atrig-doublehalf",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        // Half-angle cos(a/2) and sin(a/2) from non-Pythagorean QIII/QIV
+        const bank = [
+          { given: "\\cos\\alpha = -\\frac{1}{9}", range: "\\pi < \\alpha < \\frac{3\\pi}{2}", sH: Math.sqrt(5) / 3, cH: -2 / 3, sT: "\\frac{\\sqrt{5}}{3}", cT: "-\\frac{2}{3}" },
+          { given: "\\cos\\alpha = \\frac{1}{8}", range: "\\frac{3\\pi}{2} < \\alpha < 2\\pi", sH: Math.sqrt(7) / 4, cH: -3 / 4, sT: "\\frac{\\sqrt{7}}{4}", cT: "-\\frac{3}{4}" },
+          { given: "\\cos\\alpha = -\\frac{17}{18}", range: "\\pi < \\alpha < \\frac{3\\pi}{2}", sH: Math.sqrt(35) / 6, cH: -1 / 6, sT: "\\frac{\\sqrt{35}}{6}", cT: "-\\frac{1}{6}" }
+        ];
+        const it = pick(bank);
         return base({
-          prompt: `Given $\\sin\\theta = ${res.sinTex}$ with $\\theta$ in **Quadrant ${pyth[2]}**, find exact values of $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
-          promptClean: `Given $\\sin\\theta = ${res.sinTex}$ in Quadrant ${pyth[2]}, compute $\\sin 2\\theta$ and $\\cos 2\\theta$.`,
+          variant,
+          prompt: `Given $${it.given}$ with $${it.range}$, find exact values of $\\sin\\!\\left(\\dfrac{\\alpha}{2}\\right)$ and $\\cos\\!\\left(\\dfrac{\\alpha}{2}\\right)$.`,
+          promptClean: `If $${it.given}$ and $${it.range}$, find exact $\\sin(\\alpha/2)$ and $\\cos(\\alpha/2)$.`,
           inputType: "number",
           fields: [
-            { key: "s2", label: "sin(2θ)", placeholder: "Exact fraction", fmt: "number", expected: 2 * sVal * cVal },
-            { key: "c2", label: "cos(2θ)", placeholder: "Exact fraction", fmt: "number", expected: 1 - 2 * sVal * sVal }
+            { key: "sh", label: "sin(α/2) (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: it.sH },
+            { key: "ch", label: "cos(α/2)", placeholder: "Exact fraction", fmt: "number", expected: it.cH }
           ],
-          answerTex: `\\sin 2\\theta = ${res.sin2Tex}, \\quad \\cos 2\\theta = ${res.cos2Tex}`,
-          hint: `First determine the sign of $\\cos\\theta$ in Quadrant ${pyth[2]}, then apply $\\sin 2\\theta = 2\\sin\\theta\\cos\\theta$ and $\\cos 2\\theta = 1 - 2\\sin^2\\theta$.`,
-          solution: `$\\cos\\theta = ${res.cosTex}$, so $\\sin 2\\theta = ${res.sin2Tex}$ and $\\cos 2\\theta = ${res.cos2Tex}$.`,
+          answerTex: `\\sin\\frac{\\alpha}{2} = ${it.sT}, \\quad \\cos\\frac{\\alpha}{2} = ${it.cT}`,
+          hint: `Halving the interval places $\\frac{\\alpha}{2}$ in Quadrant II ($\\sin > 0,\\; \\cos < 0$).`,
+          solution: `$\\sin\\frac{\\alpha}{2} = +\\sqrt{\\frac{1-\\cos\\alpha}{2}} = ${it.sT}$ and $\\cos\\frac{\\alpha}{2} = -\\sqrt{\\frac{1+\\cos\\alpha}{2}} = ${it.cT}$.`,
           docKey: "atrig-doublehalf",
-          workspaceLink: { mode: "analytic", state: { kind: "doublehalf", num: pyth[0], den: pyth[1], quad: pyth[2] } }
+          workspaceLink: { mode: "analytic" }
+        });
+      }
+
+      case "c6_prodsum": {
+        if (diff === "easy") {
+          const variant = pick(["p2s_deg", "s2p_deg", "s2p_quot_eval"]);
+          if (variant === "p2s_deg") {
+            const verified = [
+              { expr: "\\cos 15^\\circ\\cos 75^\\circ", val: 0.25, tex: "\\frac{1}{4}", why: "$\\frac{1}{2}[\\cos(-60^\\circ) + \\cos 90^\\circ] = \\frac{1}{2}(\\frac{1}{2} + 0) = \\frac{1}{4}$" },
+              { expr: "\\sin 75^\\circ\\sin 15^\\circ", val: 0.25, tex: "\\frac{1}{4}", why: "$\\frac{1}{2}[\\cos 60^\\circ - \\cos 90^\\circ] = \\frac{1}{2}(\\frac{1}{2} - 0) = \\frac{1}{4}$" },
+              { expr: "\\sin 15^\\circ\\cos 75^\\circ", val: (2 - Math.sqrt(3)) / 4, tex: "\\frac{2 - \\sqrt{3}}{4}", why: "$\\frac{1}{2}[\\sin 90^\\circ + \\sin(-60^\\circ)] = \\frac{2 - \\sqrt{3}}{4}$" },
+              { expr: "\\sin 75^\\circ\\cos 15^\\circ", val: (2 + Math.sqrt(3)) / 4, tex: "\\frac{2 + \\sqrt{3}}{4}", why: "$\\frac{1}{2}[\\sin 90^\\circ + \\sin 60^\\circ] = \\frac{2 + \\sqrt{3}}{4}$" }
+            ];
+            const it = pick(verified);
+            return base({
+              variant,
+              prompt: `Use a product-to-sum identity to find the exact value of $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Convert the product into $\\frac{1}{2}[\\dots]$ using angles $u + v = 90^\\circ$ and $u - v = \\pm 60^\\circ$.`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "s2p_deg") {
+            const verified = [
+              { expr: "\\sin 75^\\circ + \\sin 15^\\circ", val: Math.sqrt(6) / 2, tex: "\\frac{\\sqrt{6}}{2}", why: "$2\\sin 45^\\circ\\cos 30^\\circ = \\frac{\\sqrt{6}}{2}$" },
+              { expr: "\\cos 75^\\circ + \\cos 195^\\circ", val: -Math.SQRT2 / 2, tex: "-\\frac{\\sqrt{2}}{2}", why: "$2\\cos 135^\\circ\\cos 60^\\circ = 2(-\\frac{\\sqrt{2}}{2})(\\frac{1}{2}) = -\\frac{\\sqrt{2}}{2}$" },
+              { expr: "\\sin 75^\\circ - \\sin 15^\\circ", val: Math.SQRT2 / 2, tex: "\\frac{\\sqrt{2}}{2}", why: "$2\\sin 30^\\circ\\cos 45^\\circ = 2(\\frac{1}{2})(\\frac{\\sqrt{2}}{2}) = \\frac{\\sqrt{2}}{2}$" },
+              { expr: "\\cos 15^\\circ - \\cos 75^\\circ", val: Math.SQRT2 / 2, tex: "\\frac{\\sqrt{2}}{2}", why: "$-2\\sin 45^\\circ\\sin(-30^\\circ) = \\frac{\\sqrt{2}}{2}$" }
+            ];
+            const it = pick(verified);
+            return base({
+              variant,
+              prompt: `Use a sum-to-product identity to evaluate exactly: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Apply sum-to-product using $\\frac{x+y}{2}$ and $\\frac{x-y}{2}$ — both become special unit-circle angles!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          // Slide 6 Ex 5: (sin 5x + sin x)/(cos 5x + cos x) = tan(3x) evaluated at x = pi/9 or pi/12
+          const bank = [
+            { expr: "\\frac{\\sin(5\\cdot 15^\\circ) + \\sin(15^\\circ)}{\\cos(5\\cdot 15^\\circ) + \\cos(15^\\circ)}", val: 1, tex: "1", why: "Collapses to $\\tan(3\\cdot 15^\\circ) = \\tan 45^\\circ = 1$" },
+            { expr: "\\frac{\\sin 75^\\circ + \\sin 15^\\circ}{\\cos 75^\\circ + \\cos 15^\\circ}", val: 1, tex: "1", why: "$\\frac{2\\sin 45^\\circ\\cos 30^\\circ}{2\\cos 45^\\circ\\cos 30^\\circ} = \\tan 45^\\circ = 1$" },
+            { expr: "\\frac{\\sin 80^\\circ + \\sin 40^\\circ}{\\cos 80^\\circ + \\cos 40^\\circ}", val: Math.sqrt(3), tex: "\\sqrt{3}", why: "$\\frac{2\\sin 60^\\circ\\cos 20^\\circ}{2\\cos 60^\\circ\\cos 20^\\circ} = \\tan 60^\\circ = \\sqrt{3}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Apply sum-to-product to both numerator and denominator to evaluate exactly: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or radical", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Use $\\frac{\\sin x + \\sin y}{\\cos x + \\cos y} = \\tan\\!\\left(\\frac{x+y}{2}\\right)$!`,
+            solution: `${it.why}.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+
+        if (diff === "normal") {
+          const variant = pick(["p2s_rad_slide3", "s2p_rad_slide5", "s2p_quot_neg_slide6"]);
+          if (variant === "p2s_rad_slide3") {
+            const bank = [
+              { expr: "\\cos\\!\\left(\\frac{\\pi}{12}\\right)\\cos\\!\\left(\\frac{7\\pi}{12}\\right)", val: -0.25, tex: "-\\frac{1}{4}", why: "$\\frac{1}{2}[\\cos(-\\frac{\\pi}{2}) + \\cos(\\frac{2\\pi}{3})] = \\frac{1}{2}(0 - \\frac{1}{2}) = -\\frac{1}{4}$" },
+              { expr: "\\sin\\!\\left(\\frac{5\\pi}{12}\\right)\\cos\\!\\left(\\frac{\\pi}{12}\\right)", val: (2 + Math.sqrt(3)) / 4, tex: "\\frac{2 + \\sqrt{3}}{4}", why: "$\\frac{1}{2}[\\sin\\frac{\\pi}{2} + \\sin\\frac{\\pi}{3}] = \\frac{2+\\sqrt{3}}{4}$" },
+              { expr: "\\sin\\!\\left(\\frac{7\\pi}{12}\\right)\\sin\\!\\left(\\frac{\\pi}{12}\\right)", val: 0.25, tex: "\\frac{1}{4}", why: "$\\frac{1}{2}[\\cos\\frac{\\pi}{2} - \\cos\\frac{2\\pi}{3}] = \\frac{1}{2}(0 + \\frac{1}{2}) = \\frac{1}{4}$" },
+              { expr: "\\cos\\!\\left(\\frac{5\\pi}{12}\\right)\\sin\\!\\left(\\frac{\\pi}{12}\\right)", val: (2 - Math.sqrt(3)) / 4, tex: "\\frac{2 - \\sqrt{3}}{4}", why: "$\\frac{1}{2}[\\sin\\frac{\\pi}{2} - \\sin\\frac{\\pi}{3}] = \\frac{2-\\sqrt{3}}{4}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Use a product-to-sum formula to find the exact value of $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction or radical", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Apply product-to-sum with sum and difference of the radian angles.`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "s2p_rad_slide5") {
+            const verified = [
+              { expr: "\\sin\\!\\left(\\frac{7\\pi}{12}\\right) - \\sin\\!\\left(\\frac{\\pi}{12}\\right)", val: Math.SQRT2 / 2, tex: "\\frac{\\sqrt{2}}{2}", why: "$2\\sin\\frac{\\pi}{4}\\cos\\frac{\\pi}{3} = \\frac{\\sqrt{2}}{2}$" },
+              { expr: "\\cos\\!\\left(\\frac{5\\pi}{12}\\right) + \\cos\\!\\left(\\frac{\\pi}{12}\\right)", val: Math.sqrt(6) / 2, tex: "\\frac{\\sqrt{6}}{2}", why: "$2\\cos\\frac{\\pi}{4}\\cos\\frac{\\pi}{6} = \\frac{\\sqrt{6}}{2}$" },
+              { expr: "\\cos\\!\\left(\\frac{11\\pi}{12}\\right) - \\cos\\!\\left(\\frac{5\\pi}{12}\\right)", val: -Math.sqrt(6) / 2, tex: "-\\frac{\\sqrt{6}}{2}", why: "$-2\\sin\\frac{2\\pi}{3}\\sin\\frac{\\pi}{4} = -\\frac{\\sqrt{6}}{2}$" },
+              { expr: "\\sin\\!\\left(\\frac{11\\pi}{12}\\right) + \\sin\\!\\left(\\frac{5\\pi}{12}\\right)", val: Math.sqrt(6) / 2, tex: "\\frac{\\sqrt{6}}{2}", why: "$2\\sin\\frac{2\\pi}{3}\\cos\\frac{\\pi}{4} = \\frac{\\sqrt{6}}{2}$" }
+            ];
+            const it = pick(verified);
+            return base({
+              variant,
+              prompt: `Use a sum-to-product formula to find the exact value of $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical expression", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Compute the average $\\frac{x+y}{2}$ and half-difference $\\frac{x-y}{2}$ — both are special radian angles!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          // Slide 6 Ex 6: (cos 3x - cos x)/(sin 3x - sin x) = -tan(2x)
+          const bank = [
+            { expr: "\\frac{\\cos 75^\\circ - \\cos 15^\\circ}{\\sin 75^\\circ - \\sin 15^\\circ}", val: -1, tex: "-1", why: "$\\frac{-2\\sin 45^\\circ\\sin 30^\\circ}{2\\sin 30^\\circ\\cos 45^\\circ} = -\\tan 45^\\circ = -1$" },
+            { expr: "\\frac{\\cos 80^\\circ - \\cos 40^\\circ}{\\sin 80^\\circ - \\sin 40^\\circ}", val: -Math.sqrt(3), tex: "-\\sqrt{3}", why: "$-\\tan 60^\\circ = -\\sqrt{3}$" },
+            { expr: "\\frac{\\cos 50^\\circ - \\cos 10^\\circ}{\\sin 50^\\circ - \\sin 10^\\circ}", val: -Math.sqrt(3) / 3, tex: "-\\frac{\\sqrt{3}}{3}", why: "$-\\tan 30^\\circ = -\\frac{\\sqrt{3}}{3}$" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Simplify using sum-to-product identities and evaluate exactly: $$${it.expr}$$`,
+            promptClean: `Evaluate $${it.expr}$ exactly.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact integer or radical", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Use $\\frac{\\cos x - \\cos y}{\\sin x - \\sin y} = -\\tan\\!\\left(\\frac{x+y}{2}\\right)$ — watch the leading negative sign!`,
+            solution: `${it.why}.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+
+        if (diff === "hard") {
+          const variant = pick(["s2p_eq_3x_x", "p2s_half_deg", "p2s_coeff_match"]);
+          if (variant === "s2p_eq_3x_x") {
+            // Slide 11 Ex 9 of §6.5: cos 3x + cos x = 0, sin 3x + sin x = 0, cos 3x - cos x = 0
+            const bank = [
+              { eq: "\\cos(3x) + \\cos x = 0", ans: [Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4], tex: "\\left\\{\\frac{\\pi}{4},\\; \\frac{\\pi}{2},\\; \\frac{3\\pi}{4},\\; \\frac{5\\pi}{4},\\; \\frac{3\\pi}{2},\\; \\frac{7\\pi}{4}\\right\\}", why: "$2\\cos(2x)\\cos x = 0$" },
+              { eq: "\\sin(3x) + \\sin x = 0", ans: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2], tex: "\\left\\{0,\\; \\frac{\\pi}{2},\\; \\pi,\\; \\frac{3\\pi}{2}\\right\\}", why: "$2\\sin(2x)\\cos x = 0$" },
+              { eq: "\\cos(3x) - \\cos x = 0", ans: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2], tex: "\\left\\{0,\\; \\frac{\\pi}{2},\\; \\pi,\\; \\frac{3\\pi}{2}\\right\\}", why: "$-2\\sin(2x)\\sin x = 0$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Factor using a sum-to-product identity and solve over $[0, 2\\pi)$: $$${it.eq}$$`,
+              promptClean: `Solve $${it.eq}$ on $[0, 2\\pi)$.`,
+              inputType: "set",
+              fields: [{ key: "ans", label: "Solutions in [0, 2π) (use pi)", placeholder: "Comma-separated multiples of pi", fmt: "set", expected: it.ans }],
+              answerTex: it.tex,
+              hint: `Convert the sum/difference into a product (${it.why}) and set each factor equal to $0$ on $[0, 2\\pi)$.`,
+              solution: `${it.why} yields $${it.tex}$.`,
+              docKey: "atrig-equations",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          if (variant === "p2s_half_deg") {
+            const bank = [
+              { expr: "\\sin 52.5^\\circ\\cos 7.5^\\circ", val: (Math.sqrt(3) + Math.SQRT2) / 4, tex: "\\frac{\\sqrt{3} + \\sqrt{2}}{4}", why: "$\\frac{1}{2}[\\sin 60^\\circ + \\sin 45^\\circ] = \\frac{\\sqrt{3}+\\sqrt{2}}{4}$" },
+              { expr: "\\cos 52.5^\\circ\\cos 7.5^\\circ", val: (Math.SQRT2 + 1) / 4, tex: "\\frac{\\sqrt{2} + 1}{4}", why: "$\\frac{1}{2}[\\cos 45^\\circ + \\cos 60^\\circ] = \\frac{\\sqrt{2}+1}{4}$" },
+              { expr: "\\sin 37.5^\\circ\\sin 7.5^\\circ", val: (Math.sqrt(3) - Math.SQRT2) / 4, tex: "\\frac{\\sqrt{3} - \\sqrt{2}}{4}", why: "$\\frac{1}{2}[\\cos 30^\\circ - \\cos 45^\\circ] = \\frac{\\sqrt{3}-\\sqrt{2}}{4}$" }
+            ];
+            const it = pick(bank);
+            return base({
+              variant,
+              prompt: `Use a product-to-sum formula to evaluate exactly: $$${it.expr}$$`,
+              promptClean: `Evaluate $${it.expr}$ exactly.`,
+              inputType: "number",
+              fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: it.val }],
+              answerTex: it.tex,
+              hint: `Notice the sum and difference of the two angles are special angles ($30^\\circ, 45^\\circ, 60^\\circ$)!`,
+              solution: `${it.why}.`,
+              docKey: "atrig-sumdiff",
+              workspaceLink: { mode: "analytic" }
+            });
+          }
+          // Algebraic product-to-sum frequencies (Slide 3 Ex 1)
+          const a = pick([5, 6, 7, 8]), b = pick([2, 3, 4]);
+          const p = a + b, q = a - b;
+          return base({
+            variant,
+            prompt: `Rewrite $2\\sin(${a}x)\\cos(${b}x)$ as $\\sin(px) + \\sin(qx)$ ($p > q > 0$) and give $p$ and $q$.`,
+            promptClean: `Write $2\\sin(${a}x)\\cos(${b}x) = \\sin(px) + \\sin(qx)$ ($p > q > 0$) and find $p, q$.`,
+            inputType: "number",
+            fields: [
+              { key: "p", label: "Frequency p", placeholder: "Positive integer", fmt: "number", expected: p },
+              { key: "q", label: "Frequency q", placeholder: "Positive integer", fmt: "number", expected: q }
+            ],
+            answerTex: `p = ${p}, \\quad q = ${q}`,
+            hint: `Use $2\\sin u\\cos v = \\sin(u + v) + \\sin(u - v)$.`,
+            solution: `$2\\sin(${a}x)\\cos(${b}x) = \\sin(${p}x) + \\sin(${q}x)$, so $p = ${p},\\; q = ${q}$.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+
+        // EXTREME: Harder sum-to-product equations, classic triple-product cos20 cos40 cos80 = 1/8, or pi/24 product-to-sum!
+        const variant = pick(["s2p_eq_hard", "triple_prod_classic", "p2s_rad24"]);
+        if (variant === "s2p_eq_hard") {
+          const bank = [
+            { eq: "\\sin(3x) - \\sin x = 0", ans: [0, Math.PI / 4, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (7 * Math.PI) / 4], tex: "\\left\\{0,\\; \\frac{\\pi}{4},\\; \\frac{3\\pi}{4},\\; \\pi,\\; \\frac{5\\pi}{4},\\; \\frac{7\\pi}{4}\\right\\}", why: "$2\\sin x\\cos(2x) = 0$" },
+            { eq: "\\sin(2x) + \\sin x = 0", ans: [0, (2 * Math.PI) / 3, Math.PI, (4 * Math.PI) / 3], tex: "\\left\\{0,\\; \\frac{2\\pi}{3},\\; \\pi,\\; \\frac{4\\pi}{3}\\right\\}", why: "$\\sin x(2\\cos x + 1) = 0$" },
+            { eq: "\\cos(2x) + \\cos x = 0", ans: [Math.PI / 3, Math.PI, (5 * Math.PI) / 3], tex: "\\left\\{\\frac{\\pi}{3},\\; \\pi,\\; \\frac{5\\pi}{3}\\right\\}", why: "$2\\cos\\frac{3x}{2}\\cos\\frac{x}{2} = 0$ (or $(2\\cos x - 1)(\\cos x + 1) = 0$)" }
+          ];
+          const it = pick(bank);
+          return base({
+            variant,
+            prompt: `Solve the trigonometric equation over $[0, 2\\pi)$ using sum-to-product (or double-angle) factoring: $$${it.eq}$$`,
+            promptClean: `Solve $${it.eq}$ on $[0, 2\\pi)$.`,
+            inputType: "set",
+            fields: [{ key: "ans", label: "Solutions in [0, 2π) (use pi)", placeholder: "Comma-separated multiples of pi", fmt: "set", expected: it.ans }],
+            answerTex: it.tex,
+            hint: `Factor into ${it.why} and list ALL distinct solutions in $[0, 2\\pi)$.`,
+            solution: `${it.why} yields $${it.tex}$.`,
+            docKey: "atrig-equations",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        if (variant === "triple_prod_classic") {
+          const verified = [
+            { expr: "\\cos 20^\\circ\\cos 40^\\circ\\cos 80^\\circ", val: 0.125, tex: "\\frac{1}{8}", why: "Multiply top & bottom by $8\\sin 20^\\circ$ and telescope $\\sin(2\\theta)$: $\\frac{\\sin 160^\\circ}{8\\sin 20^\\circ} = \\frac{1}{8}$" },
+            { expr: "\\sin 10^\\circ\\sin 50^\\circ\\sin 70^\\circ", val: 0.125, tex: "\\frac{1}{8}", why: "Using cofunctions $\\cos 80^\\circ\\cos 40^\\circ\\cos 20^\\circ = \\frac{1}{8}$" },
+            { expr: "\\frac{\\sin 85^\\circ - \\sin 25^\\circ}{\\cos 85^\\circ + \\cos 25^\\circ}", val: Math.sqrt(3) / 3, tex: "\\frac{\\sqrt{3}}{3}", why: "$\\frac{2\\sin 30^\\circ\\cos 55^\\circ}{2\\cos 55^\\circ\\cos 30^\\circ} = \\tan 30^\\circ = \\frac{\\sqrt{3}}{3}$" },
+            { expr: "\\frac{\\sin 100^\\circ - \\sin 10^\\circ}{\\cos 100^\\circ + \\cos 10^\\circ}", val: 1, tex: "1", why: "$\\frac{2\\sin 45^\\circ\\cos 55^\\circ}{2\\cos 55^\\circ\\cos 45^\\circ} = \\tan 45^\\circ = 1$" }
+          ];
+          const it = pick(verified);
+          return base({
+            variant,
+            prompt: `Evaluate this classic analytic-trigonometry expression exactly: $$${it.expr}$$`,
+            promptClean: `Find the exact value of $${it.expr}$.`,
+            inputType: "number",
+            fields: [{ key: "ans", label: "Exact value", placeholder: "Exact fraction or radical", fmt: "number", expected: it.val }],
+            answerTex: it.tex,
+            hint: `Apply sum-to-product (or telescope $\\sin 2\\theta = 2\\sin\\theta\\cos\\theta$) so the non-special angle cancels cleanly!`,
+            solution: `${it.why}.`,
+            docKey: "atrig-sumdiff",
+            workspaceLink: { mode: "analytic" }
+          });
+        }
+        // pi/24 product-to-sum!
+        const bank24 = [
+          { expr: "\\sin\\!\\left(\\frac{13\\pi}{24}\\right)\\cos\\!\\left(\\frac{5\\pi}{24}\\right)", val: (Math.SQRT2 + Math.sqrt(3)) / 4, tex: "\\frac{\\sqrt{2} + \\sqrt{3}}{4}", why: "$\\frac{1}{2}[\\sin\\frac{3\\pi}{4} + \\sin\\frac{\\pi}{3}] = \\frac{\\sqrt{2} + \\sqrt{3}}{4}$" },
+          { expr: "\\cos\\!\\left(\\frac{7\\pi}{24}\\right)\\cos\\!\\left(\\frac{\\pi}{24}\\right)", val: (Math.SQRT2 + 1) / 4, tex: "\\frac{\\sqrt{2} + 1}{4}", why: "$\\frac{1}{2}[\\cos\\frac{\\pi}{4} + \\cos\\frac{\\pi}{3}] = \\frac{\\sqrt{2} + 1}{4}$" },
+          { expr: "\\sin\\!\\left(\\frac{11\\pi}{24}\\right)\\sin\\!\\left(\\frac{5\\pi}{24}\\right)", val: (Math.SQRT2 + 1) / 4, tex: "\\frac{\\sqrt{2} + 1}{4}", why: "$\\frac{1}{2}[\\cos\\frac{\\pi}{4} - \\cos\\frac{2\\pi}{3}] = \\frac{\\sqrt{2} + 1}{4}$" }
+        ];
+        const it = pick(bank24);
+        return base({
+          variant,
+          prompt: `Use a product-to-sum formula to find the exact value of $$${it.expr}$$`,
+          promptClean: `Evaluate $${it.expr}$ exactly.`,
+          inputType: "number",
+          fields: [{ key: "ans", label: "Exact value (use sqrt)", placeholder: "Exact radical fraction", fmt: "number", expected: it.val }],
+          answerTex: it.tex,
+          hint: `Both $u + v$ and $u - v$ reduce cleanly to special multiples of $\\frac{\\pi}{4}$ and $\\frac{\\pi}{3}$!`,
+          solution: `${it.why}.`,
+          docKey: "atrig-sumdiff",
+          workspaceLink: { mode: "analytic" }
         });
       }
 
       case "c6_trigeq": {
         const bank = {
           easy: [
-            { eq: "2\\sin x - 1 = 0", ans: [Math.PI / 6, (5 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{5\\pi}{6}\\right\\}", id: "mult_sin" },
-            { eq: "2\\cos x + \\sqrt{3} = 0", ans: [(5 * Math.PI) / 6, (7 * Math.PI) / 6], ansT: "\\left\\{\\frac{5\\pi}{6},\\; \\frac{7\\pi}{6}\\right\\}", id: "quad_cos" }
+            { v: "lin_sin", eq: "2\\sin x - 1 = 0", ans: [Math.PI / 6, (5 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{5\\pi}{6}\\right\\}", id: "mult_sin", why: "$\\sin x = \\frac{1}{2}$ in QI and QII" },
+            { v: "lin_cos", eq: "2\\cos x + \\sqrt{3} = 0", ans: [(5 * Math.PI) / 6, (7 * Math.PI) / 6], ansT: "\\left\\{\\frac{5\\pi}{6},\\; \\frac{7\\pi}{6}\\right\\}", id: "quad_cos", why: "$\\cos x = -\\frac{\\sqrt{3}}{2}$ in QII and QIII" },
+            { v: "lin_tan_slide7", eq: "2\\tan x = \\sqrt{3} - \\tan x", ans: [Math.PI / 6, (7 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{7\\pi}{6}\\right\\}", id: "mult_sin", why: "$3\\tan x = \\sqrt{3} \\implies \\tan x = \\frac{\\sqrt{3}}{3}$" },
+            { v: "lin_cos_slide7", eq: "3\\cos x = 2\\sqrt{2} - \\cos x", ans: [Math.PI / 4, (7 * Math.PI) / 4], ansT: "\\left\\{\\frac{\\pi}{4},\\; \\frac{7\\pi}{4}\\right\\}", id: "quad_cos", why: "$4\\cos x = 2\\sqrt{2} \\implies \\cos x = \\frac{\\sqrt{2}}{2}$" }
           ],
           normal: [
-            { eq: "2\\sin(2x) - \\sqrt{3} = 0", ans: [Math.PI / 6, Math.PI / 3, (7 * Math.PI) / 6, (4 * Math.PI) / 3], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{\\pi}{3},\\; \\frac{7\\pi}{6},\\; \\frac{4\\pi}{3}\\right\\}", id: "mult_sin" },
-            { eq: "2\\cos^2 x - \\cos x - 1 = 0", ans: [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3], ansT: "\\left\\{0,\\; \\frac{2\\pi}{3},\\; \\frac{4\\pi}{3}\\right\\}", id: "quad_cos" }
+            { v: "mult_sin2x", eq: "2\\sin(2x) - \\sqrt{3} = 0", ans: [Math.PI / 6, Math.PI / 3, (7 * Math.PI) / 6, (4 * Math.PI) / 3], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{\\pi}{3},\\; \\frac{7\\pi}{6},\\; \\frac{4\\pi}{3}\\right\\}", id: "mult_sin", why: "$2x \\in \\{\\frac{\\pi}{3}, \\frac{2\\pi}{3}, \\frac{7\\pi}{3}, \\frac{8\\pi}{3}\\}$" },
+            { v: "half_cos", eq: "2\\cos\\!\\left(\\frac{x}{2}\\right) - \\sqrt{3} = 0", ans: [Math.PI / 3], ansT: "\\left\\{\\frac{\\pi}{3}\\right\\}", id: "half_sin", why: "$\\frac{x}{2} \\in [0, \\pi) \\implies \\frac{x}{2} = \\frac{\\pi}{6} \\implies x = \\frac{\\pi}{3}$" },
+            { v: "shift_tan_slide9", eq: "\\tan\\!\\left(x - \\frac{\\pi}{4}\\right) = -1", ans: [0, Math.PI], ansT: "\\{0,\\; \\pi\\}", id: "mult_sin", why: "$x - \\frac{\\pi}{4} = \\frac{3\\pi}{4} + n\\pi \\implies x = \\pi + n\\pi$" },
+            { v: "quad_sin_slide10", eq: "2\\sin^2 x + 7\\sin x - 4 = 0", ans: [Math.PI / 6, (5 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{5\\pi}{6}\\right\\}", id: "quad_cos", why: "$(2\\sin x - 1)(\\sin x + 4) = 0$; discard $\\sin x = -4$" },
+            { v: "quad_cos", eq: "2\\cos^2 x - \\cos x - 1 = 0", ans: [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3], ansT: "\\left\\{0,\\; \\frac{2\\pi}{3},\\; \\frac{4\\pi}{3}\\right\\}", id: "quad_cos", why: "$(2\\cos x + 1)(\\cos x - 1) = 0$" }
           ],
           hard: [
-            { eq: "\\tan x\\sin^2 x = \\tan x", ans: [0, Math.PI], ansT: "\\{0,\\; \\pi\\}", id: "factor_trap" },
-            { eq: "\\sin\\left(\\frac{x}{2}\\right) + 1 = 0", ans: [], ansT: "\\emptyset", id: "half_sin" }
+            { v: "pyth_sub_slide10", eq: "6\\cos^2 x - 7\\sin x = 1", ans: [Math.PI / 6, (5 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{5\\pi}{6}\\right\\}", id: "quad_cos", why: "$6(1-\\sin^2 x) - 7\\sin x = 1 \\implies (3\\sin x + 5)(2\\sin x - 1) = 0$" },
+            { v: "sec_tan_slide12", eq: "\\sec^2 x - \\tan x = 1", ans: [0, Math.PI / 4, Math.PI, (5 * Math.PI) / 4], ansT: "\\left\\{0,\\; \\frac{\\pi}{4},\\; \\pi,\\; \\frac{5\\pi}{4}\\right\\}", id: "factor_trap", why: "$(1+\\tan^2 x) - \\tan x = 1 \\implies \\tan x(\\tan x - 1) = 0$" },
+            { v: "factor_trap_tan", eq: "\\tan x\\sin^2 x = \\tan x", ans: [0, Math.PI], ansT: "\\{0,\\; \\pi\\}", id: "factor_trap", why: "$\\tan x(\\sin^2 x - 1) = -\\tan x\\cos^2 x = 0$, excluding $\\cos x = 0$ where $\\tan x$ is undefined" },
+            { v: "factor_trap_cot", eq: "\\cot x\\cos^2 x = \\cot x", ans: [Math.PI / 2, (3 * Math.PI) / 2], ansT: "\\left\\{\\frac{\\pi}{2},\\; \\frac{3\\pi}{2}\\right\\}", id: "factor_trap", why: "$\\cot x(\\cos^2 x - 1) = 0$, excluding $\\sin x = 0$ where $\\cot x$ is undefined" },
+            { v: "dbl_angle_eq", eq: "\\sin(2x) = \\cos x", ans: [Math.PI / 6, Math.PI / 2, (5 * Math.PI) / 6, (3 * Math.PI) / 2], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{\\pi}{2},\\; \\frac{5\\pi}{6},\\; \\frac{3\\pi}{2}\\right\\}", id: "mult_sin", why: "$\\cos x(2\\sin x - 1) = 0$ (never divide by $\\cos x$!)" }
           ],
           extreme: [
-            { eq: "\\tan x\\sin^2 x = \\tan x", ans: [0, Math.PI], ansT: "\\{0,\\; \\pi\\}", id: "factor_trap" },
-            { eq: "2\\sin(2x) - \\sqrt{3} = 0", ans: [Math.PI / 6, Math.PI / 3, (7 * Math.PI) / 6, (4 * Math.PI) / 3], ansT: "\\left\\{\\frac{\\pi}{6},\\; \\frac{\\pi}{3},\\; \\frac{7\\pi}{6},\\; \\frac{4\\pi}{3}\\right\\}", id: "mult_sin" }
+            { v: "sq_ext_slide11", eq: "\\sin x + 1 = \\cos x", ans: [0, (3 * Math.PI) / 2], ansT: "\\left\\{0,\\; \\frac{3\\pi}{2}\\right\\}", id: "factor_trap", why: "Squaring gives $\\sin x(\\sin x + 1) = 0$; checking original rejects $x = \\pi$ (extraneous!)" },
+            { v: "sq_ext_cos", eq: "\\cos x + 1 = \\sin x", ans: [Math.PI / 2, Math.PI], ansT: "\\left\\{\\frac{\\pi}{2},\\; \\pi\\right\\}", id: "factor_trap", why: "Squaring gives $\\cos x(\\cos x + 1) = 0$; checking original rejects $x = \\frac{3\\pi}{2}$ (extraneous!)" },
+            { v: "triple_angle_eq", eq: "2\\sin(3x) = \\sqrt{3}", ans: [Math.PI / 9, (2 * Math.PI) / 9, (7 * Math.PI) / 9, (8 * Math.PI) / 9, (13 * Math.PI) / 9, (14 * Math.PI) / 9], ansT: "\\left\\{\\frac{\\pi}{9},\\; \\frac{2\\pi}{9},\\; \\frac{7\\pi}{9},\\; \\frac{8\\pi}{9},\\; \\frac{13\\pi}{9},\\; \\frac{14\\pi}{9}\\right\\}", id: "mult_sin", why: "$3x \\in [0, 6\\pi)$ has $6$ solutions with $\\sin(3x) = \\frac{\\sqrt{3}}{2}$" },
+            { v: "dbl_cos2x_eq", eq: "\\cos(2x) + \\sin x = 0", ans: [Math.PI / 2, (7 * Math.PI) / 6, (11 * Math.PI) / 6], ansT: "\\left\\{\\frac{\\pi}{2},\\; \\frac{7\\pi}{6},\\; \\frac{11\\pi}{6}\\right\\}", id: "quad_cos", why: "$1 - 2\\sin^2 x + \\sin x = 0 \\implies (2\\sin x + 1)(\\sin x - 1) = 0$" },
+            { v: "half_empty_trap", eq: "\\sin\\!\\left(\\frac{x}{2}\\right) + 1 = 0", ans: [], ansT: "\\emptyset \\text{ (no solution)}", id: "half_sin", why: "Since $x \\in [0, 2\\pi) \\implies \\frac{x}{2} \\in [0, \\pi)$, $\\sin(x/2) \\ge 0$ can never equal $-1$" },
+            { v: "aux_eq_ext", eq: "\\sqrt{3}\\sin x + \\cos x = 1", ans: [0, (2 * Math.PI) / 3], ansT: "\\left\\{0,\\; \\frac{2\\pi}{3}\\right\\}", id: "mult_sin", why: "Rewrite as $2\\sin(x + \\frac{\\pi}{6}) = 1 \\implies x + \\frac{\\pi}{6} \\in \\{\\frac{\\pi}{6}, \\frac{5\\pi}{6}\\}$" }
           ]
         };
         const item = pick(bank[diff]);
         return base({
+          variant: item.v,
           prompt: `Solve the trigonometric equation over the interval $[0, 2\\pi)$: $$${item.eq}$$`,
           promptClean: `Solve $${item.eq}$ on $[0, 2\\pi)$.`,
           inputType: "set",
           fields: [{ key: "ans", label: "Solutions in [0, 2π) (comma-separated, use pi or 'no solution')", placeholder: "Comma-separated multiples of pi, or 'no solution'", fmt: "set", expected: item.ans }],
           answerTex: item.ansT,
-          hint: `For multiple angles $kx$, divide the general $+2n\\pi$ term by $k$ too. Never divide out a trig factor that could be $0$, and check domain exclusions for $\\tan x$.`,
-          solution: `On $[0, 2\\pi)$, the exact solution set is $${item.ansT}$.`,
+          hint: `For multiple angles $kx$, solve over $[0, 2k\\pi)$ then divide by $k$. Never divide out a factor that can equal $0$, and check for extraneous roots if squaring both sides!`,
+          solution: `${item.why}, giving $${item.ansT}$ on $[0, 2\\pi)$.`,
           docKey: "atrig-equations",
           workspaceLink: { mode: "analytic", state: { kind: "trigeq", eqId: item.id } }
         });
